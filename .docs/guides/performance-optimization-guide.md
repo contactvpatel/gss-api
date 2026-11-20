@@ -23,7 +23,7 @@ Performance work in GSS starts with a measured workload and a stated constraint.
 
 Tests and code inspection currently prove structural behavior:
 
-- repository range writes generate set-based PostgreSQL statements from typed arrays rather than one SQL string per row;
+- repository range writes generate set-based SQL Server statements from typed arrays rather than one SQL string per row;
 - generated repository SQL is cached per concrete repository type and is independent of batch size;
 - page-number and ID-cursor reads fetch one extra row to detect a next page, while total counts are opt-in;
 - external HTTP clients share pooled handlers through typed `IHttpClientFactory` registration and a single configured resilience pipeline;
@@ -62,7 +62,7 @@ Use a production-like copy with synthetic or properly protected data. Never load
 - Prefer `GetPagedAfterAsync` for forward traversal over an indexed ID and `GetPagedAsync` where page numbers are a product requirement.
 - Request a total count only when the caller displays it.
 - Use existing set-based range methods for one homogeneous batch. Use Unit of Work only for several operations that must commit together.
-- Inspect PostgreSQL query plans and indexes for feature-specific predicates. The base repository cannot select indexes for a feature.
+- Inspect database query plans and indexes for feature-specific predicates. The base repository cannot select indexes for a feature.
 - Keep database calls sequential inside one Unit of Work; parallel commands share one connection and are rejected.
 - Monitor connection acquisition and pool capacity before increasing `MaxPoolSize`. Include peak replica count in the capacity calculation.
 
@@ -91,5 +91,4 @@ For a slow query, capture `EXPLAIN (ANALYZE, BUFFERS)` in a safe environment wit
 
 - [ASP.NET Core performance best practices](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/best-practices)
 - [.NET diagnostics tools](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/)
-- [PostgreSQL EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html)
 - [Dapper repository architecture](../architecture/dapper-hybrid-approach.md)

@@ -25,7 +25,7 @@ public class DapperRepositoryBaseTests
         Mock<IDapperConnectionFactory> factory = new();
         TestRepository repository = new(factory.Object, transactionManager: null);
 
-        repository.ExposeSchema().Should().Be("gss");
+        repository.ExposeSchema().Should().Be("dbo");
     }
 
     [Fact]
@@ -92,6 +92,49 @@ public class DapperRepositoryBaseTests
         writeConnection.ExecutedCommands.Should().ContainSingle("the batch is one round trip, not one per row");
         writeConnection.Transactions.Should().ContainSingle().Which.CommitCount.Should().Be(1);
         writeConnection.DisposeCount.Should().Be(1);
+    }
+
+    /// <summary>Rows go in id order, so overlapping batches usually lock in the same order and queue instead of deadlocking.</summary>
+    [Fact]
+    public async Task UpdateRangeAsync_SendsTheRowsInIdOrder_KeepingEachInputPosition()
+    {
+        FakeDbConnection writeConnection = new() { NonQueryResult = 3 };
+        Mock<IDapperConnectionFactory> factory = new();
+        factory.Setup(f => f.CreateWriteConnection()).Returns(writeConnection);
+        TestRepository repository = new(factory.Object, transactionManager: null);
+
+        await repository.UpdateRangeAsync([NewEntity(30), NewEntity(10), NewEntity(20)]);
+
+        var rows = BatchRows(writeConnection);
+        rows.Select(r => r.GetProperty("v0").GetInt32()).Should().Equal(10, 20, 30);
+        rows.Select(r => r.GetProperty("o").GetInt32()).Should().Equal(2, 3, 1);
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_SendsTheRowsInInputOrder_WithTypedValues()
+    {
+        FakeDbConnection writeConnection = new() { ReaderResult = InsertResults((1, 11), (2, 22)) };
+        Mock<IDapperConnectionFactory> factory = new();
+        factory.Setup(f => f.CreateWriteConnection()).Returns(writeConnection);
+        TestRepository repository = new(factory.Object, transactionManager: null);
+        TestEntity first = NewEntity(0);
+        first.Name = "b";
+        TestEntity second = NewEntity(0);
+        second.Name = "a\"q\"";
+
+        await repository.AddRangeAsync([first, second]);
+
+        var rows = BatchRows(writeConnection);
+        rows.Select(r => r.GetProperty("o").GetInt32()).Should().Equal(1, 2);
+        rows.Select(r => r.GetProperty("v0").GetString()).Should().Equal("b", "a\"q\"");
+        rows.Should().OnlyContain(r => r.EnumerateObject().Any(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.True),
+            "IsActive is written as a JSON boolean, not a string");
+    }
+
+    private static System.Text.Json.JsonElement[] BatchRows(FakeDbConnection connection)
+    {
+        string json = (string)connection.ExecutedParameters.Should().ContainSingle().Subject["json"]!;
+        return [.. System.Text.Json.JsonDocument.Parse(json).RootElement.EnumerateArray()];
     }
 
     [Fact]
@@ -190,7 +233,7 @@ public class DapperRepositoryBaseTests
         await repository.GetByIdAsync(7);
 
         readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Be(
-            TestRepository.Select + @" WHERE ""id"" = @Id AND ""isactive"" = true");
+            TestRepository.Select + @" WHERE [id] = @Id AND [isactive] = 1");
     }
 
     [Fact]
@@ -204,7 +247,7 @@ public class DapperRepositoryBaseTests
         await repository.GetAllAsync();
 
         readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Be(
-            TestRepository.Select + @" WHERE ""isactive"" = true ORDER BY ""id""");
+            TestRepository.Select + @" WHERE [isactive] = 1 ORDER BY [id]");
     }
 
     [Fact]
@@ -229,8 +272,8 @@ public class DapperRepositoryBaseTests
         await repository.FindByIdsAsync([2, 4]);
 
         string sql = readConnection.ExecutedCommands.Should().ContainSingle().Subject;
-        sql.Should().StartWith(TestRepository.Select + @" WHERE ""id"" = ANY(");
-        sql.Should().EndWith(@") AND ""isactive"" = true");
+        sql.Should().Contain(@"[id] IN (");
+        sql.Should().Contain(@" [isactive] = 1");
     }
 
     [Fact]
@@ -265,7 +308,7 @@ public class DapperRepositoryBaseTests
         nextId.Should().BeNull();
         totalCount.Should().Be(1);
         readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Be(
-            TestRepository.Select + @" WHERE ""isactive"" = true ORDER BY ""id"" OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY");
+            TestRepository.Select + @" WHERE [isactive] = 1 ORDER BY [id] OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY");
     }
 
     [Fact]
@@ -286,7 +329,7 @@ public class DapperRepositoryBaseTests
         page.Items.Select(item => item.Id).Should().Equal(4, 7);
         page.NextAfterId.Should().Be(7);
         page.TotalCount.Should().BeNull();
-        readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Contain(@"""id"" > @AfterId");
+        readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Contain(@"[id] > @AfterId");
     }
 
     [Theory]
@@ -309,14 +352,14 @@ public class DapperRepositoryBaseTests
 
         result.Should().Equal(2, 1);
         string sql = readConnection.ExecutedCommands.Should().ContainSingle().Subject;
-        sql.Should().Contain(@"""id"" = ANY(");
+        sql.Should().Contain(@"[id] IN (");
         if (expectActiveFilter)
         {
-            sql.Should().Contain(@"""isactive"" = true");
+            sql.Should().Contain(@"[isactive] = 1");
         }
         else
         {
-            sql.Should().NotContain(@"""isactive"" = true");
+            sql.Should().NotContain(@"[isactive]");
         }
     }
 
@@ -345,7 +388,7 @@ public class DapperRepositoryBaseTests
     [Fact]
     public async Task AddRangeAsync_ReturnedIdsOutOfOrder_AssignsThemByOrdinal()
     {
-        FakeDbConnection writeConnection = new NpgsqlConnection { ReaderResult = InsertResults((2, 22), (1, 11)) };
+        FakeDbConnection writeConnection = new SqlConnection { ReaderResult = InsertResults((2, 22), (1, 11)) };
         Mock<IDapperConnectionFactory> factory = new();
         factory.Setup(f => f.CreateWriteConnection()).Returns(writeConnection);
         TestRepository repository = new(factory.Object, transactionManager: null);
@@ -354,7 +397,7 @@ public class DapperRepositoryBaseTests
         await repository.AddRangeAsync(entities);
 
         entities.Select(entity => entity.Id).Should().Equal(11, 22);
-        writeConnection.ExecutedCommands.Single().Should().Contain("unnest(").And.NotContain(";\n");
+        writeConnection.ExecutedCommands.Single().Should().Contain("OPENJSON(@json)").And.NotContain(";\n");
         writeConnection.Transactions.Should().ContainSingle().Which.CommitCount.Should().Be(1);
     }
 
@@ -387,8 +430,8 @@ public class DapperRepositoryBaseTests
     [Fact]
     public async Task UpdateRangeAsync_DifferentBatchSizes_UseTheSameCommandText()
     {
-        FakeDbConnection first = new NpgsqlConnection { NonQueryResult = 2 };
-        FakeDbConnection second = new NpgsqlConnection { NonQueryResult = 3 };
+        FakeDbConnection first = new SqlConnection { NonQueryResult = 2 };
+        FakeDbConnection second = new SqlConnection { NonQueryResult = 3 };
         Mock<IDapperConnectionFactory> factory = new();
         factory.SetupSequence(f => f.CreateWriteConnection()).Returns(first).Returns(second);
         TestRepository repository = new(factory.Object, transactionManager: null);
@@ -399,14 +442,14 @@ public class DapperRepositoryBaseTests
         first.ExecutedCommands.Should().ContainSingle();
         second.ExecutedCommands.Should().ContainSingle();
         second.ExecutedCommands.Single().Should().Be(first.ExecutedCommands.Single());
-        second.ExecutedCommands.Single().Should().Contain("unnest(").And.NotContain(";\n");
+        second.ExecutedCommands.Single().Should().Contain("OPENJSON(@json)").And.NotContain(";\n");
     }
 
     [Fact]
     public async Task DeleteRangeAsync_DifferentBatchSizes_UseTheSameSetBasedCommandText()
     {
-        FakeDbConnection first = new NpgsqlConnection { NonQueryResult = 2 };
-        FakeDbConnection second = new NpgsqlConnection { NonQueryResult = 3 };
+        FakeDbConnection first = new SqlConnection { NonQueryResult = 2 };
+        FakeDbConnection second = new SqlConnection { NonQueryResult = 3 };
         Mock<IDapperConnectionFactory> factory = new();
         factory.SetupSequence(f => f.CreateWriteConnection()).Returns(first).Returns(second);
         TestRepository repository = new(factory.Object, transactionManager: null);
@@ -418,7 +461,7 @@ public class DapperRepositoryBaseTests
         second.ExecutedCommands.Should().ContainSingle();
         second.ExecutedCommands.Single().Should().Be(first.ExecutedCommands.Single());
         second.ExecutedCommands.Single().Should()
-            .Contain("unnest(@p0, @p1, @p2)")
+            .Contain("OPENJSON(@json)")
             .And.NotContain(";\n");
     }
 
@@ -428,7 +471,7 @@ public class DapperRepositoryBaseTests
     [InlineData("delete")]
     public async Task RangeWrite_CanceledDuringExecution_PropagatesAndRollsBack(string operation)
     {
-        FakeDbConnection writeConnection = new NpgsqlConnection
+        FakeDbConnection writeConnection = new SqlConnection
         {
             NonQueryResult = 1,
             WaitForCancellationOnExecuteAsync = true
@@ -559,7 +602,7 @@ public class DapperRepositoryBaseTests
     {
         TestRepository repository = new(new Mock<IDapperConnectionFactory>().Object, transactionManager: null);
 
-        repository.ExposeQualifiedTableName().Should().Be(@"""gss"".""test_entities""");
+        repository.ExposeQualifiedTableName().Should().Be(@"[dbo].[test_entities]");
     }
 
     [Fact]
@@ -585,7 +628,7 @@ public class DapperRepositoryBaseTests
             timeProvider ?? TimeProvider.System,
             userContext ?? User("1"))
     {
-        public const string Select = @"SELECT ""id"" AS Id, ""name"" AS Name FROM ""gss"".""test_entities""";
+        public const string Select = @"SELECT [id] AS Id, [name] AS Name FROM [dbo].[test_entities]";
 
         protected override string TableName => "test_entities";
 
@@ -628,14 +671,57 @@ public class DapperRepositoryBaseTests
 
         protected override string BuildInsertSql()
         {
-            return @"INSERT INTO ""gss"".""test_entities"" (""name"") VALUES (@Name) RETURNING ""id""";
+            return @"INSERT INTO ""dbo"".""test_entities"" (""name"") VALUES (@Name) RETURNING ""id""";
         }
 
         protected override string BuildUpdateSql()
         {
-            return @"UPDATE ""gss"".""test_entities"" SET ""name"" = @Name WHERE ""id"" = @Id";
+            return @"UPDATE ""dbo"".""test_entities"" SET ""name"" = @Name WHERE ""id"" = @Id";
         }
 
+    }
+
+    /// <summary>OPENJSON rounds a decimal to its declared scale without an error, so a decimal batch column must say its type.</summary>
+    [Fact]
+    public void DecimalBatchColumn_WithoutSqlType_FailsWhenTheSqlIsBuilt()
+    {
+        Action act = () => new UntypedDecimalRepository().ExposeQualifiedTableName();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'amount'*declare its SqlType*");
+    }
+
+    [Fact]
+    public void DecimalBatchColumn_WithSqlType_Builds()
+    {
+        Action act = () => new TypedDecimalRepository().ExposeQualifiedTableName();
+
+        act.Should().NotThrow();
+    }
+
+    // Two types: the built SQL is cached per concrete repository type.
+    private sealed class UntypedDecimalRepository() : DecimalRepository(null);
+
+    private sealed class TypedDecimalRepository() : DecimalRepository("DECIMAL(19,6)");
+
+    private abstract class DecimalRepository(string? sqlType)
+        : DapperRepositoryBase<TestEntity>(
+            new Mock<IDapperConnectionFactory>().Object,
+            new Mock<IDapperTransactionManager>().Object,
+            NullLoggerFactory.Instance,
+            TimeProvider.System,
+            User("1"))
+    {
+        protected override string TableName => "decimal_entities";
+
+        protected override string SelectSql => "SELECT [id] AS Id FROM [dbo].[decimal_entities]";
+
+        protected override IReadOnlyList<BatchColumn> BatchColumns => [Column("amount", entity => (decimal)entity.Id, sqlType)];
+
+        public string ExposeQualifiedTableName() => QualifiedTableName;
+
+        protected override string BuildInsertSql() => string.Empty;
+
+        protected override string BuildUpdateSql() => string.Empty;
     }
 
     private sealed class InvalidTableRepository()
@@ -660,5 +746,5 @@ public class DapperRepositoryBaseTests
     }
 
     /// <summary>Dapper enables native array parameters by provider connection type name.</summary>
-    private sealed class NpgsqlConnection : FakeDbConnection;
+    private sealed class SqlConnection : FakeDbConnection;
 }

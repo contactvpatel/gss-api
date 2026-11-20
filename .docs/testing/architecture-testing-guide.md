@@ -41,9 +41,9 @@ Every current C# file in the architecture project is accounted for below:
 | `ApiLayerDependencyTests.cs` | Prevents Api controllers/filters/handlers/middleware from depending on Infrastructure or persistence/Core service contracts outside approved composition types. |
 | `BuildSettingsTests.cs` | Evaluates each project with MSBuild: language/analysis level pinned to the target framework, CodeStyle.NET global analyzer config, no redeclared central settings, Docker copies every root build file, `.dockerignore` committed. |
 | `ClockUsageTests.cs` | Rejects direct static wall-clock reads under `src/`. |
-| `ConfigurationFileTests.cs` | No `appsettings.{Environment}.json` under `src/`; every `[EnableRateLimiting]` policy is configured; Npgsql tracing stays enabled; cache `ThrowOn*` switches and `UseDevelopmentDefaults` stay off. |
+| `ConfigurationFileTests.cs` | No `appsettings.{Environment}.json` under `src/`; every `[EnableRateLimiting]` policy is configured; database provider instrumentation enabled; cache `ThrowOn*` switches and `UseDevelopmentDefaults` stay off. |
 | `ConstructorInjectionTests.cs` | Rejects optional/null DI constructor dependencies that could hide missing registrations. |
-| `DependencyGuardTests.cs` | Keeps Core and Business (and Util for ASP.NET Core) free of Dapper, Npgsql, DbUp, StackExchange.Redis and ASP.NET Core. |
+| `DependencyGuardTests.cs` | Keeps Core and Business (and Util for ASP.NET Core) free of Dapper, database drivers, DbUp, StackExchange.Redis and ASP.NET Core. |
 | `DependencyTests.cs` | Enforces Clean Architecture project/type dependencies and approved package ownership. |
 | `DocumentationTests.cs` | Enforces topic inventory, index coverage, structure, links/paths, fences, standards precedence, and source-template residue. |
 | `DtoShapeTests.cs` | DTOs are `sealed record`s with init-only properties. |
@@ -70,7 +70,7 @@ Every current C# file in the architecture project is accounted for below:
 2. Write a fixture or test that proves the rule fails for a known violation when practical.
 3. Prefer semantic reflection/project inspection over brittle text matching.
 4. If source scanning is necessary, exclude generated output and make the diagnostic include file/member context.
-5. Add the Unit trait and keep the rule independent of PostgreSQL/network services.
+5. Add the Unit trait and keep the rule independent of external services.
 6. Update this inventory and the owning standard/architecture document.
 
 ## Interpreting Failures

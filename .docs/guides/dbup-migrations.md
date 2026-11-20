@@ -18,7 +18,7 @@
 
 ## Overview
 
-GSS embeds PostgreSQL migration and seed scripts in `GSS.Infrastructure` and runs them with DbUp during startup when `DatabaseMigration:Enabled` is true. The database must already exist; the application never creates a deployment database.
+GSS embeds database migration and seed scripts in `GSS.Infrastructure` and runs them with DbUp during startup when `DatabaseMigration:Enabled` is true. The database must already exist; the application never creates a deployment database.
 
 The scaffold currently ships one generic migration for idempotency-key storage. Feature migrations are appended after it.
 
@@ -26,15 +26,16 @@ The scaffold currently ships one generic migration for idempotency-key storage. 
 
 `DatabaseMigrationInitFilter` runs before the middleware pipeline is built:
 
-1. Opens an unpooled migration connection using the validated write settings.
-2. Acquires a PostgreSQL advisory lock derived from the migration journal identity unless an override is configured.
-3. Prepares the `gss.schemaversions` journal and copies a legacy `public.schemaversions` journal once when present.
-4. Executes pending migrations in name order.
-5. Reloads Npgsql type catalogs for the application's read and write data sources.
-6. Executes pending seed scripts for `AppSettings:Environment`.
-7. Releases the advisory lock.
+1. Opens an unpooled lock connection using the validated write settings (application name suffixed `-migrations`). A missing database fails with its name and server.
+2. Takes the migration lock (`MigrationLock`): a session-owned SQL Server application lock (`sp_getapplock`) on the resource `dbup-migrations:dbo.schemaversions` (`MigrationJournal.LockResource`) unless `MigrationLockResource` overrides it. If another instance holds it, the pod logs that it is waiting and waits up to `AdvisoryLockTimeoutSeconds`; a timeout throws.
+3. DbUp journals into `dbo.schemaversions`. GSS creates no schema: the journal and every application table live in `dbo`, so scripts create tables as `[dbo].[name]` and never run `CREATE SCHEMA` (`SchemaUsageTests`). The database belongs to this service; another service sharing it would share the journal and the migration lock.
+4. Executes pending migrations in name order, each statement under `SET LOCK_TIMEOUT` (`LockTimeoutSeconds`).
+5. Executes pending seed scripts for `AppSettings:Environment`.
+6. Releases the lock. Closing the unpooled lock connection ends its session, so a crashed instance releases it too.
 
-Migration or seed failure throws and prevents the host from starting. A pod must not serve against an unverified schema.
+During a rolling deploy one pod migrates while the others wait at step 2; when it finishes they take the lock in turn, find nothing pending and start. Migration or seed failure throws and prevents the host from starting. A pod must not serve against an unverified schema.
+
+The startup filter runs before Kestrel listens, so a waiting pod fails its startup probe until it proceeds. Give the startup probe at least `AdvisoryLockTimeoutSeconds` plus the longest migration.
 
 ## Configuration
 
@@ -43,10 +44,10 @@ The `DatabaseMigration` section supports:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `false` in the options type; `true` in tracked Development settings | Run migrations and environment seeds at startup. |
-| `PostgresqlAdvisoryLockKey` | derived | Optional explicit advisory-lock key. Normally leave unset. |
-| `AdvisoryLockTimeoutSeconds` | `60` | Maximum wait for another migrator. |
-| `LockTimeoutSeconds` | `5` | PostgreSQL `lock_timeout` applied to migration statements; `0` waits indefinitely. |
-| `LockTimeoutAttempts` | `3` | Attempts for a script that fails specifically because of lock timeout. |
+| `MigrationLockResource` | derived | Optional explicit `sp_getapplock` resource (at most 255 characters). Normally leave unset. |
+| `AdvisoryLockTimeoutSeconds` | `600` | Maximum wait for another instance's migration lock. Covers the longest migration (scripts may run up to 10 minutes). |
+| `LockTimeoutSeconds` | `5` | `SET LOCK_TIMEOUT` for every migration and seed statement; `0` waits indefinitely. |
+| `LockTimeoutAttempts` | `3` | Attempts, 3 seconds apart, for a script that fails with lock timeout (error 1222). |
 
 Use environment variables for deployment overrides, for example `DatabaseMigration__Enabled=true`.
 
@@ -59,10 +60,10 @@ Use environment variables for deployment overrides, for example `DatabaseMigrati
    ```
 
 2. Make the script safe for rolling deployment. Prefer expand/contract changes so old and new pods can run concurrently.
-3. Make reruns harmless where PostgreSQL permits it (`IF EXISTS`, `IF NOT EXISTS`, guarded catalog checks).
+3. Make reruns harmless (`IF EXISTS`, `IF NOT EXISTS`, guarded catalog checks).
 4. Run the architecture tests. `EmbeddedScripts_MatchAppendOnlyList` fails because the embedded script is missing from `KnownScripts`.
 5. Add the script to `KnownScripts` in `tests/GSS.ArchitectureTests/MigrationScriptTests.cs` as `("Migrations.<file>.sql", "<sha256>")` (seeds: `Seeds.{Environment}.<file>.sql`). Use a placeholder hash first; `EmbeddedScripts_MatchRecordedHashes` then prints the actual SHA-256 (line endings and BOM ignored) in its failure message.
-6. Run the architecture and PostgreSQL integration tests.
+6. Run the architecture and integration tests.
 
 Never rename, delete, or edit a recorded script. DbUp journals by name and will not re-run changed content in an environment where the name is already recorded. Correct a mistake with a later migration.
 
@@ -70,9 +71,9 @@ Never rename, delete, or edit a recorded script. DbUp journals by name and will 
 
 Ordinary scripts run one per transaction. This allows a committed schema/type change from one script to be visible to the next.
 
-A script whose name ends in `-NoTransaction.sql` runs outside a transaction. Use that suffix only for a PostgreSQL operation that cannot run transactionally, such as `CREATE INDEX CONCURRENTLY`. `MigrationBatches` preserves global script order while grouping consecutive scripts by transaction mode.
+A script whose name ends in `-NoTransaction.sql` runs outside a transaction. Use that suffix only for operations that cannot run inside a user transaction (e.g., a resumable online index build, `CREATE INDEX ... WITH (ONLINE = ON, RESUMABLE = ON)`, or `ALTER DATABASE`). `MigrationBatches` preserves global script order while grouping consecutive scripts by transaction mode.
 
-The filter retries a lock-timeout failure up to `LockTimeoutAttempts`. It does not generally retry arbitrary SQL or data errors.
+`LockTimeoutPreprocessor` prepends `SET LOCK_TIMEOUT` to every script as its own batch (`GO`), so a script may still start with a statement that must be first in its batch (`CREATE PROCEDURE`, `CREATE VIEW`). DDL that waits behind a running query therefore fails after a few seconds instead of making every new query queue behind it. The filter retries a script that failed with lock timeout up to `LockTimeoutAttempts` times; the failed script rolled back, and a `-NoTransaction` script must be re-runnable (every script is). It does not retry other SQL or data errors.
 
 ## Seed Scripts
 
@@ -82,7 +83,7 @@ The scaffold ships no seed scripts and no `Seeds` folder; create the folder with
 
 ## Deployment Rules
 
-- Apply migrations with an identity allowed to change the existing `gss` schema but not required to create databases.
+- Apply migrations with an identity allowed to create and alter tables in `dbo` (for example `db_ddladmin`) but not required to create databases or schemas.
 - Keep migrations backward compatible until all old pods are gone.
 - Avoid long table rewrites and unbounded data updates in startup migrations; plan large changes as explicit operational work.
 - Review locks and statement duration on representative data.
@@ -92,14 +93,13 @@ The scaffold ships no seed scripts and no `Seeds` folder; create the folder with
 ## Troubleshooting
 
 - **Database does not exist:** create it outside the API and verify `DbConnectionSettings:Write`.
-- **Advisory-lock timeout:** another instance may still be migrating. Inspect its logs/session before increasing the timeout.
+- **Migration lock timeout:** another instance may still be migrating. Find the holder with `SELECT request_session_id, resource_description FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION'` and inspect its logs before increasing the timeout.
 - **Statement lock timeout:** find the session holding the conflicting lock. The filter retries only the configured number of times.
 - **Script hash failure** (`EmbeddedScripts_MatchRecordedHashes`): restore the recorded script content and create a new migration for the correction.
-- **Enum/type reads fail after migration:** confirm startup logged `Reloaded database types after migration.` and that the application uses the registered connection factory.
 - **Seed did not run:** confirm `AppSettings:Environment`, embedded resource naming, and that the seed is new to that environment's journal.
 
 ## References
 
 - [DbUp documentation](https://dbup.readthedocs.io/)
-- [PostgreSQL explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html)
 - [Database connection settings](../standards/database-connection-settings-guidelines.md)
+- [SQL Server locking](https://learn.microsoft.com/en-us/sql/t-sql/statements/lock-timeout-transact-sql)

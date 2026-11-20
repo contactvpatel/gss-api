@@ -10,22 +10,22 @@ using Microsoft.AspNetCore.Mvc;
 namespace GSS.IntegrationTests.Fixtures;
 
 /// <summary>
-/// Test-only create endpoints for <see cref="IdempotentAttribute"/>: they insert into <c>gss.idempotency_probe</c> on the
+/// Test-only create endpoints for <see cref="IdempotentAttribute"/>: they insert into <c>dbo.idempotency_probe</c> on the
 /// Unit of Work transaction's connection, so a test sees the write commit or roll back with the stored response.
 /// Added as an application part by <see cref="WebAppFactory"/>.
 /// </summary>
 [ApiController]
 [ApiVersion("1")]
 [Route("api/v{version:apiVersion}/test-probe-creates")]
-public sealed class IdempotencyProbeController(IDapperTransactionManager transactionManager) : ApiControllerBase
+public sealed class IdempotencyProbeController(IDapperTransactionManager transactionManager, IDapperConnectionFactory connectionFactory) : ApiControllerBase
 {
     public const string Path = "/api/v1/test-probe-creates";
 
-    public const string TableDdl = "CREATE TABLE IF NOT EXISTS gss.idempotency_probe (name text PRIMARY KEY)";
+    public const string TableDdl = "IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[idempotency_probe]') AND type IN ('U')) BEGIN CREATE TABLE [dbo].[idempotency_probe] ([name] NVARCHAR(255) PRIMARY KEY) END;";
 
-    private const string InsertSql = "INSERT INTO gss.idempotency_probe (name) VALUES (@Name) ON CONFLICT DO NOTHING";
+    private const string InsertSql = @"MERGE INTO [dbo].[idempotency_probe] AS target USING (SELECT @Name AS [name]) AS source ON target.[name] = source.[name] WHEN NOT MATCHED THEN INSERT ([name]) VALUES (source.[name]);";
 
-    /// <summary>Creates one probe row; 409 when the name exists, 400 when it is blank.</summary>
+    /// <summary>Creates one probe row.</summary>
     [HttpPost]
     [Idempotent]
     [ProducesResponseType(typeof(Response<ProbeCreateDto>), StatusCodes.Status201Created)]
@@ -63,12 +63,18 @@ public sealed class IdempotencyProbeController(IDapperTransactionManager transac
 
     private async Task<int> InsertAsync(string name, CancellationToken cancellationToken)
     {
-        // Always inside the filter's transaction: its connection carries the write, so it commits with the stored response.
-        var transaction = transactionManager.GetCurrentTransaction()
-            ?? throw new InvalidOperationException("The probe needs the idempotency transaction.");
+        // With a key: inside the filter's transaction, so the write commits with the stored response. Without one: a connection of its own.
+        var transaction = transactionManager.GetCurrentTransaction();
+        if (transaction?.Connection is null)
+        {
+            await using var connection = connectionFactory.CreateWriteConnection();
+            await connection.OpenAsync(cancellationToken);
+            return await connection.ExecuteAsync(new CommandDefinition(InsertSql, new { Name = name }, cancellationToken: cancellationToken));
+        }
+
         using (transactionManager.EnterCommand())
         {
-            return await transaction.Connection!.ExecuteAsync(
+            return await transaction.Connection.ExecuteAsync(
                 new CommandDefinition(InsertSql, new { Name = name }, transaction, cancellationToken: cancellationToken));
         }
     }

@@ -7,7 +7,7 @@ This directory contains the PowerShell entry points used for local verification,
 - PowerShell 7 (`pwsh`) for the repository commands below.
 - The .NET SDK selected by `global.json`.
 - Restored private-feed packages where a command builds or tests the solution.
-- PostgreSQL for integration tests.
+- SQL Server for integration tests.
 
 Run commands from the repository root.
 

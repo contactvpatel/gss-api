@@ -14,6 +14,13 @@ public static class IdempotencyLimits
     /// <summary>Longest accepted key.</summary>
     public const int MaxKeyLength = 255;
 
+    /// <summary>
+    /// How long a request waits for another in-flight request with the same key: not at all. It is answered 409 at
+    /// once (as the IETF Idempotency-Key draft specifies), because a waiter would hold a pooled connection and an open
+    /// transaction, and a client retrying one key in a loop could tie up the whole pool.
+    /// </summary>
+    public static readonly TimeSpan LockWait = TimeSpan.Zero;
+
     /// <summary>How long a response is replayed; older rows are ignored and then deleted.</summary>
     public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
 

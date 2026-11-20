@@ -10,21 +10,21 @@ using GSS.Infrastructure.Interfaces;
 using GSS.Util.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace GSS.Infrastructure.DbUp.Core;
 
 /// <summary>
-/// Runs DbUp migrations and environment seeds under an advisory lock before the pipeline is built.
-/// Failures throw, so the host does not start. The database must already exist.
+/// Runs DbUp migrations and environment seeds under the distributed migration lock (<see cref="MigrationLock"/>)
+/// before the pipeline is built: during a rolling deploy one instance migrates and the others wait for it. Failures
+/// throw, so the host does not start. The database must already exist.
 /// </summary>
 public class DatabaseMigrationInitFilter(
     IOptionsMonitor<AppSettingModel> appSettingModel,
     IOptionsMonitor<DatabaseMigrationOptions> databaseMigrationOptions,
     IOptions<DbConnectionModel> connectionSettings,
-    IDapperConnectionFactory connectionFactory,
     ILogger<DatabaseMigrationInitFilter> logger) : IStartupFilter
 {
     private static readonly string BaseNamespace = typeof(DatabaseMigrationInitFilter).Namespace!
@@ -32,9 +32,10 @@ public class DatabaseMigrationInitFilter(
 
     private static readonly string MigrationsNamespace = $"{BaseNamespace}.Migrations";
     private static readonly string SeedsNamespacePrefix = $"{BaseNamespace}.Seeds.";
-    private static readonly TimeSpan LockPollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ScriptTimeout = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan LockRetryDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>Pause between attempts at a script that hit the statement lock timeout.</summary>
+    private static readonly TimeSpan LockTimeoutRetryDelay = TimeSpan.FromSeconds(3);
 
     /// <summary>Appended to the application name of migration connections.</summary>
     public const string MigrationApplicationNameSuffix = "-migrations";
@@ -56,39 +57,33 @@ public class DatabaseMigrationInitFilter(
 
     private void RunMigrationsAndSeeds()
     {
-        // The validated Write connection (settings are never missing here: ValidateOnStart), made for migrations only.
-        string dbConnectionString = ForMigrations(
-            DatabaseConnectionStrings.Create(connectionSettings.Value.Write, appSettingModel.CurrentValue.ApplicationName),
-            databaseMigrationOptions.CurrentValue.LockTimeoutSeconds);
+        var options = databaseMigrationOptions.CurrentValue;
+
+        // The validated Write connection (settings are never missing here: ValidateOnStart), made for migrations only
+        // and named so a DBA sees which sessions are migrating.
+        string dbConnectionString = new SqlConnectionStringBuilder(
+            DatabaseConnectionStrings.Create(connectionSettings.Value.Write, appSettingModel.CurrentValue.ApplicationName + MigrationApplicationNameSuffix))
+        {
+            // Pooled migration connections would outlive startup in a pool nothing uses again.
+            Pooling = false
+        }.ConnectionString;
+        string lockResource = string.IsNullOrWhiteSpace(options.MigrationLockResource)
+            ? MigrationJournal.LockResource
+            : options.MigrationLockResource;
 
         DbUpLoggerExtension dbUpLogger = new(logger);
 
-        using NpgsqlConnection lockConnection = new(dbConnectionString);
+        using SqlConnection lockConnection = new(MigrationLock.ConnectionString(dbConnectionString));
         DatabaseConnectionValidator.Open(lockConnection); // missing database → detailed error, never created
-
-        // Derived from the journal identity unless configured; see MigrationJournal.
-        long lockKey = databaseMigrationOptions.CurrentValue.PostgresqlAdvisoryLockKey ?? MigrationJournal.AdvisoryLockKey;
-        TimeSpan lockTimeout = TimeSpan.FromSeconds(databaseMigrationOptions.CurrentValue.AdvisoryLockTimeoutSeconds);
-        if (!TryAcquireAdvisoryLock(lockConnection, lockKey, lockTimeout))
-        {
-            // Starting anyway could serve requests against an unmigrated schema.
-            throw new InvalidOperationException(
-                $"Could not acquire PostgreSQL advisory lock {lockKey} within {lockTimeout}; another instance may still be migrating.");
-        }
-
+        MigrationLock.Acquire(lockConnection, lockResource, TimeSpan.FromSeconds(options.AdvisoryLockTimeoutSeconds), logger);
         try
         {
-            MigrationJournal.Prepare(lockConnection, logger);
-
-            RunMigrations(dbConnectionString, dbUpLogger);
-
-            // Also needed when another instance migrated while this one waited for the lock.
-            ReloadDatabaseTypes();
-            RunSeeds(dbConnectionString, dbUpLogger);
+            RunMigrations(dbConnectionString, dbUpLogger, options);
+            RunSeeds(dbConnectionString, dbUpLogger, options);
         }
         finally
         {
-            ReleaseAdvisoryLock(lockConnection, lockKey);
+            MigrationLock.Release(lockConnection, lockResource, logger);
         }
     }
 
@@ -96,9 +91,9 @@ public class DatabaseMigrationInitFilter(
     /// Pending migrations in order, each in its own transaction (so an enum value added by one script is committed
     /// before the next uses it), except <c>-NoTransaction</c> scripts (<see cref="MigrationBatches"/>).
     /// </summary>
-    private void RunMigrations(string connectionString, DbUpLoggerExtension dbUpLogger)
+    private void RunMigrations(string connectionString, DbUpLoggerExtension dbUpLogger, DatabaseMigrationOptions options)
     {
-        var pending = BuildUpgrader(connectionString, MigrationsNamespace, dbUpLogger).GetScriptsToExecute();
+        var pending = BuildUpgrader(connectionString, MigrationsNamespace, dbUpLogger, options.LockTimeoutSeconds).GetScriptsToExecute();
         if (pending.Count == 0)
         {
             logger.LogInformation("No pending migrations detected; skipping migration.");
@@ -110,20 +105,20 @@ public class DatabaseMigrationInitFilter(
         {
             HashSet<string> batch = [.. scripts];
             PerformUpgrade(
-                () => BuildUpgrader(connectionString, MigrationsNamespace, dbUpLogger, transactional, batch.Contains),
-                script => $"Database migration failed in script '{script}'.");
+                () => BuildUpgrader(connectionString, MigrationsNamespace, dbUpLogger, options.LockTimeoutSeconds, transactional, batch.Contains),
+                script => $"Database migration failed in script '{script}'.",
+                options.LockTimeoutAttempts);
         }
 
         logger.LogInformation("Database migrations completed successfully.");
     }
 
     /// <summary>
-    /// Runs the upgrade; a script that hit lock_timeout is retried (this instance still holds the advisory lock, and
-    /// journaled scripts are not re-run) up to <see cref="DatabaseMigrationOptions.LockTimeoutAttempts"/> times.
+    /// Runs the upgrade; throws if it fails. A script that hit the statement lock timeout (error 1222) rolled back and
+    /// runs again, up to <paramref name="attempts"/> times; scripts that succeeded are journaled and not repeated.
     /// </summary>
-    private void PerformUpgrade(Func<UpgradeEngine> buildUpgrader, Func<string?, string> failureMessage)
+    private void PerformUpgrade(Func<UpgradeEngine> buildUpgrader, Func<string?, string> failureMessage, int attempts)
     {
-        int attempts = databaseMigrationOptions.CurrentValue.LockTimeoutAttempts;
         for (int attempt = 1; ; attempt++)
         {
             var result = buildUpgrader().PerformUpgrade();
@@ -138,9 +133,9 @@ public class DatabaseMigrationInitFilter(
             }
 
             logger.LogWarning(
-                "Script {Script} timed out waiting for a lock (attempt {Attempt} of {Attempts}); retrying in {Delay}.",
-                result.ErrorScript?.Name, attempt, attempts, LockRetryDelay);
-            Thread.Sleep(LockRetryDelay);
+                "Script {Script} timed out waiting for a lock (attempt {Attempt} of {Attempts}); retrying in {DelaySeconds} s.",
+                result.ErrorScript?.Name, attempt, attempts, LockTimeoutRetryDelay.TotalSeconds);
+            Thread.Sleep(LockTimeoutRetryDelay);
         }
     }
 
@@ -148,7 +143,7 @@ public class DatabaseMigrationInitFilter(
     {
         for (var current = exception; current != null; current = current.InnerException)
         {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
+            if (current is SqlException { Number: SqlServerErrors.LockTimeout })
             {
                 return true;
             }
@@ -157,121 +152,33 @@ public class DatabaseMigrationInitFilter(
         return false;
     }
 
-    /// <summary>
-    /// The migration connection string (lock and DbUp connections):
-    /// <list type="bullet">
-    /// <item><c>lock_timeout</c> on every statement, so DDL that cannot get its lock fails fast instead of queueing live
-    /// queries behind it;</item>
-    /// <item>no pooling: closing a connection ends its session, so the advisory lock can never outlive it (even when
-    /// the unlock fails) and nothing idles for the pod's life (a pool keeps <c>MinPoolSize</c> sessions; nothing else
-    /// uses this string) or is reused after the server killed it;</item>
-    /// <item>its own application name, so a running migration stands out in <c>pg_stat_activity</c>.</item>
-    /// </list>
-    /// </summary>
-    public static string ForMigrations(string connectionString, int lockTimeoutSeconds)
-    {
-        NpgsqlConnectionStringBuilder builder = new(connectionString)
-        {
-            Options = $"-c lock_timeout={lockTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}s",
-            Pooling = false,
-            MinPoolSize = 0
-        };
-        builder.ApplicationName = string.IsNullOrEmpty(builder.ApplicationName)
-            ? MigrationApplicationNameSuffix.TrimStart('-')
-            : builder.ApplicationName + MigrationApplicationNameSuffix;
-        return builder.ConnectionString;
-    }
-
     private static UpgradeEngine BuildUpgrader(
         string connectionString,
         string scriptNamespace,
         DbUpLoggerExtension dbUpLogger,
+        int lockTimeoutSeconds,
         bool transactional = true,
         Func<string, bool>? includeScript = null)
     {
         var assembly = typeof(DatabaseMigrationInitFilter).Assembly;
         string prefix = scriptNamespace.EndsWith('.') ? scriptNamespace : scriptNamespace + ".";
         var builder = DeployChanges.To
-            .PostgresqlDatabase(connectionString)
+            .SqlDatabase(connectionString)
             .WithScripts(new PrefixStrippingScriptProvider(
                 assembly,
                 scriptNamespace,
                 s => s.StartsWith(prefix, StringComparison.Ordinal) && (includeScript is null || includeScript(s[prefix.Length..]))))
             .WithVariablesDisabled()
+            .WithPreprocessor(new LockTimeoutPreprocessor(lockTimeoutSeconds))
             .WithExecutionTimeout(ScriptTimeout)
-            .JournalToPostgresqlTable(MigrationJournal.Schema, MigrationJournal.Table)
+            .JournalToSqlTable(MigrationJournal.Schema, MigrationJournal.Table)
             .LogTo(dbUpLogger);
 
         return (transactional ? builder.WithTransactionPerScript() : builder.WithoutTransaction()).Build();
     }
 
-    /// <summary>
-    /// Reloads Npgsql's type catalog for both connections; it was cached before migrations created the enum types.
-    /// </summary>
-    private void ReloadDatabaseTypes()
-    {
-        ReloadDatabaseTypes(connectionFactory.CreateWriteConnection());
-        ReloadDatabaseTypes(connectionFactory.CreateReadConnection());
-        logger.LogInformation("Reloaded database types after migration.");
-    }
 
-    private static void ReloadDatabaseTypes(IDbConnection connection)
-    {
-        using (connection)
-        {
-            if (connection is NpgsqlConnection npgsqlConnection)
-            {
-                npgsqlConnection.Open();
-                npgsqlConnection.ReloadTypes();
-            }
-        }
-    }
-
-    private bool TryAcquireAdvisoryLock(NpgsqlConnection connection, long key, TimeSpan timeout)
-    {
-        long start = Stopwatch.GetTimestamp();
-        while (true)
-        {
-            using NpgsqlCommand command = new("SELECT pg_try_advisory_lock(@key);", connection);
-            command.Parameters.AddWithValue("key", key);
-            if ((bool)command.ExecuteScalar()!)
-            {
-                logger.LogInformation("Acquired PostgreSQL advisory lock {Key}.", key);
-                return true;
-            }
-
-            var remaining = timeout - Stopwatch.GetElapsedTime(start);
-            if (remaining <= TimeSpan.Zero)
-            {
-                return false;
-            }
-
-            Thread.Sleep(remaining < LockPollInterval ? remaining : LockPollInterval);
-        }
-    }
-
-    private void ReleaseAdvisoryLock(NpgsqlConnection connection, long key)
-    {
-        if (connection.State != ConnectionState.Open)
-        {
-            return;
-        }
-
-        try
-        {
-            using NpgsqlCommand command = new("SELECT pg_advisory_unlock(@key);", connection);
-            command.Parameters.AddWithValue("key", key);
-            command.ExecuteNonQuery();
-            logger.LogInformation("Released PostgreSQL advisory lock {Key}.", key);
-        }
-        catch (NpgsqlException ex)
-        {
-            // Must not mask a migration failure. The connection is unpooled, so disposing it ends the session and the lock.
-            logger.LogWarning(ex, "Could not release PostgreSQL advisory lock {Key}.", key);
-        }
-    }
-
-    private void RunSeeds(string connectionString, DbUpLoggerExtension dbUpLogger)
+    private void RunSeeds(string connectionString, DbUpLoggerExtension dbUpLogger, DatabaseMigrationOptions options)
     {
         string environmentName = appSettingModel.CurrentValue.Environment;
         if (string.IsNullOrWhiteSpace(environmentName))
@@ -283,15 +190,16 @@ public class DatabaseMigrationInitFilter(
         string seedsNamespace = SeedsNamespacePrefix + environmentName + ".";
         logger.LogInformation("Running seed scripts for environment {Environment}.", environmentName);
 
-        if (!BuildUpgrader(connectionString, seedsNamespace, dbUpLogger).IsUpgradeRequired())
+        if (!BuildUpgrader(connectionString, seedsNamespace, dbUpLogger, options.LockTimeoutSeconds).IsUpgradeRequired())
         {
             logger.LogInformation("No new seed data scripts found; skipping seeding for {Environment}.", environmentName);
             return;
         }
 
         PerformUpgrade(
-            () => BuildUpgrader(connectionString, seedsNamespace, dbUpLogger),
-            script => $"Seed scripts for {environmentName} failed in script '{script}'.");
+            () => BuildUpgrader(connectionString, seedsNamespace, dbUpLogger, options.LockTimeoutSeconds),
+            script => $"Seed scripts for {environmentName} failed in script '{script}'.",
+            options.LockTimeoutAttempts);
 
         logger.LogInformation("Seed scripts for {Environment} completed successfully.", environmentName);
     }

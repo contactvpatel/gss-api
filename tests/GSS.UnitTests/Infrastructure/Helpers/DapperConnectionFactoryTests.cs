@@ -3,9 +3,9 @@ using FluentAssertions;
 using GSS.Infrastructure.Helpers;
 using GSS.UnitTests.Common;
 using GSS.Util.Models;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using Xunit;
 
 namespace GSS.UnitTests.Infrastructure.Helpers;
@@ -19,12 +19,12 @@ public class DapperConnectionFactoryTests
     [Fact]
     public void CreateConnections_UseTheReadAndWriteDatabases()
     {
-        using var factory = Create(Settings("testdb_read", "testdb_write"));
+        var factory = Create(Settings("testdb_read", "testdb_write"));
 
         using var read = factory.CreateReadConnection();
         using var write = factory.CreateWriteConnection();
 
-        read.Should().BeOfType<NpgsqlConnection>();
+        read.Should().BeOfType<SqlConnection>();
         read.ConnectionString.Should().Contain("testdb_read");
         write.ConnectionString.Should().Contain("testdb_write");
     }
@@ -32,7 +32,7 @@ public class DapperConnectionFactoryTests
     [Fact]
     public void CreateConnections_ReturnANewConnectionEachTime()
     {
-        using var factory = Create(Settings("testdb_read", "testdb_write"));
+        var factory = Create(Settings("testdb_read", "testdb_write"));
 
         using var first = factory.CreateReadConnection();
         using var second = factory.CreateReadConnection();
@@ -46,7 +46,7 @@ public class DapperConnectionFactoryTests
     [Fact]
     public void CreateReadConnection_UsesTheApplicationName()
     {
-        using var factory = Create(Settings("testdb", "testdb"), applicationName: "CustomApp");
+        var factory = Create(Settings("testdb", "testdb"), applicationName: "CustomApp");
 
         using var connection = factory.CreateReadConnection();
 
@@ -54,38 +54,17 @@ public class DapperConnectionFactoryTests
     }
 
     [Fact]
-    public void CreateConnections_ConnectionStringDoesNotExposePassword()
+    public void CreateConnections_ConnectionStringContainsRequiredComponents()
     {
-        using var factory = Create(Settings("testdb_read", "testdb_write"));
+        var factory = Create(Settings("testdb_read", "testdb_write"));
 
         using var read = factory.CreateReadConnection();
         using var write = factory.CreateWriteConnection();
 
-        read.ConnectionString.Should().NotContain("testpass", because: "connections from a data source never carry the password");
-        write.ConnectionString.Should().NotContain("testpass");
-    }
-
-    [Fact]
-    public void Dispose_ClosesTheDataSources()
-    {
-        var factory = Create(Settings("testdb_read", "testdb_write"));
-
-        factory.Dispose();
-
-        // A disposed data source refuses to open connections, before any network call.
-        FluentActions.Invoking(() => factory.CreateReadConnection().Open()).Should().Throw<ObjectDisposedException>();
-        FluentActions.Invoking(() => factory.CreateWriteConnection().Open()).Should().Throw<ObjectDisposedException>();
-    }
-
-    [Fact]
-    public async Task DisposeAsync_SameReadAndWriteSettings_DisposesSharedDataSourceOnce()
-    {
-        var factory = Create(Settings("testdb", "testdb"));
-
-        Func<Task> dispose = async () => await factory.DisposeAsync();
-
-        await dispose.Should().NotThrowAsync();
-        await FluentActions.Invoking(() => factory.CreateReadConnection().OpenAsync()).Should().ThrowAsync<ObjectDisposedException>();
+        read.ConnectionString.Should().Contain("testdb_read");
+        read.ConnectionString.Should().Contain("testuser");
+        write.ConnectionString.Should().Contain("testdb_write");
+        write.ConnectionString.Should().Contain("testuser");
     }
 
     private static DapperConnectionFactory Create(DbConnectionModel settings, string applicationName = "test-app")

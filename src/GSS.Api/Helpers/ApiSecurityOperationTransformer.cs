@@ -118,7 +118,7 @@ public sealed class ApiSecurityOperationTransformer : IOpenApiOperationTransform
             Type = SecuritySchemeType.Http,
             Scheme = "bearer",
             BearerFormat = "JWT",
-            Description = "SSO-issued JWT access token. Send as: Authorization: Bearer <token>"
+            Description = "SSO-issued JWT access token. Send as: Authorization: Bearer {token}"
         });
     }
 

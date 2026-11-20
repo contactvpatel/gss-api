@@ -2,7 +2,7 @@ namespace GSS.Infrastructure.DbUp.Core;
 
 /// <summary>
 /// Splits pending scripts, in order, into runs that share a transaction mode. A script named
-/// <c>...-NoTransaction.sql</c> runs outside a transaction, which <c>CREATE INDEX CONCURRENTLY</c> needs; every other
+/// <c>...-NoTransaction.sql</c> runs outside a transaction, which e.g. a resumable online index build needs; every other
 /// script runs in its own transaction.
 /// </summary>
 public static class MigrationBatches

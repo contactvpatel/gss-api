@@ -13,4 +13,7 @@ internal static partial class IdempotencyLog
 
     [LoggerMessage(EventId = 3102, Level = LogLevel.Error, Message = "Rollback failed while releasing an idempotency key")]
     public static partial void RollbackFailed(this ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3103, Level = LogLevel.Information, Message = "Idempotency key is still locked by a running request")]
+    public static partial void StillInProgress(this ILogger logger);
 }

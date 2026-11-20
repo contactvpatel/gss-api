@@ -153,13 +153,13 @@ public class RepositorySqlTests
     {
         private const string Columns = @"""id"" AS Id";
 
-        public static string MutableSchema = "gss";
+        public static string MutableSchema = "dbo";
 
         protected override string TableName => tenant + "_probes";
 
         protected override string Schema => MutableSchema;
 
-        protected override string SelectSql => "SELECT " + Columns + @" FROM ""gss"".""probes""";
+        protected override string SelectSql => "SELECT " + Columns + @" FROM ""dbo"".""probes""";
 
         protected override IReadOnlyList<BatchColumn> BatchColumns { get; } = [Column("name", e => e.Name)];
 
@@ -170,7 +170,7 @@ public class RepositorySqlTests
 
         protected override string BuildUpdateSql()
         {
-            return string.Concat(@"UPDATE ""gss"".""probes"" SET ", Columns);
+            return string.Concat(@"UPDATE ""dbo"".""probes"" SET ", Columns);
         }
     }
 

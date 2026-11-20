@@ -100,13 +100,16 @@ public class DapperTransactionManagerTests
     [Fact]
     public async Task BeginTransactionAsync_OpenFails_DisposesConnectionAndClearsState()
     {
+        // SqlClient's pool-exhausted open: a plain InvalidOperationException, translated to a classified timeout.
         InvalidOperationException startupFailure = new("open failed");
         _connection.OpenException = startupFailure;
         await using DapperTransactionManager manager = new(_factory.Object, NullLogger<DapperTransactionManager>.Instance);
 
         Func<Task> act = () => manager.BeginTransactionAsync();
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(startupFailure);
+        var thrown = (await act.Should().ThrowAsync<GSS.Core.Exceptions.DatabaseException>()).Which;
+        thrown.Failure.Should().Be(GSS.Core.Exceptions.DatabaseFailure.Timeout);
+        thrown.InnerException.Should().BeSameAs(startupFailure);
         _connection.DisposeCount.Should().Be(1);
         manager.GetCurrentTransaction().Should().BeNull();
     }

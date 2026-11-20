@@ -35,7 +35,7 @@ public class IdempotencyServiceTests
             .Returns(Task.CompletedTask).Callback(() => _calls.Add("begin"));
         _unitOfWork.Setup(u => u.CommitAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask).Callback(() => _calls.Add("commit"));
         _unitOfWork.Setup(u => u.RollbackAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask).Callback(() => _calls.Add("rollback"));
-        _repository.Setup(r => r.LockKeyAsync(7, Key, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask).Callback(() => _calls.Add("lock"));
+        _repository.Setup(r => r.TryLockKeyAsync(7, Key, IdempotencyLimits.LockWait, It.IsAny<CancellationToken>())).ReturnsAsync(true).Callback(() => _calls.Add("lock"));
         _repository.Setup(r => r.SaveAsync(It.IsAny<IdempotencyRecord>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask).Callback(() => _calls.Add("save"));
 
@@ -52,6 +52,19 @@ public class IdempotencyServiceTests
 
         start.Outcome.Should().Be(IdempotencyOutcome.Proceed);
         _calls.Should().Equal("begin", "lock");
+    }
+
+    [Fact]
+    public async Task BeginAsync_KeyStillLockedByARunningRequest_IsInProgressAndReleasesTheTransaction()
+    {
+        _repository.Setup(r => r.TryLockKeyAsync(7, Key, IdempotencyLimits.LockWait, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false).Callback(() => _calls.Add("lock"));
+
+        var start = await _service.BeginAsync(Key, Hash);
+
+        start.Outcome.Should().Be(IdempotencyOutcome.InProgress);
+        _calls.Should().Equal("begin", "lock", "rollback");
+        _repository.Verify(r => r.FindAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

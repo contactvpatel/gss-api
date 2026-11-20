@@ -23,6 +23,9 @@ public class FakeDbConnection : DbConnection
     /// <summary>Command text of every command executed through this connection.</summary>
     public List<string> ExecutedCommands { get; } = [];
 
+    /// <summary>The parameters (name to value) of each executed command.</summary>
+    public List<IReadOnlyDictionary<string, object?>> ExecutedParameters { get; } = [];
+
     /// <summary>The transaction each executed command was enlisted in (null when none).</summary>
     public List<DbTransaction?> ExecutedTransactions { get; } = [];
 
@@ -127,7 +130,7 @@ public class FakeDbConnection : DbConnection
         base.Dispose(disposing);
     }
 
-    internal void RecordExecution(string commandText, DbTransaction? transaction)
+    internal void RecordExecution(string commandText, DbTransaction? transaction, DbParameterCollection? parameters = null)
     {
         if (ExecuteException != null)
         {
@@ -136,6 +139,7 @@ public class FakeDbConnection : DbConnection
 
         ExecutedCommands.Add(commandText);
         ExecutedTransactions.Add(transaction);
+        ExecutedParameters.Add(parameters?.Cast<DbParameter>().ToDictionary(p => p.ParameterName, p => (object?)p.Value) ?? []);
     }
 
     internal async Task WaitForExecutionAsync(CancellationToken cancellationToken)

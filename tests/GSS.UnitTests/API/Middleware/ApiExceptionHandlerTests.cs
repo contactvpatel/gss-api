@@ -5,12 +5,13 @@ using FluentAssertions;
 using GSS.Api.Middleware;
 using GSS.Api.Models;
 using GSS.Core.Exceptions;
+using GSS.Infrastructure.Helpers;
 using GSS.UnitTests.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Npgsql;
 using Xunit;
 
 namespace GSS.UnitTests.API.Middleware;
@@ -26,7 +27,7 @@ public class ApiExceptionHandlerTests
 
     public ApiExceptionHandlerTests()
     {
-        _handler = new ApiExceptionHandler(_mockLogger.Object);
+        _handler = new ApiExceptionHandler(_mockLogger.Object, new SqlServerErrorClassifier());
     }
 
     #region TryHandleAsync Tests
@@ -57,24 +58,24 @@ public class ApiExceptionHandlerTests
 
     /// <summary>A database error reads like any other 500: the response never says which backend failed.</summary>
     [Fact]
-    public async Task TryHandleAsync_PostgresException_DoesNotNameTheDatabase()
+    public async Task TryHandleAsync_DatabaseException_DoesNotNameTheDatabase()
     {
         var context = CreateHttpContext();
-        InvalidOperationException exception = new("Query failed", new PostgresException("boom", "ERROR", "ERROR", "XX000"));
+        InvalidOperationException exception = new("Query failed", SqlExceptions.Create(53, severity: 20));
 
         await _handler.TryHandleAsync(context, exception, CancellationToken.None);
 
         string body = await ReadBodyAsync(context);
         body.Should().NotContainEquivalentOf("database");
-        body.Should().Contain("Error occurred in the API. Please use the ErrorId");
+        body.Should().Contain("The service is temporarily unavailable");
     }
 
     public static TheoryData<Exception, int> EveryOutcome() => new()
     {
         { new Exception("Boom"), 500 },
-        { new InvalidOperationException("Query failed", new PostgresException("boom", "ERROR", "ERROR", "22012")), 500 },
-        { new InvalidOperationException("Query failed", new PostgresException("boom", "ERROR", "ERROR", "23505")), 409 },
-        { new InvalidOperationException("Query failed", new NpgsqlException("Failed to connect", new TimeoutException())), 503 },
+        { new InvalidOperationException("Query failed", SqlExceptions.Create(8134)), 500 },
+        { new InvalidOperationException("Query failed", SqlExceptions.Create(2627)), 409 },
+        { new InvalidOperationException("Query failed", SqlExceptions.Create(53, severity: 20)), 503 },
         { Upstream(ExternalServiceFailure.Timeout), 504 },
         { Upstream(ExternalServiceFailure.Unavailable), 503 },
         { Upstream(ExternalServiceFailure.Failed), 502 },
@@ -168,9 +169,9 @@ public class ApiExceptionHandlerTests
     [Fact]
     public async Task TryHandleAsync_DatabaseConnectionRefused_Returns503AndLogsCritical()
     {
-        // Arrange - Npgsql's shape for a refused connection, wrapped as callers often do
+        // Arrange - SQL Server connection refused, wrapped as callers often do
         var context = CreateHttpContext();
-        InvalidOperationException exception = new("Query failed", new NpgsqlException("Failed to connect", new System.Net.Sockets.SocketException(61)));
+        InvalidOperationException exception = new("Query failed", SqlExceptions.Create(10061, severity: 20, message: "Connection refused"));
 
         // Act
         await _handler.TryHandleAsync(context, exception, CancellationToken.None);
@@ -183,28 +184,28 @@ public class ApiExceptionHandlerTests
     }
 
     /// <summary>
-    /// Npgsql 10 raises a command timeout, an exhausted pool and a connect timeout alike: no SQLSTATE, an inner
-    /// TimeoutException. A slow query must not page on-call: 503 at Error.
+    /// SQL Server timeout scenarios: command timeout, connection timeout (SqlClient's error -2). A slow query must not
+    /// page on-call: 503 at Error.
     /// </summary>
     [Theory]
-    [InlineData("Exception while reading from stream")]
-    [InlineData("The connection pool has been exhausted")]
+    [InlineData("Execution Timeout Expired")]
+    [InlineData("Connection Timeout Expired")]
     public async Task TryHandleAsync_DatabaseTimeout_Returns503AndLogsError(string message)
     {
         var context = CreateHttpContext();
 
-        await _handler.TryHandleAsync(context, new NpgsqlException(message, new TimeoutException()), CancellationToken.None);
+        await _handler.TryHandleAsync(context, SqlExceptions.Create(SqlServerErrors.Timeout, message: message), CancellationToken.None);
 
         context.Response.StatusCode.Should().Be((int)HttpStatusCode.ServiceUnavailable);
         VerifyLoggedAt(LogLevel.Error);
     }
 
     [Fact]
-    public async Task TryHandleAsync_PostgresServerError_Returns500AndLogsError()
+    public async Task TryHandleAsync_DatabaseServerError_Returns500AndLogsError()
     {
         // Arrange - the server answered, so the database is reachable
         var context = CreateHttpContext();
-        PostgresException exception = new("division by zero", "ERROR", "ERROR", "22012");
+        var exception = SqlExceptions.Create(8134); // divide by zero
 
         // Act
         await _handler.TryHandleAsync(context, exception, CancellationToken.None);
@@ -215,18 +216,20 @@ public class ApiExceptionHandlerTests
     }
 
     /// <summary>
-    /// Concurrent requests: a unique index catching a race, or a deadlock/serialization failure (rolled back, safe to
-    /// retry), is a 409 with a message that never names the database.
+    /// Concurrent requests: a unique index catching a race, or a deadlock victim, snapshot conflict or lock timeout
+    /// (rolled back, safe to retry), is a 409 with a message that never names the database.
     /// </summary>
     [Theory]
-    [InlineData("23505", "conflicts with existing data", LogLevel.Information)]
-    [InlineData("40P01", "concurrent change", LogLevel.Warning)]
-    [InlineData("40001", "concurrent change", LogLevel.Warning)]
-    public async Task TryHandleAsync_ConcurrencySqlState_Returns409(string sqlState, string message, LogLevel expected)
+    [InlineData(2627, "conflicts with existing data", LogLevel.Information)]
+    [InlineData(2601, "conflicts with existing data", LogLevel.Information)]
+    [InlineData(1205, "concurrent change", LogLevel.Warning)]
+    [InlineData(3960, "concurrent change", LogLevel.Warning)]
+    [InlineData(1222, "concurrent change", LogLevel.Warning)]
+    public async Task TryHandleAsync_ConcurrencyError_Returns409(int errorNumber, string message, LogLevel expected)
     {
         // Arrange - wrapped, as a caller may rethrow it
         var context = CreateHttpContext();
-        InvalidOperationException exception = new("Write failed", new PostgresException("server message", "ERROR", "ERROR", sqlState));
+        InvalidOperationException exception = new("Write failed", SqlExceptions.Create(errorNumber));
 
         // Act
         await _handler.TryHandleAsync(context, exception, CancellationToken.None);
@@ -234,7 +237,7 @@ public class ApiExceptionHandlerTests
         // Assert
         context.Response.StatusCode.Should().Be((int)HttpStatusCode.Conflict);
         string body = await ReadBodyAsync(context);
-        body.Should().Contain(message).And.NotContainEquivalentOf("database").And.NotContain("server message");
+        body.Should().Contain(message).And.NotContainEquivalentOf("database");
         VerifyLoggedAt(expected);
     }
 
@@ -252,28 +255,84 @@ public class ApiExceptionHandlerTests
         VerifyLoggedAt(LogLevel.Error);
     }
 
-    [Theory]
-    [InlineData(null, HttpStatusCode.ServiceUnavailable, LogLevel.Critical)]
-    [InlineData("22012", HttpStatusCode.InternalServerError, LogLevel.Error)]
-    [InlineData("40001", HttpStatusCode.Conflict, LogLevel.Warning)]
-    public async Task TryHandleAsync_AnyProvidersDbException_Is503AndCriticalOnlyWithoutASqlState(string? sqlState, HttpStatusCode status, LogLevel expected)
+    /// <summary>An exhausted pool (classified by Infrastructure): 503 at Error, like any database timeout.</summary>
+    [Fact]
+    public async Task TryHandleAsync_ExhaustedConnectionPool_Returns503AndLogsError()
     {
-        // Arrange - no Npgsql type: the handler reads ADO.NET's DbException.SqlState
         var context = CreateHttpContext();
-        InvalidOperationException exception = new("Query failed", new FakeDbException(sqlState));
+        InvalidOperationException exception = new("Query failed", new DatabaseException(
+            DatabaseFailure.Timeout, DatabaseConnections.PoolWaitTimeoutMessage, new InvalidOperationException("Timeout expired.")));
+
+        await _handler.TryHandleAsync(context, exception, CancellationToken.None);
+
+        context.Response.StatusCode.Should().Be((int)HttpStatusCode.ServiceUnavailable);
+        (await ReadBodyAsync(context)).Should().Contain("temporarily unavailable").And.NotContainEquivalentOf("pool");
+        VerifyLoggedAt(LogLevel.Error);
+    }
+
+    /// <summary>
+    /// SqlClient reports a command cancelled by the request token as a "severe error" SqlException (number 0), not a
+    /// cancellation: when the client aborted, it is the abort's consequence, 499 at Information, never a 500.
+    /// </summary>
+    [Fact]
+    public async Task TryHandleAsync_ClientAbortedDuringAQuery_Is499NotAServerError()
+    {
+        var context = CreateHttpContext();
+        using CancellationTokenSource aborted = new();
+        aborted.Cancel();
+        context.RequestAborted = aborted.Token;
+
+        await _handler.TryHandleAsync(context, SqlExceptions.Create([(0, 11), (0, 11)], "A severe error occurred on the current command."), CancellationToken.None);
+
+        context.Response.StatusCode.Should().Be(499);
+        VerifyLoggedAt(LogLevel.Information);
+    }
+
+    [Theory]
+    [InlineData(701)]
+    [InlineData(40501)]
+    public async Task TryHandleAsync_OverloadedServer_Returns503AtWarning(int errorNumber)
+    {
+        var context = CreateHttpContext();
+
+        await _handler.TryHandleAsync(context, SqlExceptions.Create(errorNumber), CancellationToken.None);
+
+        context.Response.StatusCode.Should().Be((int)HttpStatusCode.ServiceUnavailable);
+        VerifyLoggedAt(LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_UniqueViolation_LogsWithoutTheDuplicateKeyValues()
+    {
+        var context = CreateHttpContext();
+        var exception = SqlExceptions.Create(2627, message: "Cannot insert duplicate key. The duplicate key value is (secret@example.com).");
+
+        await _handler.TryHandleAsync(context, exception, CancellationToken.None);
+
+        _mockLogger.Verify(l => l.Log(
+            LogLevel.Information,
+            It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => !$"{state}".Contains("secret@example.com", StringComparison.Ordinal)),
+            null,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_OtherProvidersDbException_IsAServerError()
+    {
+        // Arrange - only the registered classifier's provider is classified; any other database error is a bug
+        var context = CreateHttpContext();
+        InvalidOperationException exception = new("Query failed", new OtherDbException());
 
         // Act
         await _handler.TryHandleAsync(context, exception, CancellationToken.None);
 
         // Assert
-        context.Response.StatusCode.Should().Be((int)status);
-        VerifyLoggedAt(expected);
+        context.Response.StatusCode.Should().Be((int)HttpStatusCode.InternalServerError);
+        VerifyLoggedAt(LogLevel.Error);
     }
 
-    private sealed class FakeDbException(string? sqlState) : DbException("database failure")
-    {
-        public override string? SqlState => sqlState;
-    }
+    private sealed class OtherDbException() : DbException("database failure");
 
     private void VerifyLoggedAt(LogLevel level)
     {

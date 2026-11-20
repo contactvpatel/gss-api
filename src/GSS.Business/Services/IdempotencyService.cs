@@ -36,7 +36,13 @@ public sealed class IdempotencyService(
         IdempotencyRecord? stored;
         try
         {
-            await repository.LockKeyAsync(userId, key, cancellationToken).ConfigureAwait(false);
+            if (!await repository.TryLockKeyAsync(userId, key, IdempotencyLimits.LockWait, cancellationToken).ConfigureAwait(false))
+            {
+                await AbortAsync().ConfigureAwait(false);
+                logger.StillInProgress();
+                return new IdempotencyStart(IdempotencyOutcome.InProgress);
+            }
+
             DateTime savedAfter = (timeProvider.GetUtcNow() - IdempotencyLimits.Retention).UtcDateTime;
             stored = await repository.FindAsync(userId, key, savedAfter, cancellationToken).ConfigureAwait(false);
         }

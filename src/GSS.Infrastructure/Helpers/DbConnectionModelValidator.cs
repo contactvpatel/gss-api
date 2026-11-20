@@ -39,7 +39,7 @@ public sealed class DbConnectionModelValidator : IValidateOptions<DbConnectionMo
         Validator.TryValidateObject(connection, new ValidationContext(connection), results, validateAllProperties: true);
         List<string> errors = [.. results.Select(r => $"{prefix}:{string.Join(",", r.MemberNames)}: {r.ErrorMessage}")];
 
-        // Compared after defaults, as Npgsql sees them (e.g. MinPoolSize 200 with MaxPoolSize unset).
+        // Compared after defaults, as the connection string builder sees them (e.g. MinPoolSize 200 with MaxPoolSize unset).
         int maxPoolSize = connection.MaxPoolSize ?? DatabaseConnectionStrings.DefaultMaxPoolSize;
         int minPoolSize = connection.MinPoolSize ?? DatabaseConnectionStrings.DefaultMinPoolSize;
         if (minPoolSize > maxPoolSize)

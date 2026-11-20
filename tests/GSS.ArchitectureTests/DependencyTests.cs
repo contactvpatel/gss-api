@@ -164,13 +164,13 @@ public class DependencyTests
             _ => UtilAssembly
         };
 
-        Types.InAssembly(assembly).ShouldNot().HaveDependencyOn("Npgsql").GetResult().FailingTypeNames.Should().BeNullOrEmpty(
-            because: $"GSS.{layer} must not use Npgsql types; database access belongs to GSS.Infrastructure");
-        assembly.GetReferencedAssemblies().Select(a => a.Name).Should().NotContain("Npgsql",
-            because: $"GSS.{layer} must not reference the database provider");
+        Types.InAssembly(assembly).ShouldNot().HaveDependencyOn("SqlClient").GetResult().FailingTypeNames.Should().BeNullOrEmpty(
+            because: $"GSS.{layer} must not use database provider types; database access belongs to GSS.Infrastructure");
+        assembly.GetReferencedAssemblies().Select(a => a.Name).Should().NotContain("SqlClient",
+            because: $"GSS.{layer} must not reference a database provider");
     }
 
-    // Api too: ApiExceptionHandler classifies database failures through ADO.NET's DbException, not Npgsql types.
+    // Api too: ApiExceptionHandler classifies database failures through ADO.NET's DbException, not provider-specific types.
     public static TheoryData<string> ProviderFreeAssemblies => new() { "Core", "Business", "Util", "Api" };
 
     [Theory]

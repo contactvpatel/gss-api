@@ -11,9 +11,12 @@ public class ConnectionModel
     [Required]
     public string Host { get; set; } = string.Empty;
 
-    /// <summary>Port (1-65535).</summary>
+    /// <summary>
+    /// Port (1-65535), or blank (the default): SqlClient then uses 1433 for a default instance, or asks SQL Browser for a
+    /// named instance given as <c>Host</c> = <c>server\INSTANCE</c>. A port set here bypasses SQL Browser.
+    /// </summary>
     [RegularExpression("^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$", ErrorMessage = "Port must be 1-65535.")]
-    public string Port { get; set; } = "5432";
+    public string Port { get; set; } = string.Empty;
 
     /// <summary>Database name.</summary>
     [Required]
@@ -27,14 +30,22 @@ public class ConnectionModel
     public string Password { get; set; } = string.Empty;
 
     /// <summary>
-    /// Disable, Allow, Prefer, Require, VerifyCA or VerifyFull (any case). Blank means Prefer; any other value fails
-    /// startup, so a typo never weakens TLS.
+    /// TLS, with the libpq names (any case). Blank, VerifyFull and VerifyCA: encrypt and validate the server
+    /// certificate. Require: encrypt, trust any certificate (self-signed development servers). Prefer, Allow, Disable:
+    /// encrypt only the login and what the server forces. Any other value fails startup, so a typo never weakens TLS.
     /// </summary>
     [RegularExpression(@"^\s*$|^(?i:Disable|Allow|Prefer|Require|VerifyCA|VerifyFull)$",
         ErrorMessage = "SslMode must be Disable, Allow, Prefer, Require, VerifyCA or VerifyFull.")]
     public string? SslMode { get; set; }
 
-    /// <summary>Max pool size per pod (at least 1, and not below MinPoolSize). Default 20; pods times this must fit the server's max_connections.</summary>
+    /// <summary>
+    /// The host name the server certificate is issued to, when <c>Host</c> is an IP address, alias or load balancer
+    /// name the certificate does not carry. Keeps certificate validation (blank, VerifyFull, VerifyCA) instead of
+    /// falling back to Require, which trusts any certificate. Blank: validate against <c>Host</c>.
+    /// </summary>
+    public string? HostNameInCertificate { get; set; }
+
+    /// <summary>Max pool size per pod (at least 1, and not below MinPoolSize). Default 20; pods times this must fit the server's 'user connections' limit.</summary>
     [Range(1, int.MaxValue, ErrorMessage = "MaxPoolSize must be at least 1.")]
     public int? MaxPoolSize { get; set; }
 
@@ -42,36 +53,36 @@ public class ConnectionModel
     [Range(0, int.MaxValue, ErrorMessage = "MinPoolSize must not be negative.")]
     public int? MinPoolSize { get; set; }
 
-    /// <summary>Idle seconds before a pooled connection closes (at least Npgsql's 10 s pruning interval). Default 300.</summary>
-    [Range(10, int.MaxValue, ErrorMessage = "ConnectionIdleLifetime must be at least 10 seconds.")]
-    public int? ConnectionIdleLifetime { get; set; }
-
     /// <summary>Command timeout in seconds; 0 = no limit. Default 30.</summary>
     [Range(0, int.MaxValue, ErrorMessage = "CommandTimeout must not be negative.")]
     public int? CommandTimeout { get; set; }
 
-    /// <summary>Connect timeout in seconds (0-1024, Npgsql's limit; 0 = no limit). Default 15.</summary>
+    /// <summary>
+    /// Connect timeout in seconds (0-1024; 0 = no limit). Default 5. Also bounds the wait for a free pooled
+    /// connection, so an exhausted pool fails fast. Raise it (e.g. 30) for Azure SQL serverless databases that resume
+    /// on connect.
+    /// </summary>
     [Range(0, 1024, ErrorMessage = "Timeout must be 0-1024 seconds.")]
     public int? Timeout { get; set; }
 
     /// <summary>
-    /// Seconds of inactivity before Npgsql sends a keepalive query, idle pooled connections included; 0 = off.
-    /// Default 30: below load balancer and NAT idle timeouts (Azure 4 min, AWS NLB 350 s), so the MinPoolSize
-    /// connections, which never idle out, are not silently dropped, and a dead one (failover) leaves the pool before a
-    /// request gets it.
+    /// Seconds after which a returned pooled connection is closed instead of reused (SqlClient "Connection Lifetime");
+    /// 0 = unlimited. Default 0. Set it (e.g. 300) behind a load balancer or Availability Group so the pool rebalances
+    /// after a failover or scale-out.
     /// </summary>
-    [Range(0, int.MaxValue, ErrorMessage = "KeepAlive must not be negative.")]
-    public int? KeepAlive { get; set; }
-
-    /// <summary>Connection lifetime in seconds; 0 = unlimited. Default 0.</summary>
     [Range(0, int.MaxValue, ErrorMessage = "ConnectionLifetime must not be negative.")]
     public int? ConnectionLifetime { get; set; }
 
-    /// <summary>Max auto-prepared statements; 0 disables auto-prepare. Default 100.</summary>
-    [Range(0, int.MaxValue, ErrorMessage = "MaxAutoPrepare must not be negative.")]
-    public int? MaxAutoPrepare { get; set; }
+    /// <summary>
+    /// ReadWrite (blank) or ReadOnly (any case). Set ReadOnly on the Read connection behind an Availability Group
+    /// listener with read-only routing, so reads go to a secondary; otherwise the listener sends them to the primary.
+    /// </summary>
+    [RegularExpression(@"^\s*$|^(?i:ReadWrite|ReadOnly)$", ErrorMessage = "ApplicationIntent must be ReadWrite or ReadOnly.")]
+    public string? ApplicationIntent { get; set; }
 
-    /// <summary>Uses before a statement is auto-prepared (at least 1). Default 2.</summary>
-    [Range(1, int.MaxValue, ErrorMessage = "AutoPrepareMinUsages must be at least 1.")]
-    public int? AutoPrepareMinUsages { get; set; }
+    /// <summary>
+    /// True behind an Availability Group listener or failover cluster instance, so SqlClient tries every listener IP in
+    /// parallel and reconnects within seconds after a failover. Default false.
+    /// </summary>
+    public bool MultiSubnetFailover { get; set; }
 }

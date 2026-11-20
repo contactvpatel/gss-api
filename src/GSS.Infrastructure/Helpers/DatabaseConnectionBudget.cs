@@ -1,25 +1,34 @@
 using System.Data.Common;
-using System.Globalization;
 using GSS.Util.Models;
 
 namespace GSS.Infrastructure.Helpers;
 
 /// <summary>
-/// The connections every pod of this service can hold on one PostgreSQL server, against what the server accepts.
+/// The connections every pod of this service can hold on one SQL Server, against the server's <c>user connections</c>
+/// limit. SQL Server allows up to 32,767 by default, so the check matters mainly where a DBA lowered that limit; idle
+/// pooled connections cost little, while busy ones are bounded by worker threads, which no connection count shows.
 /// </summary>
 public static class DatabaseConnectionBudget
 {
     /// <summary>Pods assumed when <see cref="DbConnectionModel.MaxReplicas"/> is unset.</summary>
     public const int DefaultMaxReplicas = 1;
 
-    /// <summary>Connections the server accepts from non-superusers (reserved_connections exists from PostgreSQL 16).</summary>
+    /// <summary>The server's limit when <c>user connections</c> is 0 (unlimited up to the engine maximum).</summary>
+    public const int EngineMaxConnections = 32767;
+
+    /// <summary>
+    /// The configured limit (0 means the engine maximum) and the user sessions open now. Counting every session needs
+    /// VIEW SERVER STATE; without it the count is NULL (the login would see only its own session) and the check is skipped.
+    /// </summary>
     public const string AvailableConnectionsSql = """
-        SELECT current_setting('max_connections')::int
-             - current_setting('superuser_reserved_connections')::int
-             - COALESCE(current_setting('reserved_connections', true)::int, 0)
+        SELECT
+            ISNULL(NULLIF((SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'user connections'), 0), 32767),
+            CASE WHEN HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW SERVER STATE') = 1
+                THEN (SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE is_user_process = 1)
+            END
         """;
 
-    private const string DefaultPort = "5432";
+    private const string DefaultPort = "1433";
 
     /// <summary>
     /// Most pooled connections all pods open to the write server (<paramref name="write"/> true) or the read server:
@@ -48,16 +57,24 @@ public static class DatabaseConnectionBudget
             && string.Equals(Port(first), Port(second), StringComparison.Ordinal);
     }
 
-    /// <summary>The connections the server accepts from non-superusers, read on an open connection.</summary>
-    public static async Task<int> GetAvailableAsync(DbConnection connection, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// The further user connections the server accepts (its limit minus the user sessions open now), read on an open
+    /// connection; null when the login lacks VIEW SERVER STATE, so the open sessions cannot be counted.
+    /// </summary>
+    public static async Task<int?> GetAvailableAsync(DbConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
         var command = connection.CreateCommand();
         await using (command.ConfigureAwait(false))
         {
             command.CommandText = AvailableConnectionsSql;
-            object? value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-            return Convert.ToInt32(value, CultureInfo.InvariantCulture);
+            var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+            {
+                await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                int limit = reader.GetInt32(0);
+                return await reader.IsDBNullAsync(1, cancellationToken).ConfigureAwait(false) ? null : limit - reader.GetInt32(1);
+            }
         }
     }
 
@@ -66,7 +83,7 @@ public static class DatabaseConnectionBudget
         return connection.MaxPoolSize ?? DatabaseConnectionStrings.DefaultMaxPoolSize;
     }
 
-    /// <summary>The factory shares one data source (one pool) only between identical connection strings.</summary>
+    /// <summary>SqlClient shares one pool only between identical connection strings.</summary>
     private static bool SamePool(ConnectionModel first, ConnectionModel second)
     {
         return string.Equals(

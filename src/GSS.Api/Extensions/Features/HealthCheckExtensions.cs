@@ -23,12 +23,13 @@ public static class HealthCheckExtensions
     /// <summary>Registers the health checks.</summary>
     public static void ConfigureHealthChecks(this IServiceCollection services, IConfiguration configuration)
     {
-        // Custom checks: AddPostgreSqlCheck allows only one, and we need read and write.
+        // Read and write connection checks, on the health-check pool: a request pool exhausted under load must not fail
+        // readiness, or Kubernetes takes the pod out of rotation and its load exhausts the next pod's pool.
         var healthChecks = services.AddApiHealthChecks(DefaultCacheTtlSeconds)
             .AddCustomCheck(DatabaseReadCheckName, serviceProvider =>
-                new DatabaseConnectionHealthCheck(serviceProvider.GetRequiredService<IDapperConnectionFactory>().CreateReadConnection))
+                new DatabaseConnectionHealthCheck(serviceProvider.GetRequiredService<IHealthCheckConnectionFactory>().CreateReadConnection))
             .AddCustomCheck(DatabaseWriteCheckName, serviceProvider =>
-                new DatabaseConnectionHealthCheck(serviceProvider.GetRequiredService<IDapperConnectionFactory>().CreateWriteConnection))
+                new DatabaseConnectionHealthCheck(serviceProvider.GetRequiredService<IHealthCheckConnectionFactory>().CreateWriteConnection))
             .AddDiskCheck()
             .AddMemoryCheck();
 

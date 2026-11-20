@@ -31,13 +31,13 @@ GSS represents instants in UTC and obtains the current time through dependency-i
 
 - `UtcDateTimeJsonConverter` treats offsetless JSON `DateTime` input as UTC and writes UTC.
 - `UtcDateTimeModelBinder` applies the same rule to query/route values.
-- PostgreSQL connection strings set `Timezone=UTC`.
+- Database connection strings are configured to use UTC.
 - Prefer `DateTimeOffset` for external instants that arrive with an offset. Normalize before comparison/storage according to the contract.
 - Never reinterpret a local wall-clock value as UTC without an explicit business timezone and conversion rule.
 
 ## Date-Only Values
 
-Use `DateOnly` and a PostgreSQL `DATE` column for calendar dates with no time or timezone, such as an illustrative birth date. Do not model those values as midnight `DateTime`, which can change the calendar day during timezone conversion.
+Use `DateOnly` and a database `DATE` column for calendar dates with no time or timezone, such as an illustrative birth date. Do not model those values as midnight `DateTime`, which can change the calendar day during timezone conversion.
 
 When UTC today is the intended business rule, derive it from the injected clock (`DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)`) and compare against that. A business-local “today” requires an explicitly approved timezone rule.
 
@@ -49,4 +49,4 @@ Inject a fake `TimeProvider` and advance it; do not wait for real time. `ClockUs
 
 - [TimeProvider](https://learn.microsoft.com/en-us/dotnet/standard/datetime/timeprovider-overview)
 - [DateTime and DateTimeOffset guidance](https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime)
-- [Npgsql date/time mapping](https://www.npgsql.org/doc/types/datetime.html)
+- [SQL Server date/time types](https://learn.microsoft.com/en-us/sql/t-sql/data-types/date-and-time-types)

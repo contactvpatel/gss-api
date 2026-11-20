@@ -75,6 +75,11 @@ public sealed class IdempotentAttribute : Attribute, IAsyncResourceFilter
                 context.Result = Error(http, HttpStatusCode.UnprocessableEntity,
                     $"{IdempotencyLimits.HeaderName} was already used with a different request.");
                 return;
+            case IdempotencyOutcome.InProgress:
+                // Another request with this key is still running; retrying later gets its stored response.
+                context.Result = Error(http, HttpStatusCode.Conflict,
+                    $"A request with this {IdempotencyLimits.HeaderName} is still being processed. Please retry shortly.");
+                return;
         }
 
         await RunAndStoreAsync(http, service, key!, requestHash, next, ct);

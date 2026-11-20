@@ -9,7 +9,7 @@ using Xunit;
 namespace GSS.ArchitectureTests;
 
 /// <summary>
-/// Keeps Dapper, Npgsql, DbUp and StackExchange.Redis out of Core and Business,
+/// Keeps Dapper, database drivers, DbUp and StackExchange.Redis out of Core and Business,
 /// and Microsoft.AspNetCore.* out of Core, Business and Util.
 /// </summary>
 [Trait("Category", TestCategories.Unit)]
@@ -45,28 +45,28 @@ public class DependencyGuardTests
 
     #endregion
 
-    #region Npgsql (PostgreSQL driver)
+    #region Database Drivers (SqlClient, etc.)
 
     [Fact]
-    public void CoreLayer_ShouldNotDependOn_Npgsql()
+    public void CoreLayer_ShouldNotDependOn_SqlClient()
     {
         var result = Types.InAssembly(CoreAssembly)
-            .ShouldNot().HaveDependencyOn("Npgsql")
+            .ShouldNot().HaveDependencyOn("SqlClient")
             .GetResult();
 
         result.FailingTypeNames.Should().BeNullOrEmpty(
-            because: "GSS.Core must be database-agnostic - Npgsql is a PostgreSQL-specific driver that belongs only in GSS.Infrastructure");
+            because: "GSS.Core must be database-agnostic - database drivers belong only in GSS.Infrastructure");
     }
 
     [Fact]
-    public void BusinessLayer_ShouldNotDependOn_Npgsql()
+    public void BusinessLayer_ShouldNotDependOn_SqlClient()
     {
         var result = Types.InAssembly(BusinessAssembly)
-            .ShouldNot().HaveDependencyOn("Npgsql")
+            .ShouldNot().HaveDependencyOn("SqlClient")
             .GetResult();
 
         result.FailingTypeNames.Should().BeNullOrEmpty(
-            because: "GSS.Business must be database-agnostic - Npgsql is a PostgreSQL-specific driver that belongs only in GSS.Infrastructure");
+            because: "GSS.Business must be database-agnostic - database drivers belong only in GSS.Infrastructure");
     }
 
     #endregion

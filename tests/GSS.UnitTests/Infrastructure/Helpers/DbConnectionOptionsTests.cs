@@ -77,6 +77,20 @@ public class DbConnectionOptionsTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("ReadOnly")]
+    [InlineData("readwrite")]
+    public void KnownOrBlankApplicationIntent_Binds(string intent)
+    {
+        var settings = ValidSettings();
+        settings["DbConnectionSettings:Read:ApplicationIntent"] = intent;
+
+        Action act = () => Resolve(settings);
+
+        act.Should().NotThrow();
+    }
+
+    [Theory]
     [InlineData("VerifyFul")]
     [InlineData("Required")]
     [InlineData("1")]
@@ -93,14 +107,11 @@ public class DbConnectionOptionsTests
     [Theory]
     [InlineData("MaxPoolSize", "0")]
     [InlineData("MinPoolSize", "-1")]
-    [InlineData("ConnectionIdleLifetime", "9")]
     [InlineData("CommandTimeout", "-1")]
     [InlineData("Timeout", "-1")]
     [InlineData("Timeout", "1025")]
     [InlineData("ConnectionLifetime", "-1")]
-    [InlineData("KeepAlive", "-1")]
-    [InlineData("MaxAutoPrepare", "-1")]
-    [InlineData("AutoPrepareMinUsages", "0")]
+    [InlineData("ApplicationIntent", "ReadOnlyy")]
     public void OutOfRangeSetting_FailsNamingTheKey(string key, string value)
     {
         var settings = ValidSettings();

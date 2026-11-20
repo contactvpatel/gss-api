@@ -2,12 +2,13 @@ using FluentAssertions;
 using GSS.Infrastructure.Helpers;
 using GSS.UnitTests.Common;
 using GSS.Util.Models;
+using Microsoft.Data.SqlClient;
 using Xunit;
 
 namespace GSS.UnitTests.Infrastructure.Helpers;
 
 /// <summary>
-/// Unit tests for DatabaseConnectionStrings.
+/// Unit tests for DatabaseConnectionStrings (SQL Server).
 /// </summary>
 [Trait("Category", TestCategories.Unit)]
 public class DatabaseConnectionStringsTests
@@ -17,52 +18,41 @@ public class DatabaseConnectionStringsTests
     [Fact]
     public void Create_NullModel_ThrowsArgumentNullException()
     {
-        // Act & Assert
         Action act = () => DatabaseConnectionStrings.Create(null!, "TestApp");
         act.Should().Throw<ArgumentNullException>();
     }
 
     [Fact]
-    public void Create_SetsUtcSessionTimezone()
-    {
-        string result = DatabaseConnectionStrings.Create(
-            new ConnectionModel { Host = "localhost", DatabaseName = "db", UserId = "u", Password = "p" }, "TestApp");
-
-        new Npgsql.NpgsqlConnectionStringBuilder(result).Timezone.Should().Be("UTC");
-    }
-
-    [Fact]
-    public void Create_ValidModel_ReturnsConnectionString()
+    public void Create_ValidModel_ReturnsSqlServerConnectionString()
     {
         // Arrange
-        ConnectionModel model = new()
+        var model = new ConnectionModel
         {
             Host = "localhost",
             DatabaseName = "testdb",
-            UserId = "user",
+            UserId = "sa",
             Password = "pass",
-            Port = "5432"
+            Port = "1433"
         };
 
         // Act
         string result = DatabaseConnectionStrings.Create(model, "TestApp");
 
         // Assert
-        result.Should().Contain("Host=localhost");
-        result.Should().Contain("Database=testdb");
-        result.Should().Contain("Username=user");
+        result.Should().Contain("Data Source=localhost,1433");
+        result.Should().Contain("Initial Catalog=testdb");
+        result.Should().Contain("User ID=sa");
         result.Should().Contain("Password=pass");
-        result.Should().Contain("Port=5432");
         result.Should().Contain("Application Name=TestApp");
     }
 
     [Fact]
-    public void Create_EmptyPort_OmitsPortFromConnectionString()
+    public void Create_WithoutPort_UsesHostOnly()
     {
         // Arrange
-        ConnectionModel model = new()
+        var model = new ConnectionModel
         {
-            Host = "localhost",
+            Host = "dbserver",
             DatabaseName = "testdb",
             UserId = "user",
             Password = "pass",
@@ -73,163 +63,117 @@ public class DatabaseConnectionStringsTests
         string result = DatabaseConnectionStrings.Create(model, "TestApp");
 
         // Assert
-        result.Should().Contain("Host=localhost");
-        result.Should().NotContain("Port=");
+        result.Should().Contain("Data Source=dbserver;");
+        result.Should().NotContain(",");
     }
 
     [Fact]
-    public void Create_InvalidPort_OmitsPortFromConnectionString()
+    public void Create_WithCustomPoolSize_UsesProvidedValues()
     {
         // Arrange
-        ConnectionModel model = new()
-        {
-            Host = "localhost",
-            DatabaseName = "testdb",
-            UserId = "user",
-            Password = "pass",
-            Port = "not-a-number"
-        };
-
-        // Act
-        string result = DatabaseConnectionStrings.Create(model, "TestApp");
-
-        // Assert
-        result.Should().Contain("Host=localhost");
-        result.Should().NotContain("Port=not-a-number");
-    }
-
-    [Fact]
-    public void Create_ValidPort_IncludesPortInConnectionString()
-    {
-        // Arrange
-        ConnectionModel model = new()
-        {
-            Host = "localhost",
-            DatabaseName = "testdb",
-            UserId = "user",
-            Password = "pass",
-            Port = "5433"
-        };
-
-        // Act
-        string result = DatabaseConnectionStrings.Create(model, "TestApp");
-
-        // Assert
-        result.Should().Contain("Port=5433");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Create_NullOrEmptySslMode_UsesPrefer(string? sslMode)
-    {
-        // Arrange
-        ConnectionModel model = new()
-        {
-            Host = "localhost",
-            DatabaseName = "testdb",
-            UserId = "user",
-            Password = "pass",
-            SslMode = sslMode
-        };
-
-        // Act
-        string result = DatabaseConnectionStrings.Create(model, "TestApp");
-
-        // Assert - Prefer is the default for null/empty (Npgsql uses "SSL Mode")
-        result.Should().Contain("SSL Mode=Prefer");
-    }
-
-    [Theory]
-    [InlineData("DISABLE")]
-    [InlineData("disable")]
-    [InlineData("Allow")]
-    [InlineData("ALLOW")]
-    [InlineData("PREFER")]
-    [InlineData("REQUIRE")]
-    [InlineData("VERIFYCA")]
-    [InlineData("VERIFYFULL")]
-    public void Create_ValidSslModes_ParsesCorrectly(string sslMode)
-    {
-        // Arrange
-        ConnectionModel model = new()
-        {
-            Host = "localhost",
-            DatabaseName = "testdb",
-            UserId = "user",
-            Password = "pass",
-            SslMode = sslMode
-        };
-
-        // Act
-        string result = DatabaseConnectionStrings.Create(model, "TestApp");
-
-        // Assert
-        result.Should().NotBeNullOrEmpty();
-        result.Should().Contain("SSL Mode");
-    }
-
-    [Theory]
-    [InlineData("INVALID_MODE")]
-    [InlineData("VerifyFul")]
-    public void Create_UnknownSslMode_Throws(string sslMode)
-    {
-        // Arrange
-        ConnectionModel model = new()
-        {
-            Host = "localhost",
-            DatabaseName = "testdb",
-            UserId = "user",
-            Password = "pass",
-            SslMode = sslMode
-        };
-
-        // Act & Assert - never guess a weaker mode for a typo
-        Action act = () => DatabaseConnectionStrings.Create(model, "TestApp");
-        act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("sslMode");
-    }
-
-    /// <summary>
-    /// The MinPoolSize connections never idle out, so without keepalive a load balancer or NAT drops them silently and
-    /// the next request on one fails.
-    /// </summary>
-    [Theory]
-    [InlineData(null, DatabaseConnectionStrings.DefaultKeepAlive)]
-    [InlineData(10, 10)]
-    [InlineData(0, 0)]
-    public void Create_KeepAlive_DefaultsToThirtySecondsAndCanBeChanged(int? configured, int expected)
-    {
-        string result = DatabaseConnectionStrings.Create(
-            new ConnectionModel { Host = "localhost", DatabaseName = "db", UserId = "u", Password = "p", KeepAlive = configured }, "TestApp");
-
-        new Npgsql.NpgsqlConnectionStringBuilder(result).KeepAlive.Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData(null, 100)]
-    [InlineData(250, 250)]
-    [InlineData(0, 0)]
-    public void Create_MaxAutoPrepare_UsesConfiguredValueOrHundred(int? configured, int expected)
-    {
-        string result = DatabaseConnectionStrings.Create(
-            new ConnectionModel { Host = "localhost", DatabaseName = "db", UserId = "u", Password = "p", MaxAutoPrepare = configured }, "TestApp");
-
-        new Npgsql.NpgsqlConnectionStringBuilder(result).MaxAutoPrepare.Should().Be(expected);
-    }
-
-    [Fact]
-    public void Create_CustomPoolSettings_UsesProvidedValues()
-    {
-        // Arrange
-        ConnectionModel model = new()
+        var model = new ConnectionModel
         {
             Host = "localhost",
             DatabaseName = "testdb",
             UserId = "user",
             Password = "pass",
             MaxPoolSize = 50,
-            MinPoolSize = 2,
+            MinPoolSize = 10
+        };
+
+        // Act
+        string result = DatabaseConnectionStrings.Create(model, "TestApp");
+
+        // Assert
+        result.Should().Contain("Max Pool Size=50");
+        result.Should().Contain("Min Pool Size=10");
+    }
+
+    [Fact]
+    public void Create_WithDefaultPoolSize_UsesDefaultMaxAndMin()
+    {
+        // Arrange
+        var model = new ConnectionModel
+        {
+            Host = "localhost",
+            DatabaseName = "testdb",
+            UserId = "user",
+            Password = "pass"
+        };
+
+        // Act
+        string result = DatabaseConnectionStrings.Create(model, "TestApp");
+
+        // Assert
+        result.Should().Contain($"Max Pool Size={DatabaseConnectionStrings.DefaultMaxPoolSize}");
+        result.Should().Contain($"Min Pool Size={DatabaseConnectionStrings.DefaultMinPoolSize}");
+    }
+
+    /// <summary>
+    /// Blank encrypts and validates the certificate (SqlClient's default; never silently plaintext). Require encrypts
+    /// and trusts a self-signed certificate. Prefer/Allow/Disable encrypt only the login and what the server forces.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true, false)]
+    [InlineData("", true, false)]
+    [InlineData("VerifyFull", true, false)]
+    [InlineData("VERIFYCA", true, false)]
+    [InlineData("require", true, true)]
+    [InlineData("Prefer", false, true)]
+    [InlineData("ALLOW", false, true)]
+    [InlineData("Disable", false, true)]
+    public void Create_SslMode_SetsEncryptAndCertificateValidation(string? sslMode, bool mandatory, bool trustServerCertificate)
+    {
+        var builder = Build(new ConnectionModel { Host = "localhost", DatabaseName = "testdb", UserId = "user", Password = "pass", SslMode = sslMode });
+
+        builder.Encrypt.Should().Be(mandatory ? SqlConnectionEncryptOption.Mandatory : SqlConnectionEncryptOption.Optional);
+        builder.TrustServerCertificate.Should().Be(trustServerCertificate);
+    }
+
+    [Fact]
+    public void Create_Defaults_AreTunedForLoad()
+    {
+        var builder = Build(new ConnectionModel { Host = "localhost", DatabaseName = "testdb", UserId = "user", Password = "pass" });
+
+        builder.MultipleActiveResultSets.Should().BeFalse("nothing shares a connection, so MARS has no use");
+        builder.PoolBlockingPeriod.Should().Be(PoolBlockingPeriod.NeverBlock, "one failed open must not fail every open for seconds");
+        builder.ConnectTimeout.Should().Be(DatabaseConnectionStrings.DefaultConnectTimeout, "it also bounds the wait for a pooled connection");
+        builder.CommandTimeout.Should().Be(DatabaseConnectionStrings.DefaultCommandTimeout);
+        builder.LoadBalanceTimeout.Should().Be(0);
+        builder.ApplicationIntent.Should().Be(ApplicationIntent.ReadWrite);
+        builder.MultiSubnetFailover.Should().BeFalse();
+        builder.Pooling.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Create_AvailabilityGroupSettings_AreApplied()
+    {
+        var builder = Build(new ConnectionModel
+        {
+            Host = "ag-listener",
+            DatabaseName = "testdb",
+            UserId = "user",
+            Password = "pass",
+            ApplicationIntent = "readonly",
+            MultiSubnetFailover = true,
+            ConnectionLifetime = 300
+        });
+
+        builder.ApplicationIntent.Should().Be(ApplicationIntent.ReadOnly);
+        builder.MultiSubnetFailover.Should().BeTrue();
+        builder.LoadBalanceTimeout.Should().Be(300);
+    }
+
+    [Fact]
+    public void Create_WithCustomTimeouts_UsesProvidedValues()
+    {
+        // Arrange
+        var model = new ConnectionModel
+        {
+            Host = "localhost",
+            DatabaseName = "testdb",
+            UserId = "user",
+            Password = "pass",
             CommandTimeout = 60,
             Timeout = 30
         };
@@ -238,10 +182,79 @@ public class DatabaseConnectionStringsTests
         string result = DatabaseConnectionStrings.Create(model, "TestApp");
 
         // Assert
-        result.Should().Contain("Maximum Pool Size=50");
-        result.Should().Contain("Minimum Pool Size=2");
         result.Should().Contain("Command Timeout=60");
-        result.Should().Contain("Timeout=30");
+        result.Should().Contain("Connect Timeout=30");
+    }
+
+    [Fact]
+    public void Create_AlwaysSetsNeverPersistSecurityInfo()
+    {
+        // Arrange
+        var model = new ConnectionModel
+        {
+            Host = "localhost",
+            DatabaseName = "testdb",
+            UserId = "user",
+            Password = "pass"
+        };
+
+        // Act
+        string result = DatabaseConnectionStrings.Create(model, "TestApp");
+
+        // Assert
+        result.Should().Contain("Persist Security Info=False");
+    }
+
+    [Fact]
+    public void Create_ParsesConnectionStringCorrectly()
+    {
+        // Arrange
+        var model = new ConnectionModel
+        {
+            Host = "server.example.com",
+            Port = "1433",
+            DatabaseName = "mydb",
+            UserId = "sa",
+            Password = "P@ssw0rd",
+            CommandTimeout = 45,
+            Timeout = 20
+        };
+
+        // Act
+        string result = DatabaseConnectionStrings.Create(model, "MyApp");
+
+        // Assert - parse it to ensure it's valid SQL Server format
+        var builder = new SqlConnectionStringBuilder(result);
+        builder.DataSource.Should().Be("server.example.com,1433");
+        builder.InitialCatalog.Should().Be("mydb");
+        builder.UserID.Should().Be("sa");
+        builder.Password.Should().Be("P@ssw0rd");
+        builder.ApplicationName.Should().Be("MyApp");
+        builder.CommandTimeout.Should().Be(45);
+        builder.ConnectTimeout.Should().Be(20);
+    }
+
+    [Fact]
+    public void Create_NamedInstanceWithoutPort_LeavesThePortToSqlBrowser()
+    {
+        var builder = Build(new ConnectionModel { Host = @"dbserver\SALES", DatabaseName = "testdb", UserId = "user", Password = "pass" });
+
+        builder.DataSource.Should().Be(@"dbserver\SALES");
+    }
+
+    [Fact]
+    public void Create_HostNameInCertificate_KeepsValidationForAnIpOrAlias()
+    {
+        var builder = Build(new ConnectionModel { Host = "10.0.0.5", DatabaseName = "testdb", UserId = "user", Password = "pass", HostNameInCertificate = "sql.corp.example" });
+
+        builder.HostNameInCertificate.Should().Be("sql.corp.example");
+        builder.TrustServerCertificate.Should().BeFalse();
+        builder.Encrypt.Should().Be(SqlConnectionEncryptOption.Mandatory);
+    }
+
+    private static SqlConnectionStringBuilder Build(ConnectionModel model)
+    {
+        return new SqlConnectionStringBuilder(DatabaseConnectionStrings.Create(model, "TestApp"));
     }
 
     #endregion

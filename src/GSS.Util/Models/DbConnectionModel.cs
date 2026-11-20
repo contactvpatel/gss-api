@@ -19,7 +19,7 @@ public class DbConnectionModel
     public int? MaxReplicas { get; set; }
 
     /// <summary>
-    /// True when PgBouncer, RDS Proxy or another pooler sits in front of PostgreSQL: the pools then count against the
+    /// True when a connection pooler (e.g., RDS Proxy) sits between the app and the database: the pools then count against the
     /// pooler's client limit, not the server's, so the startup connection check is skipped.
     /// </summary>
     public bool BehindConnectionPooler { get; set; }

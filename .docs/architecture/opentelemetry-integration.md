@@ -17,7 +17,7 @@
 
 ## Overview
 
-GSS delegates observability setup to the private `OpenTelemetry.NET` package. The API calls `builder.AddObservability()` before registering application services, and configuration under `OpenTelemetryOptions` controls traces, metrics, logs, Npgsql instrumentation, the OTLP collector address, and additional meters. This repository does not publish benchmarked telemetry overhead or a production sampling policy.
+GSS delegates observability setup to the private `OpenTelemetry.NET` package. The API calls `builder.AddObservability()` before registering application services, and configuration under `OpenTelemetryOptions` controls traces, metrics, logs, database provider instrumentation, the OTLP collector address, and additional meters. This repository does not publish benchmarked telemetry overhead or a production sampling policy.
 
 ## Registration
 
@@ -29,7 +29,7 @@ builder.AddObservability();
 
 Do not add a second OpenTelemetry service-provider pipeline beside it. Package-specific behavior belongs in the package configuration or package documentation, not in duplicate GSS registrations.
 
-ApiPipeline.NET's meter is exported through `OpenTelemetryOptions:Meters`, and HttpResilience.NET publishes its own resilience metrics. Npgsql instrumentation is enabled through the OpenTelemetry option described below.
+ApiPipeline.NET's meter is exported through `OpenTelemetryOptions:Meters`, and HttpResilience.NET publishes its own resilience metrics. Database provider instrumentation is enabled through the OpenTelemetry option described below.
 
 ## Configuration
 
@@ -40,7 +40,7 @@ The tracked Development defaults in `src/GSS.Api/appsettings.json` are:
   "EnableTracing": true,
   "EnableMetrics": true,
   "EnableLogging": true,
-  "EnableNpgsqlInstrumentation": true,
+  "EnableSqlServerInstrumentation": true,
   "CollectorUrl": "http://localhost:4317",
   "Meters": [ "ApiPipeline.NET" ]
 }
@@ -52,7 +52,7 @@ Override values with normal ASP.NET Core environment-variable syntax, for exampl
 
 ## Signals and Enrichment
 
-- **Tracing:** ASP.NET Core request activities, outbound HTTP client instrumentation from OpenTelemetry.NET, and Npgsql spans when `EnableNpgsqlInstrumentation` is true.
+- **Tracing:** ASP.NET Core request activities, outbound HTTP client instrumentation from OpenTelemetry.NET, and SQL Server database spans when `EnableSqlServerInstrumentation` is true.
 - **Metrics:** the package's built-in meters plus each name in `OpenTelemetryOptions:Meters` (a meter not registered there is dropped). GSS lists `ApiPipeline.NET` so its request-pipeline metrics are exported.
 - **Logs:** application logs are exported when logging is enabled. Logging goes through Serilog: the package always registers a console sink, and the `Serilog` section of `appsettings.json` sets the minimum levels.
 
@@ -75,7 +75,7 @@ No fixed CPU overhead, sampling percentage, error-rate target, or pool-utilizati
 
 ## Verification
 
-- `ConfigurationFileTests` requires Npgsql instrumentation in tracked configuration.
+- `ConfigurationFileTests` requires database provider instrumentation in tracked configuration.
 - `SsoAuthenticationHandlerTests` verifies the request activity receives `user.id` for an accepted token and not for one SSO rejects; `AuthenticationIntegrationTests` verifies the tag on the request span for a valid token.
 - `SensitiveDataSanitizerTests` verifies masking of supported sensitive patterns used in outbound failure handling.
 

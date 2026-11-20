@@ -30,10 +30,8 @@ public class DapperTransactionManager(
         var connection = connectionFactory.CreateWriteConnection();
         try
         {
-            if (connection.State != ConnectionState.Open)
-            {
-                await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            }
+            // An exhausted pool is a classified DatabaseException (503), not a plain InvalidOperationException.
+            await DatabaseConnections.OpenAsync(connection, cancellationToken).ConfigureAwait(false);
 
             var transaction = await connection.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
             _writeConnection = connection;
@@ -67,7 +65,7 @@ public class DapperTransactionManager(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Npgsql would fail the second call with "operation already in progress", far from the cause; this names it.
+    /// Database providers fail when multiple operations run on the same connection concurrently; this error names it clearly.
     /// </remarks>
     public IDisposable EnterCommand()
     {

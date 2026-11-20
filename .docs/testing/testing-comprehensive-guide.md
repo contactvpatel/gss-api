@@ -17,17 +17,17 @@
 
 ## Overview
 
-GSS separates fast isolated behavior tests, PostgreSQL-backed integration tests, and repository-wide architecture rules into three projects. Passing tests prove only the scenarios and invariants they execute; this guide does not label the system fully compliant, production-ready, or covered to an unmeasured percentage.
+GSS separates fast isolated behavior tests, database-backed integration tests, and repository-wide architecture rules into three projects. Passing tests prove only the scenarios and invariants they execute; this guide does not label the system fully compliant, production-ready, or covered to an unmeasured percentage.
 
 ## Test Projects
 
 | Project | Scope | External dependency |
 | --- | --- | --- |
 | `tests/GSS.UnitTests/GSS.UnitTests.csproj` | Business, Api, Util, and Infrastructure behavior with mocks/fakes or in-memory collaborators. | None beyond package restore. |
-| `tests/GSS.IntegrationTests/GSS.IntegrationTests.csproj` | Real API pipeline and persistence/migration behavior. | Local PostgreSQL test database. |
+| `tests/GSS.IntegrationTests/GSS.IntegrationTests.csproj` | Real API pipeline and persistence/migration behavior. | Local SQL Server test database. |
 | `tests/GSS.ArchitectureTests/GSS.ArchitectureTests.csproj` | Layering, build/configuration, naming, source patterns, migrations, scaffold, and docs. | `dotnet` (MSBuild evaluation), plus `git` and `pwsh` for `PreCommitHookTests`. |
 
-Tests use xUnit, FluentAssertions, Moq, `Microsoft.AspNetCore.Mvc.Testing`, and NetArchTest. Integration tests use a local PostgreSQL database, not Testcontainers.
+Tests use xUnit, FluentAssertions, Moq, `Microsoft.AspNetCore.Mvc.Testing`, and NetArchTest. Integration tests use a local SQL Server database, not Testcontainers.
 
 ## Commands
 
@@ -45,7 +45,7 @@ pwsh scripts/run-tests.ps1 -TestType Architecture  # architecture only
 pwsh scripts/run-tests.ps1 -TestType Integration   # sequential integration run
 ```
 
-Each test project has its own category trait (`Unit` or `Integration`). A solution-level `dotnet test` includes integration tests and therefore needs PostgreSQL.
+Each test project has its own category trait (`Unit` or `Integration`). A solution-level `dotnet test` includes integration tests and therefore needs a database (SQL Server).
 
 ## Unit Tests
 
@@ -70,7 +70,7 @@ Mapster service tests initialize the production strict configuration plus explic
 
 Tests that write database state MUST call `ResetDatabaseAsync()` before the write/scenario. Read-only tests need not reset unless they depend on an empty database. Do not state that every test resets: the fixture exposes reset, and writing tests use it where isolation requires it.
 
-`TestDatabaseReset` truncates every table in the `gss` schema except `schemaversions`; it does not maintain a hard-coded feature-table list. A writing test must not depend on execution order or data left by a previous test.
+`TestDatabaseReset` empties every table in the `dbo` schema except the `schemaversions` journal and restarts identities (TRUNCATE, or DELETE and a reseed for a table a foreign key references, which TRUNCATE refuses); it does not maintain a hard-coded feature-table list. A writing test must not depend on execution order or data left by a previous test.
 
 ## Coverage
 
@@ -90,7 +90,7 @@ The repository does not define a universal coverage percentage gate in these scr
 - Name tests by behavior and observable outcome.
 - Assert public results, state, calls, or logs; avoid private implementation details.
 - Cover success, invalid input, missing data, dependency failure, cancellation, and concurrency where relevant.
-- For repository/migration behavior, use PostgreSQL integration tests rather than a fake SQL dialect.
+- For repository/migration behavior, use database integration tests rather than a fake SQL dialect.
 - For framework metadata/pipeline behavior, use `WebApplicationFactory` integration tests.
 - Add an architecture test when the invariant must hold across many future files.
 - Run the smallest project/filter while iterating, then the full relevant project before completion.

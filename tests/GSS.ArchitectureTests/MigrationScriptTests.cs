@@ -22,7 +22,9 @@ public partial class MigrationScriptTests
     private static readonly (string Name, string Sha256)[] KnownScripts =
     [
         // The scaffold ships one generic script (Idempotency-Key storage); feature migrations are appended after it.
-        ("Migrations.20261119-140000-GSS-001-Idempotency-Key.sql", "f0c889e4ee74cfd6fb99400e0c91ce18e9cdabd01cc37f0a662fb10860d3d02e"),
+        // Rewritten for SQL Server on the SQL Server migration branch (never applied to a SQL Server outside development):
+        // dbo.idempotencykey, no schema of its own, case-sensitive (binary) key.
+        ("Migrations.20261119-140000-GSS-001-Idempotency-Key.sql", "f8c424356385b22e62e73388e8ceecf3d6c8390be5cef3ac793cba2a2849ac15"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

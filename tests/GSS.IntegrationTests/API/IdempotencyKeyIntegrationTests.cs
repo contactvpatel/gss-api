@@ -4,8 +4,8 @@ using FluentAssertions;
 using GSS.Api.Models;
 using GSS.Core.Helpers;
 using GSS.IntegrationTests.Fixtures;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using Xunit;
 
 namespace GSS.IntegrationTests.API;
@@ -33,8 +33,8 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         first.Headers.Contains(IdempotencyLimits.ReplayedHeaderName).Should().BeFalse();
         retry.Headers.Location.Should().Be(first.Headers.Location, "the replay keeps the Location header");
         (await retry.Content.ReadAsStringAsync()).Should().Be(await first.Content.ReadAsStringAsync());
-        (await CountAsync("SELECT count(*) FROM gss.idempotency_probe WHERE name = @v", name)).Should().Be(1);
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey")).Should().Be(1);
+        (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", name)).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(1);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         var body = await other.Content.ReadFromJsonAsync<Response<object>>();
         body!.Succeeded.Should().BeFalse();
         body.Errors.Should().ContainSingle().Which.StatusCode.Should().Be(422);
-        (await CountAsync("SELECT count(*) FROM gss.idempotency_probe WHERE name = @v", otherName)).Should().Be(0);
+        (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", otherName)).Should().Be(0);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         using (await PostProbeAsync(null, taken)) { }
 
         using var conflict = await PostProbeAsync("key-4", taken);
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey")).Should().Be(0, "an error is rolled back and frees the key");
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0, "an error is rolled back and frees the key");
         using var fixedRequest = await PostProbeAsync("key-4", NewName());
 
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -88,11 +88,11 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         using var response = await Send(HttpMethod.Post, IdempotencyProbeController.Path, "key-5", Json("{\"name\":\"\"}"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey")).Should().Be(0);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0);
     }
 
     [Fact]
-    public async Task ParallelRequestsWithOneKey_CreateOneRow_AndEveryCallerGetsTheSameAnswer()
+    public async Task ParallelRequestsWithOneKey_CreateOneRow_AndNoneWaitsOnTheLock()
     {
         await PrepareAsync();
         string name = NewName();
@@ -101,11 +101,18 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
 
         try
         {
-            responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created);
-            string[] bodies = [.. await Task.WhenAll(responses.Select(r => r.Content.ReadAsStringAsync()))];
-            bodies.Distinct().Should().ContainSingle("every caller sees the one created row");
-            responses.Count(r => r.Headers.Contains(IdempotencyLimits.ReplayedHeaderName)).Should().Be(5);
-            (await CountAsync("SELECT count(*) FROM gss.idempotency_probe WHERE name = @v", name)).Should().Be(1);
+            // One runs; each other one either replays its response (it had committed) or is told, at once, that it is
+            // still running (409): none waits on the key's lock and none creates a second row.
+            responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created || r.StatusCode == HttpStatusCode.Conflict);
+            var created = responses.Where(r => r.StatusCode == HttpStatusCode.Created).ToList();
+            created.Count(r => !r.Headers.Contains(IdempotencyLimits.ReplayedHeaderName)).Should().Be(1, "exactly one request runs the create");
+            string[] bodies = [.. await Task.WhenAll(created.Select(r => r.Content.ReadAsStringAsync()))];
+            bodies.Distinct().Should().ContainSingle("every replay is the one created row");
+            (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", name)).Should().Be(1);
+
+            using var retry = await PostProbeAsync("key-6", name);
+            retry.StatusCode.Should().Be(HttpStatusCode.Created, "a retry after the first finished replays it");
+            retry.Headers.GetValues(IdempotencyLimits.ReplayedHeaderName).Should().Equal("true");
         }
         finally
         {
@@ -127,7 +134,53 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => PostProbeAsync("key-7", taken)));
 
         responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Conflict);
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey")).Should().Be(0);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SameKey_StillLockedByARunningRequest_Is409AtOnce()
+    {
+        await PrepareAsync();
+        // Another request with the key holds its lock (an open transaction), longer than the wait.
+        await using SqlConnection holder = new(TestDatabaseSettings.ConnectionString());
+        await holder.OpenAsync();
+        await using var transaction = (SqlTransaction)await holder.BeginTransactionAsync();
+        await using (SqlCommand command = new(
+            "EXEC sp_getapplock @Resource = @r, @LockMode = 'Exclusive', @LockOwner = 'Transaction'", holder, transaction))
+        {
+            command.Parameters.AddWithValue("r", $"idempotency:{FakeSsoService.TestUserId}:key-busy");
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        using var response = await PostProbeAsync("key-busy", NewName());
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, "the caller retries later instead of holding a connection");
+        (await response.Content.ReadAsStringAsync()).Should().Contain("still being processed");
+        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3), "no request waits on another's lock while holding a pooled connection");
+        await transaction.RollbackAsync();
+    }
+
+    /// <summary>
+    /// Keys are case-sensitive in the table and in the lock alike: "abc" and "ABC" are two keys, each with its own
+    /// create and stored response (with a case-insensitive key they took two locks but shared one row).
+    /// </summary>
+    [Fact]
+    public async Task KeysDifferingOnlyInCase_AreTwoKeys()
+    {
+        await PrepareAsync();
+        string lower = NewName();
+        string upper = NewName();
+
+        using var first = await PostProbeAsync("case-key", lower);
+        using var second = await PostProbeAsync("CASE-KEY", upper);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        second.StatusCode.Should().Be(HttpStatusCode.Created);
+        second.Headers.Contains(IdempotencyLimits.ReplayedHeaderName).Should().BeFalse("a key differing in case is a new key");
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(2);
+        (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", lower)).Should().Be(1);
+        (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", upper)).Should().Be(1);
     }
 
     [Fact]
@@ -143,7 +196,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         retry.StatusCode.Should().Be(HttpStatusCode.Created);
         retry.Headers.Contains(IdempotencyLimits.ReplayedHeaderName).Should().BeTrue();
         (await retry.Content.ReadAsStringAsync()).Should().Be(await first.Content.ReadAsStringAsync());
-        (await CountAsync("SELECT count(*) FROM gss.idempotency_probe")).Should().Be(3);
+        (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe")).Should().Be(3);
     }
 
     [Fact]
@@ -157,7 +210,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
 
         first.StatusCode.Should().Be(HttpStatusCode.Created);
         second.StatusCode.Should().Be(HttpStatusCode.Conflict, "no key, no replay: the unique name answers");
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey")).Should().Be(0);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0);
     }
 
     [Theory]
@@ -188,15 +241,15 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
     {
         await PrepareAsync();
         using (await PostProbeAsync("key-9", NewName())) { }
-        await ExecuteAsync("UPDATE gss.idempotencykey SET createdat = now() - interval '25 hours'");
+        await ExecuteAsync("UPDATE dbo.idempotencykey SET createdat = DATEADD(HOUR, -25, SYSDATETIMEOFFSET())");
         string newName = NewName();
 
         using var again = await PostProbeAsync("key-9", newName);
 
         again.StatusCode.Should().Be(HttpStatusCode.Created, "a key older than the retention is forgotten, whatever the body");
         again.Headers.Contains(IdempotencyLimits.ReplayedHeaderName).Should().BeFalse();
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey")).Should().Be(1);
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey WHERE createdat > now() - interval '1 hour'")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey WHERE createdat > DATEADD(HOUR, -1, SYSDATETIMEOFFSET())")).Should().Be(1);
     }
 
     [Fact]
@@ -205,14 +258,14 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         await PrepareAsync();
         using (await PostProbeAsync("key-a", NewName())) { }
         using (await PostProbeAsync("key-b", NewName())) { }
-        await ExecuteAsync("UPDATE gss.idempotencykey SET createdat = now() - interval '25 hours' WHERE idempotencykey = 'key-a'");
+        await ExecuteAsync("UPDATE dbo.idempotencykey SET createdat = DATEADD(HOUR, -25, SYSDATETIMEOFFSET()) WHERE idempotencykey = 'key-a'");
         await using var scope = Factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<GSS.Core.Interfaces.IIdempotencyRepository>();
 
         int deleted = await repository.DeleteExpiredAsync(DateTime.UtcNow - IdempotencyLimits.Retention, batchSize: 1);
 
         deleted.Should().Be(1);
-        (await CountAsync("SELECT count(*) FROM gss.idempotencykey WHERE idempotencykey = 'key-b'")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey WHERE idempotencykey = 'key-b'")).Should().Be(1);
     }
 
     /// <summary>Resets the database (starting the host and its migrations), then makes sure the probe table exists.</summary>
@@ -245,22 +298,22 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
 
     private static async Task<long> CountAsync(string sql, string? value = null)
     {
-        await using NpgsqlConnection connection = new(TestDatabaseSettings.ConnectionString());
+        await using SqlConnection connection = new(TestDatabaseSettings.ConnectionString());
         await connection.OpenAsync();
-        await using NpgsqlCommand command = new(sql, connection);
+        await using SqlCommand command = new(sql, connection);
         if (value is not null)
         {
             command.Parameters.AddWithValue("v", value);
         }
 
-        return (long)(await command.ExecuteScalarAsync())!;
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task ExecuteAsync(string sql)
     {
-        await using NpgsqlConnection connection = new(TestDatabaseSettings.ConnectionString());
+        await using SqlConnection connection = new(TestDatabaseSettings.ConnectionString());
         await connection.OpenAsync();
-        await using NpgsqlCommand command = new(sql, connection);
+        await using SqlCommand command = new(sql, connection);
         await command.ExecuteNonQueryAsync();
     }
 }

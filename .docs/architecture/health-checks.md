@@ -69,7 +69,7 @@ All probe routes are:
 
 The database, disk, memory and Redis results are cached for 5 seconds (`DefaultCacheTtlSeconds`), so frequent probes do not add database load. `liveness` and `core-services` are not cached.
 
-**Why the database checks are custom:** `AddPostgreSqlCheck` allows only one check, but the API has separate read and write connections. Both checks run `SELECT 1` (`DatabaseConnectionValidator`) through `IDapperConnectionFactory`, so they use the same connection strings, pool and `ApplicationName` as the repositories.
+**Why the database checks are custom:** Database-provider-specific health check methods typically allow only one check, but the API has separate read and write connections. Both checks run `SELECT 1` (`DatabaseConnectionValidator`) through `IHealthCheckConnectionFactory`: the same validated settings as the repositories, but a pool of their own (application name suffixed `-health`, at most 2 connections, connect timeout at most 3 s). A request pool exhausted under load therefore never fails readiness; if it did, Kubernetes would take the pod out of rotation, its load would exhaust the next pod's pool, and the whole deployment would go down while the database is healthy. The checks bypass the request path's open circuit too, so they report the server's real state.
 
 There is no configuration-keys check: SSO/MIS/ASM settings are validated at startup, so a bad value fails the host instead.
 

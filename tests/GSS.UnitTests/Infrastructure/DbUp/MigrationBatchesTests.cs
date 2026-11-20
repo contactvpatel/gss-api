@@ -6,7 +6,7 @@ using Xunit;
 namespace GSS.UnitTests.Infrastructure.DbUp;
 
 /// <summary>
-/// Pending scripts keep their order; a <c>-NoTransaction</c> script (e.g. CREATE INDEX CONCURRENTLY) runs outside a
+/// Pending scripts keep their order; a <c>-NoTransaction</c> script (e.g. a resumable online index build) runs outside a
 /// transaction, every other script in its own.
 /// </summary>
 [Trait("Category", TestCategories.Unit)]

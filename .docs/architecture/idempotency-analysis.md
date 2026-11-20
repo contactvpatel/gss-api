@@ -47,11 +47,11 @@ Only JSON action responses are appropriate because replay writes the stored JSON
 
 ## Transaction Model
 
-`IdempotencyService.BeginAsync` opens the request's Unit of Work transaction. `IdempotencyRepository` then takes a PostgreSQL transaction-scoped advisory lock derived from user ID and key and looks for an unexpired row in `gss.idempotencykey`.
+`IdempotencyService.BeginAsync` opens the request's Unit of Work transaction. `IdempotencyRepository.TryLockKeyAsync` then takes a transaction-owned SQL Server application lock (`sp_getapplock`) on `idempotency:{userId}:{key}` (a key too long for the 255-character resource locks by its SHA-256) and looks for an unexpired row in `dbo.idempotencykey`. The lock does not wait (`IdempotencyLimits.LockWait` is zero, as the IETF Idempotency-Key draft specifies) and its result code is checked: a request whose key is still locked by a running request gets 409 "still being processed" at once, with nothing held (outcome `InProgress`). A waiter would hold a pooled connection and an open transaction, so a client retrying one key in a loop could otherwise tie up the whole pool. The client retries later and gets the stored response.
 
 On a miss, the action runs while that transaction remains open. The resource filter buffers the response. For a 2xx outcome, the service saves the response and commits; feature writes and the idempotency record therefore become visible together. The buffered response is sent only after the commit succeeds.
 
-On a replay or mismatch, the service rolls back to release the lock before responding. On an error or exception, `AbortAsync` rolls back without masking the original failure.
+On a replay, mismatch or in-progress answer, the service rolls back to release the transaction before responding. On an error or exception, `AbortAsync` rolls back without masking the original failure.
 
 Do not put `[Idempotent]` on an action that calls SSO, MIS, or ASM. Outbound HTTP is prohibited while a Unit of Work transaction is active because it would hold the database connection and locks across a network call.
 
@@ -77,11 +77,10 @@ If a feature requires lost-update detection, design it end to end: persistent ve
 
 - `IdempotentAttributeTests` covers header validation, hashing, buffering, replay, mismatch, and abort behavior.
 - `IdempotencyServiceTests` covers transaction and retention decisions.
-- `IdempotencyKeyIntegrationTests` covers PostgreSQL locking and replay through the test-only probe.
+- `IdempotencyKeyIntegrationTests` covers distributed locking and replay through the test-only probe.
 - `IdempotencyCleanupHostedServiceTests` covers deleting expired rows in batches.
 
 ## References
 
 - [RFC 9110: Idempotent Methods](https://www.rfc-editor.org/rfc/rfc9110.html#name-idempotent-methods)
-- [PostgreSQL advisory locks](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS)
 - [API response formats](../standards/api-response-formats.md)

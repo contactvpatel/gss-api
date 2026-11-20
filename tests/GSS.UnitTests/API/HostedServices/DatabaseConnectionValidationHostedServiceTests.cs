@@ -25,6 +25,7 @@ public class DatabaseConnectionValidationHostedServiceTests
         DatabaseConnectionValidationHostedService service = new(
             mockConnectionFactory.Object,
             Options.Create(new DbConnectionModel()),
+            Options.Create(new AppSettingModel()),
             mockLogger.Object);
 
         // Assert

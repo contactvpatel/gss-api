@@ -47,7 +47,7 @@ public class RepositorySqlCacheTests
             get
             {
                 Interlocked.Increment(ref SelectSqlReads);
-                return "SELECT id FROM gss.counting_entities";
+                return "SELECT id FROM dbo.counting_entities";
             }
         }
 

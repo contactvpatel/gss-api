@@ -59,11 +59,11 @@ public class DatabaseConnectionBudgetTests
 
         DatabaseConnectionBudget.SameServer(read, Connection("db")).Should().BeFalse();
         DatabaseConnectionBudget.SameServer(Connection("db"), new ConnectionModel { Host = "db", Port = "", DatabaseName = "shop", UserId = "app" })
-            .Should().BeTrue("a blank port is the default 5432");
+            .Should().BeTrue("a blank port is the default 1433");
     }
 
     private static ConnectionModel Connection(string host, int? maxPoolSize = null)
     {
-        return new ConnectionModel { Host = host, Port = "5432", DatabaseName = "shop", UserId = "app", MaxPoolSize = maxPoolSize };
+        return new ConnectionModel { Host = host, Port = "1433", DatabaseName = "shop", UserId = "app", MaxPoolSize = maxPoolSize };
     }
 }

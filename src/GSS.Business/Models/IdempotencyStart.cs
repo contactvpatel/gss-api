@@ -10,7 +10,10 @@ public enum IdempotencyOutcome
     Replay,
 
     /// <summary>The key was used by a different request: answer 422.</summary>
-    Mismatch
+    Mismatch,
+
+    /// <summary>A request with the key is still running (its lock outlasted the wait): answer 409; nothing is held.</summary>
+    InProgress
 }
 
 /// <summary>A stored successful response.</summary>

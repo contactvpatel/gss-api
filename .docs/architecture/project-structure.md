@@ -29,7 +29,7 @@ GSS is a domain-neutral Clean Architecture scaffold with five source projects an
 | `src/GSS.Api/GSS.Api.csproj` | HTTP host, controllers, authentication/authorization, filters, middleware, health checks, and OpenAPI. |
 | `src/GSS.Util/GSS.Util.csproj` | Configuration models, validation attributes, JWT helpers, security constants, and UTC helpers. |
 | `tests/GSS.UnitTests/GSS.UnitTests.csproj` | Fast behavior tests with substituted dependencies. |
-| `tests/GSS.IntegrationTests/GSS.IntegrationTests.csproj` | API and persistence tests against PostgreSQL. |
+| `tests/GSS.IntegrationTests/GSS.IntegrationTests.csproj` | API and persistence tests against SQL Server. |
 | `tests/GSS.ArchitectureTests/GSS.ArchitectureTests.csproj` | Dependency, naming, configuration, scaffold, migration, and documentation rules. |
 
 `GSS.slnx` is expected to contain exactly these eight projects.
@@ -89,7 +89,7 @@ Keep a feature slice coherent across these layers. Do not place business rules i
 
 `DapperRepositoryBase<T>` implements common active-row reads and single/range writes. A feature repository supplies table-specific SQL and columns. The scaffold does not contain a dynamic query builder.
 
-Single writes and range writes execute immediately. Range methods use one set-based PostgreSQL statement and own their transaction when no Unit of Work exists. Use `IUnitOfWork` only when several operations must commit or roll back as one business operation. Database calls inside one Unit of Work are sequential because they share one connection.
+Single writes and range writes execute immediately. Range methods use set-based SQL Server statements and own their transaction when no Unit of Work exists. Use `IUnitOfWork` only when several operations must commit or roll back as one business operation. Database calls inside one Unit of Work are sequential because they share one connection.
 
 DbUp scripts live under `src/GSS.Infrastructure/DbUp/Migrations`. The scaffold currently includes the generic idempotency-key storage migration. New scripts are append-only and must be added to `tests/GSS.ArchitectureTests/MigrationScriptTests.cs` with their SHA-256 hash.
 

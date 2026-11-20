@@ -114,7 +114,8 @@ public class DatabaseConnectionValidatorTests
     public async Task ValidateAsync_DatabaseMissing_ThrowsWithDatabaseAndServer()
     {
         // Arrange
-        FakeDbException missing = new("3D000");
+        // SQL Server: 4060 "Cannot open database", then 18456 "Login failed"
+        var missing = SqlExceptions.Create([(4060, 11), (18456, 14)]);
         FakeDbConnection connection = new() { OpenException = missing };
 
         // Act
@@ -130,7 +131,7 @@ public class DatabaseConnectionValidatorTests
     public void Open_DatabaseMissing_ThrowsWithDatabaseAndServer()
     {
         // Arrange
-        FakeDbConnection connection = new() { OpenException = new FakeDbException("3D000") };
+        FakeDbConnection connection = new() { OpenException = SqlExceptions.Create([(4060, 11), (18456, 14)]) };
 
         // Act
         Action act = () => DatabaseConnectionValidator.Open(connection);
@@ -143,17 +144,14 @@ public class DatabaseConnectionValidatorTests
     public async Task ValidateAsync_OtherDatabaseError_PropagatesUnchanged()
     {
         // Arrange
-        FakeDbConnection connection = new() { OpenException = new FakeDbException("28P01") };
+        // Login failed for a database that exists
+        FakeDbConnection connection = new() { OpenException = SqlExceptions.Create(18456, severity: 14) };
 
         // Act
         Func<Task> act = async () => await DatabaseConnectionValidator.ValidateAsync(connection);
 
         // Assert
-        await act.Should().ThrowAsync<FakeDbException>();
+        await act.Should().ThrowAsync<Microsoft.Data.SqlClient.SqlException>();
     }
 
-    private sealed class FakeDbException(string sqlState) : DbException("fake database error")
-    {
-        public override string? SqlState => sqlState;
-    }
 }

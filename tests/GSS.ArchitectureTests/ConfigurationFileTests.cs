@@ -46,15 +46,27 @@ public class ConfigurationFileTests
         used.Should().NotBeEmpty().And.BeSubsetOf(configured);
     }
 
-    /// <summary>Database calls appear as spans: Npgsql's own "Npgsql" ActivitySource is exported.</summary>
+    /// <summary>Database calls appear as spans: SQL Server's own ActivitySource is exported.</summary>
     [Fact]
-    public void Tracing_ExportsNpgsqlSpans()
+    public void Tracing_ExportsDatabaseSpans()
     {
         IConfiguration configuration = new ConfigurationBuilder()
             .AddJsonFile(Path.Combine(RepositoryPaths.Root, "src", "GSS.Api", "appsettings.json"))
             .Build();
 
-        configuration.GetValue<bool>("OpenTelemetryOptions:EnableNpgsqlInstrumentation").Should().BeTrue();
+        configuration.GetValue<bool>("OpenTelemetryOptions:EnableSqlServerInstrumentation").Should().BeTrue();
+    }
+
+    /// <summary>Connection pool metrics (SqlClient's counters and the open path's waits, timeouts, circuit) are exported.</summary>
+    [Fact]
+    public void Metrics_ExportTheDatabaseMeter()
+    {
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryPaths.Root, "src", "GSS.Api", "appsettings.json"))
+            .Build();
+
+        configuration.GetSection("OpenTelemetryOptions:Meters").Get<string[]>()
+            .Should().Contain(GSS.Infrastructure.Helpers.DatabaseMetrics.MeterName);
     }
 
     /// <summary>

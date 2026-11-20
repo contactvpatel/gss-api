@@ -18,7 +18,7 @@
 
 ## Overview
 
-[`compose.yaml`](../../compose.yaml) runs the GSS API and all of its dependencies in containers: PostgreSQL, Redis and an OpenTelemetry dashboard. One command builds the API image, starts the dependencies, waits until they are healthy, applies any migrations and seed scripts, and serves the API over HTTPS. It is for local development only.
+[`compose.yaml`](../../compose.yaml) runs the GSS API and all of its dependencies in containers: SQL Server, Redis and an OpenTelemetry dashboard. One command builds the API image, starts the dependencies, waits until they are healthy, applies any migrations and seed scripts, and serves the API over HTTPS. It is for local development only.
 
 ---
 
@@ -44,12 +44,12 @@ docker compose up --build
 | Service | Image | Host port | Purpose |
 |---------|-------|-----------|---------|
 | `api` | built from [`Dockerfile`](../../Dockerfile) | `7109` → 8443 (HTTPS) | GSS API, `Development` environment |
-| `postgres` | `postgres:17-alpine` | `5433` → 5432 | Database `gss`, data kept in the `postgres-data` volume |
+| `database` | Varies by provider | Host-dependent | Database `gss`, data kept in a volume (see Configuration) |
 | `redis` | `redis:7.4-alpine` | `6380` → 6379 | Caching.NET distributed layer and backplane, no persistence |
 | `otel-dashboard` | `mcr.microsoft.com/dotnet/aspire-dashboard:9.5` | `18888` | OTLP receiver (gRPC 18889, internal) and UI |
 | `certs` | `alpine:3.22` | — | Generates a self-signed certificate into the `certs` volume once, then exits |
 
-All host ports bind to `127.0.0.1`. PostgreSQL and Redis use `5433` and `6380` on the host so they do not clash with native installations.
+All host ports bind to `127.0.0.1`. Redis uses `6380` on the host so it does not clash with a native installation.
 
 ---
 
@@ -59,7 +59,7 @@ The API image uses the committed `appsettings.json`; `compose.yaml` overrides wh
 
 | Setting | Value in Compose |
 |---------|------------------|
-| `DbConnectionSettings:Read/Write` | `postgres` host, compose credentials, `SslMode=Disable` |
+| `DbConnectionSettings:Read/Write` | Database host (database-service-name or DNS), compose credentials, `SslMode=Require` (encrypted; the container's certificate is self-signed, and a blank `SslMode` validates the certificate) |
 | `CacheOptions` | `Enabled=true`, `Mode=Redis`, Redis at `redis:6379`, `EnvironmentPrefix=local` |
 | `OpenTelemetryOptions:CollectorUrl` | `http://otel-dashboard:18889` |
 | Kestrel | HTTPS on 8443 with the generated certificate, plus a loopback-only HTTP probe listener on 8080 for the healthcheck |
@@ -72,11 +72,12 @@ The token reaches the build as a BuildKit secret and is exposed to `dotnet resto
 
 ## Startup Sequence
 
-1. `postgres` and `redis` start and report healthy; `certs` creates the certificate if missing.
-2. `api` starts and validates its read and write database connections (fail fast).
-3. DbUp applies pending migrations under a PostgreSQL advisory lock, then reloads Npgsql's cached database types so enum columns created by those migrations are readable in this process.
-4. Any `Seeds/Development` scripts are applied (the scaffold ships none).
-5. The container reports healthy once `/internal/health/readiness` returns 200 on the loopback-only HTTP probe listener (`127.0.0.1:8080`).
+1. Database and Redis services start and report healthy; `certs` creates the certificate if missing.
+2. `sqlserver-init` (one-shot) creates the `gss` database if missing and turns on `READ_COMMITTED_SNAPSHOT`, which the API requires but never sets itself.
+3. `api` starts and validates its read and write database connections (fail fast) and that `READ_COMMITTED_SNAPSHOT` is on.
+4. DbUp applies pending migrations under the migration lock (`sp_getapplock`), so only one instance migrates at a time.
+5. Any `Seeds/Development` scripts are applied (the scaffold ships none).
+6. The container reports healthy once `/internal/health/readiness` returns 200 on the loopback-only HTTP probe listener (`127.0.0.1:8080`).
 
 ---
 
@@ -86,13 +87,12 @@ The token reaches the build as a BuildKit secret and is exposed to `dotnet resto
 docker compose up -d --build --wait      # start in the background and wait for health
 docker compose logs -f api               # follow API logs
 docker compose up -d --build api         # rebuild and restart only the API after code changes
-docker compose exec postgres psql -U gss -d gss
 docker compose exec redis redis-cli --scan --pattern 'gss-api:local*'
 docker compose down                      # stop, keep database data
 docker compose down -v                   # stop and delete database data and the certificate
 ```
 
-Connect a local SQL client to `localhost:5433` (user `gss`, password `gss-local` by default).
+Connect a local database client to the configured database service (port and credentials depend on the database provider configured in compose.yaml).
 
 ---
 

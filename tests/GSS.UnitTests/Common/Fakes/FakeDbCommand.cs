@@ -43,14 +43,14 @@ public sealed class FakeDbCommand(FakeDbConnection connection) : DbCommand
     /// <inheritdoc />
     public override int ExecuteNonQuery()
     {
-        _owner.RecordExecution(CommandText, DbTransaction);
+        _owner.RecordExecution(CommandText, DbTransaction, DbParameterCollection);
         return _owner.NonQueryResult;
     }
 
     /// <inheritdoc />
     public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
     {
-        _owner.RecordExecution(CommandText, DbTransaction);
+        _owner.RecordExecution(CommandText, DbTransaction, DbParameterCollection);
         await _owner.WaitForExecutionAsync(cancellationToken);
         return _owner.NonQueryResult;
     }
@@ -58,7 +58,7 @@ public sealed class FakeDbCommand(FakeDbConnection connection) : DbCommand
     /// <inheritdoc />
     public override object? ExecuteScalar()
     {
-        _owner.RecordExecution(CommandText, DbTransaction);
+        _owner.RecordExecution(CommandText, DbTransaction, DbParameterCollection);
         return 1;
     }
 
@@ -77,7 +77,7 @@ public sealed class FakeDbCommand(FakeDbConnection connection) : DbCommand
     /// <summary>One row with one column, <c>value</c> = 1.</summary>
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        _owner.RecordExecution(CommandText, DbTransaction);
+        _owner.RecordExecution(CommandText, DbTransaction, DbParameterCollection);
         return CreateReader();
     }
 
@@ -86,7 +86,7 @@ public sealed class FakeDbCommand(FakeDbConnection connection) : DbCommand
         CommandBehavior behavior,
         CancellationToken cancellationToken)
     {
-        _owner.RecordExecution(CommandText, DbTransaction);
+        _owner.RecordExecution(CommandText, DbTransaction, DbParameterCollection);
         await _owner.WaitForExecutionAsync(cancellationToken);
         return CreateReader();
     }

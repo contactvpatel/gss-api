@@ -18,10 +18,28 @@ public static class TestDatabaseSettings
     /// <summary>Test database name.</summary>
     public static string DatabaseName => Connection.DatabaseName;
 
-    /// <summary>Npgsql connection string for the test database.</summary>
+    /// <summary>Database connection string for the test database.</summary>
     public static string ConnectionString(string applicationName = "gss-integration-test")
     {
         return DatabaseConnectionStrings.Create(Connection, applicationName);
+    }
+
+    /// <summary>
+    /// Creates the test database if missing and turns on READ_COMMITTED_SNAPSHOT, as production requires (the API never
+    /// does either). Runs from master with ROLLBACK IMMEDIATE, once per test run, before any test connects.
+    /// </summary>
+    public static void EnsureDatabase()
+    {
+        global::DbUp.EnsureDatabase.For.SqlDatabase(ConnectionString(), new global::DbUp.Engine.Output.NoOpUpgradeLog());
+
+        var master = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(ConnectionString()) { InitialCatalog = "master" };
+        using var connection = new Microsoft.Data.SqlClient.SqlConnection(master.ConnectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "IF EXISTS (SELECT 1 FROM sys.databases WHERE name = @name AND is_read_committed_snapshot_on = 0) " +
+            "EXEC (N'" + ReadCommittedSnapshot.EnableStatement(DatabaseName).Replace("'", "''", StringComparison.Ordinal) + "')";
+        command.Parameters.AddWithValue("@name", DatabaseName);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Configuration overrides pointing both Read and Write at the test database.</summary>
@@ -52,10 +70,10 @@ public static class TestDatabaseSettings
 
         var connection = config.GetSection("DbConnectionSettings:Write").Get<ConnectionModel>() ?? new ConnectionModel();
         connection.Host = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_HOST") ?? Fallback(connection.Host, "localhost");
-        connection.Port = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_PORT") ?? Fallback(connection.Port, "5432");
+        connection.Port = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_PORT") ?? Fallback(connection.Port, "1433");
         connection.DatabaseName = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_NAME") ?? Fallback(connection.DatabaseName, "gss_test");
-        connection.UserId = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_USER") ?? Fallback(connection.UserId, "postgres");
-        connection.Password = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_PASSWORD") ?? Fallback(connection.Password, "postgres");
+        connection.UserId = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_USER") ?? Fallback(connection.UserId, "sa");
+        connection.Password = Environment.GetEnvironmentVariable("INTEGRATION_TEST_DB_PASSWORD") ?? Fallback(connection.Password, "gss-local");
         connection.SslMode = Fallback(connection.SslMode, "Disable");
 
         // Tests TRUNCATE every table: refuse anything that does not look like a test database.

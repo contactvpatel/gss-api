@@ -50,7 +50,7 @@ Do not create an `Async` suffix for a synchronous wrapper and do not omit it fro
 - Infrastructure implementation: `{Entity}Repository`.
 - Common active-row methods keep the shared names from `IRepository<T>`.
 - Page-number reads use `GetPagedAsync`; ID-cursor reads use `GetPagedAfterAsync`.
-- SQL identifiers remain lower case where required by the repository base and PostgreSQL schema convention.
+- SQL identifiers use bracket notation (`[name]`) as required by the repository base and SQL Server schema convention.
 - DbUp files use `yyyyMMdd-HHmmss-TICKET-NNN-Description.sql`.
 
 Do not introduce EF-style `DbContext`, `SaveChangesAsync`, or entity-set naming into this Dapper architecture.

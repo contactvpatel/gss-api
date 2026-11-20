@@ -16,12 +16,12 @@ namespace GSS.IntegrationTests.Persistence;
 public class DapperConnectionFactoryIntegrationTests
 {
     [Fact]
-    public async Task NpgsqlLogs_GoThroughTheAppsLoggerFactory()
+    public async Task ProviderLogs_GoThroughTheAppsLoggerFactory()
     {
         CapturingLoggerProvider logs = new();
         using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         DbConnectionModel settings = new() { Read = TestDatabaseSettings.Connection, Write = TestDatabaseSettings.Connection };
-        await using DapperConnectionFactory factory = new(
+        DapperConnectionFactory factory = new(
             Options.Create(settings), Options.Create(new AppSettingModel { ApplicationName = "factory-test" }), loggerFactory);
 
         await using (var connection = factory.CreateReadConnection())
@@ -29,7 +29,7 @@ public class DapperConnectionFactoryIntegrationTests
             await connection.OpenAsync();
         }
 
-        logs.Categories.Should().Contain(c => c.StartsWith("Npgsql", StringComparison.Ordinal));
+        logs.Categories.Should().Contain(c => c.EndsWith("DapperConnectionFactory", StringComparison.Ordinal));
     }
 
     private sealed class CapturingLoggerProvider : ILoggerProvider

@@ -59,11 +59,12 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [api-versioning-guidelines.md](standards/api-versioning-guidelines.md) | URL-segment versioning (`api/v{version}`), `api-version` header, deprecation and sunset headers. |
 | [cancellation-token-guidelines.md](standards/cancellation-token-guidelines.md) | Mandatory `CancellationToken` usage on async methods. |
 | [collection-types-guidelines.md](standards/collection-types-guidelines.md) | Collection types per layer: `IReadOnlyList<T>` returns and batch parameters, `ImmutableArray<T>` cache values, `FrozenDictionary` lookups. |
-| [database-connection-settings-guidelines.md](standards/database-connection-settings-guidelines.md) | Connection string configuration: timeouts, pooling, best practices. |
+| [database-connection-settings-guidelines.md](standards/database-connection-settings-guidelines.md) | Connection settings, pooling, opening connections, pool metrics, RCSI and compatibility level. |
+| [database-indexing-guidelines.md](standards/database-indexing-guidelines.md) | Clustered keys, filtered indexes on active rows, foreign key and covering indexes, column types that keep seeks, indexes in migrations. |
 | [logging-strategy-recommendations.md](standards/logging-strategy-recommendations.md) | Log levels, structured logging, `[LoggerMessage]` EventId ranges, what each layer logs. |
 | [naming-guidelines.md](standards/naming-guidelines.md) | Classes, interfaces, variables — follows Microsoft C# conventions. |
 | [security-scanning.md](standards/security-scanning.md) | Local audit for NuGet vulnerabilities, credentials, secrets. |
-| [utc-time-guidelines.md](standards/utc-time-guidelines.md) | UTC everywhere: clocks, JSON, query binding, PostgreSQL session. |
+| [utc-time-guidelines.md](standards/utc-time-guidelines.md) | UTC everywhere: clocks, JSON, query binding, database session. |
 | [xml-comments-guidelines.md](standards/xml-comments-guidelines.md) | XML-doc requirements so Swagger/OpenAPI is generated correctly. |
 
 ---
@@ -98,9 +99,8 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 
 | Doc | Purpose |
 | --- | --- |
-| [database-migration-postgresql-to-sqlserver.md](guides/database-migration-postgresql-to-sqlserver.md) | Planning map for replacing PostgreSQL with SQL Server; SQL Server is not supported today. |
 | [dbup-migrations.md](guides/dbup-migrations.md) | **Current** migration workflow (SQL-first with DbUp). |
-| [docker-compose.md](guides/docker-compose.md) | Run the API with PostgreSQL, Redis and a telemetry dashboard in containers. |
+| [docker-compose.md](guides/docker-compose.md) | Run the API with database, Redis and a telemetry dashboard in containers. |
 | [httpclient-factory.md](guides/httpclient-factory.md) | Typed `IHttpClientFactory` clients for SSO/MIS/ASM: registration, `HttpServiceBase`, headers, failure mapping, transaction rule. |
 | [hybrid-caching.md](guides/hybrid-caching.md) | Server-side caching (`Caching.NET`: InMemory, Redis, Hybrid). |
 | [local-secrets.md](guides/local-secrets.md) | Manage secrets in local development: `.env.local` setup, configuration hierarchy, debugging. |
@@ -125,7 +125,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 ```bash
 pwsh scripts/run-tests.ps1 -TestType Unit              # Unit, then architecture tests
 pwsh scripts/run-tests.ps1 -TestType Architecture      # Architecture rules only
-pwsh scripts/run-tests.ps1 -TestType Integration       # Sequential; needs local PostgreSQL (gss_test)
+pwsh scripts/run-tests.ps1 -TestType Integration       # Sequential; needs local SQL Server (gss_test)
 pwsh scripts/run-coverage.ps1 -TestType Unit -ReportType Html  # Coverage report
 ```
 

@@ -1,6 +1,4 @@
 using System.Net.Http.Headers;
-using DbUp;
-using DbUp.Engine.Output;
 using GSS.Api;
 using GSS.Business.Services.Interfaces;
 using GSS.Infrastructure.Helpers;
@@ -9,10 +7,10 @@ using GSS.Util.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Npgsql;
 
 namespace GSS.IntegrationTests.Fixtures;
 
@@ -24,6 +22,13 @@ public class WebAppFactory : WebApplicationFactory<Program>
 {
     private static bool s_databaseEnsured;
 
+    static WebAppFactory()
+    {
+        // Set environment variable so AddObservability() in Program.Main reads a valid CollectorUrl
+        // The double underscore is converted to colon by ASP.NET Configuration
+        Environment.SetEnvironmentVariable("OpenTelemetryOptions__CollectorUrl", "http://localhost:4317");
+    }
+
     /// <summary>Creates the test database if missing. Call before CreateClient.</summary>
     public static void EnsureTestDatabaseExists()
     {
@@ -32,21 +37,11 @@ public class WebAppFactory : WebApplicationFactory<Program>
             return;
         }
 
-        EnsureDatabase.For.PostgresqlDatabase(TestDatabaseSettings.ConnectionString(), new NullUpgradeLog());
+        TestDatabaseSettings.EnsureDatabase();
         s_databaseEnsured = true;
     }
 
-    private sealed class NullUpgradeLog : IUpgradeLog
-    {
-        public void LogTrace(string format, params object[] args) { }
-        public void LogDebug(string format, params object[] args) { }
-        public void LogInformation(string format, params object[] args) { }
-        public void LogWarning(string format, params object[] args) { }
-        public void LogError(string format, params object[] args) { }
-        public void LogError(Exception ex, string format, params object[] args) { }
-    }
-
-    /// <summary>Truncates all gss tables; call at the start of each test. Retries on deadlock (40P01).</summary>
+    /// <summary>Truncates every dbo table except the journal; call at the start of each test. Retries on deadlock (1205).</summary>
     public async Task ResetDatabaseAsync(CancellationToken cancellationToken = default)
     {
         // Start the host first so its migrations create the schema.
@@ -58,8 +53,10 @@ public class WebAppFactory : WebApplicationFactory<Program>
     {
         Dictionary<string, string?> overrides = new Dictionary<string, string?>
         {
+            ["AppSettings:ApplicationName"] = "gss-api-dev",
             ["AppSettings:Environment"] = "Testing",
             ["CacheOptions:Enabled"] = "false",
+            ["OpenTelemetryOptions:CollectorUrl"] = "http://localhost:4317",
             ["OpenTelemetryOptions:EnableTracing"] = "false",
             ["OpenTelemetryOptions:EnableMetrics"] = "false",
             ["OpenTelemetryOptions:EnableLogging"] = "false",
@@ -67,6 +64,10 @@ public class WebAppFactory : WebApplicationFactory<Program>
             // Testing is not Development, so ApiPipeline.NET refuses a loopback-only proxy trust set.
             ["ApiPipeline:ForwardedHeaders:KnownNetworks:0"] = "10.0.0.0/8",
             ["ApiPipeline:ForwardedHeaders:ClearDefaultProxies"] = "true",
+            // External service URLs (mocked by FakeSsoService; still validated at startup)
+            ["SsoService:Url"] = "https://sso.internal.example.com",
+            ["MisService:Url"] = "https://mis.internal.example.com",
+            ["AsmService:Url"] = "https://asm.internal.example.com",
         };
 
         // Override Read and Write: appsettings.json points at the dev database.
@@ -88,9 +89,13 @@ public class WebAppFactory : WebApplicationFactory<Program>
 
             // Pass-through wrapper so a test can simulate a database outage after startup.
             services.RemoveAll<IDapperConnectionFactory>();
-            services.AddSingleton(serviceProvider =>
-                new SwitchableConnectionFactory(ActivatorUtilities.CreateInstance<DapperConnectionFactory>(serviceProvider)));
+            services.RemoveAll<IHealthCheckConnectionFactory>();
+            services.AddSingleton(serviceProvider => new SwitchableConnectionFactory(
+                ActivatorUtilities.CreateInstance<DapperConnectionFactory>(serviceProvider),
+                ActivatorUtilities.CreateInstance<HealthCheckConnectionFactory>(serviceProvider)));
             services.AddSingleton<IDapperConnectionFactory>(serviceProvider =>
+                serviceProvider.GetRequiredService<SwitchableConnectionFactory>());
+            services.AddSingleton<IHealthCheckConnectionFactory>(serviceProvider =>
                 serviceProvider.GetRequiredService<SwitchableConnectionFactory>());
         });
     }

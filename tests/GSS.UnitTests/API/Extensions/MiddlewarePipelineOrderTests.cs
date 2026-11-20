@@ -208,6 +208,7 @@ public class MiddlewarePipelineOrderTests
         var services = builder.Services;
         services.AddApiPipeline(builder.Configuration);
         services.AddSingleton<IProblemDetailsService, ApiErrorProblemDetailsService>();
+        services.AddSingleton<GSS.Core.Interfaces.IDatabaseErrorClassifier, GSS.Infrastructure.Helpers.SqlServerErrorClassifier>();
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddAuthentication();
         services.AddAuthorization();

@@ -10,9 +10,6 @@ public static class DatabaseConnectionValidator
 {
     private const string ValidationSql = "SELECT 1";
 
-    // SQLSTATE invalid_catalog_name: database does not exist.
-    private const string DatabaseMissingSqlState = "3D000";
-
     /// <summary>Opens the connection if closed and runs a trivial query, fully async.</summary>
     /// <exception cref="InvalidOperationException">The connection is not a <see cref="DbConnection"/>.</exception>
     public static async Task ValidateAsync(IDbConnection connection, CancellationToken cancellationToken = default)
@@ -48,7 +45,7 @@ public static class DatabaseConnectionValidator
         {
             connection.Open();
         }
-        catch (DbException ex) when (ex.SqlState == DatabaseMissingSqlState)
+        catch (DbException ex) when (SqlServerErrors.IsDatabaseMissing(ex))
         {
             throw DatabaseMissing(connection, ex);
         }
@@ -62,7 +59,7 @@ public static class DatabaseConnectionValidator
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (DbException ex) when (ex.SqlState == DatabaseMissingSqlState)
+        catch (DbException ex) when (SqlServerErrors.IsDatabaseMissing(ex))
         {
             throw DatabaseMissing(connection, ex);
         }
@@ -71,7 +68,7 @@ public static class DatabaseConnectionValidator
     private static InvalidOperationException DatabaseMissing(DbConnection connection, DbException ex)
     {
         return new InvalidOperationException(
-            $"Database '{connection.Database}' does not exist on server '{connection.DataSource}'. " +
+            $"Database '{connection.Database}' does not exist on server '{connection.DataSource}', or the login cannot open it. " +
             "The API never creates databases: create it, grant the application user access, " +
             "or fix DbConnectionSettings, then restart.", ex);
     }

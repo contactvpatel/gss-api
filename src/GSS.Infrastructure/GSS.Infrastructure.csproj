@@ -22,8 +22,8 @@
     <PackageReference Include="Caching.NET" />
     <PackageReference Include="CodeStyle.NET" />
     <PackageReference Include="Dapper" />
-    <PackageReference Include="dbup-postgresql" />
+    <PackageReference Include="dbup-sqlserver" />
     <PackageReference Include="HttpResilience.NET" />
-    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
   </ItemGroup>
 </Project>

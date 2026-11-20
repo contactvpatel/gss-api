@@ -36,8 +36,8 @@ internal static partial class DataAccessLog
     [LoggerMessage(EventId = 1008, Level = LogLevel.Debug, Message = "Batch {Action} {Count} {EntityType} rows")]
     public static partial void BatchWritten(this ILogger logger, string action, int count, string entityType);
 
-    [LoggerMessage(EventId = 1009, Level = LogLevel.Warning, Message = "Batch write of {EntityType} failed with SQLSTATE {SqlState}; retrying once")]
-    public static partial void BatchRetried(this ILogger logger, string entityType, string sqlState);
+    [LoggerMessage(EventId = 1009, Level = LogLevel.Warning, Message = "Batch write of {EntityType} failed with SQL Server error {ErrorNumber}; retrying once")]
+    public static partial void BatchRetried(this ILogger logger, string entityType, int errorNumber);
 
     [LoggerMessage(EventId = 1100, Level = LogLevel.Debug, Message = "Created read connection for Dapper")]
     public static partial void CreatedReadConnection(this ILogger logger);

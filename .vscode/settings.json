@@ -65,7 +65,6 @@
     "aaron-bond.better-comments"             // Highlights and categorizes comments (TODOs, warnings, notes)
   ],
   "cSpell.words": [
-    "Npgsql",
     "unpooled",
     "upgrader",
     "Validatable"

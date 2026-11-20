@@ -34,6 +34,18 @@ public static class DataAccessExtensions
         // Register Dapper connection factory (for Dapper repositories)
         services.AddSingleton<IDapperConnectionFactory, DapperConnectionFactory>();
 
+        // A separate small pool for the database health checks (readiness must not depend on request-pool capacity)
+        services.AddSingleton<IHealthCheckConnectionFactory, HealthCheckConnectionFactory>();
+
+        // Process-wide Dapper settings (datetime2, server-side IN lists) before any query runs
+        DapperSettings.EnsureConfigured();
+
+        // SqlClient pool counters republished on the GSS.Database meter (list it in OpenTelemetryOptions:Meters)
+        DatabaseMetrics.EnsureStarted();
+
+        // SqlException numbers to provider-neutral failure kinds, for the Api's exception handler
+        services.AddSingleton<IDatabaseErrorClassifier, SqlServerErrorClassifier>();
+
         // Register Dapper transaction manager (scoped for request-based transactions)
         services.AddScoped<IDapperTransactionManager, DapperTransactionManager>();
 

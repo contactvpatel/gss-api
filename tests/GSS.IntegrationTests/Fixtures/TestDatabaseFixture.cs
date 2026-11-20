@@ -1,21 +1,19 @@
 using System.Data.Common;
-using DbUp;
-using DbUp.Engine.Output;
 using GSS.Core.Interfaces.Base;
 using GSS.Infrastructure.Helpers;
 using GSS.Infrastructure.Interfaces;
 using GSS.Util.Models;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Npgsql;
 using Xunit;
 
 namespace GSS.IntegrationTests.Fixtures;
 
 /// <summary>
-/// Repository-test fixture on the real test PostgreSQL database (<see cref="TestDatabaseSettings"/>).
+/// Repository-test fixture on the real test database (<see cref="TestDatabaseSettings"/>).
 /// </summary>
 public sealed class TestDatabaseFixture : IAsyncLifetime
 {
@@ -62,7 +60,7 @@ public sealed class TestDatabaseFixture : IAsyncLifetime
         return new DapperTransactionManager(connectionFactory ?? _connectionFactory, NullLogger<DapperTransactionManager>.Instance);
     }
 
-    /// <summary>Truncates all gss tables; call at the start of each test. Retries on deadlock (40P01).</summary>
+    /// <summary>Truncates every dbo table except the journal; call at the start of each test. Retries on deadlock (1205).</summary>
     public async Task ResetDatabaseAsync(CancellationToken cancellationToken = default)
     {
         await TestDatabaseReset.ResetAsync(_connectionString, cancellationToken).ConfigureAwait(false);
@@ -75,23 +73,13 @@ public sealed class TestDatabaseFixture : IAsyncLifetime
             return;
         }
 
-        EnsureDatabase.For.PostgresqlDatabase(_connectionString, new NullUpgradeLog());
+        TestDatabaseSettings.EnsureDatabase();
         s_databaseEnsured = true;
     }
 
     public Task DisposeAsync()
     {
         return Task.CompletedTask;
-    }
-
-    private sealed class NullUpgradeLog : IUpgradeLog
-    {
-        public void LogTrace(string format, params object[] args) { }
-        public void LogDebug(string format, params object[] args) { }
-        public void LogInformation(string format, params object[] args) { }
-        public void LogWarning(string format, params object[] args) { }
-        public void LogError(string format, params object[] args) { }
-        public void LogError(Exception ex, string format, params object[] args) { }
     }
 
     private static string BuildConnectionString()
@@ -105,12 +93,12 @@ public sealed class TestDatabaseFixture : IAsyncLifetime
 
         public DbConnection CreateReadConnection()
         {
-            return new NpgsqlConnection(_connectionString);
+            return new SqlConnection(_connectionString);
         }
 
         public DbConnection CreateWriteConnection()
         {
-            return new NpgsqlConnection(_connectionString);
+            return new SqlConnection(_connectionString);
         }
     }
 }

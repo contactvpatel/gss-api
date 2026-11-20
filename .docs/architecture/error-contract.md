@@ -62,8 +62,10 @@ Content type is `application/json`. `errors[].statusCode` always equals the HTTP
 | FluentValidation failure (`ValidationFilter`) | 400 | One error per failed rule |
 | Exceptions | See [Exception Handling](exception-handling.md#exception-mapping) | Fixed per type, or generic; never the exception's message |
 | SSO, MIS or ASM failure (`ApiExceptionHandler`) | 502 / 503 / 504 | Fixed "A service this API depends on …" text: error, unavailable (circuit open) or timeout |
-| Database exception without a SQLSTATE | 503 | Generic temporary-unavailability message |
-| Database server error with a SQLSTATE | 500 | Generic, with `errorId` |
+| Database unavailable or timed out (SQL Server connection failure, error -2) | 503 | Generic temporary-unavailability message |
+| Database overloaded (memory 701/8645/8651, lock resources 1204, Azure throttling 40501/10928/10929) | 503 | Generic temporary-unavailability message |
+| Database unique violation (2627/2601) or concurrency conflict (deadlock 1205, snapshot conflict 3960, lock timeout 1222) | 409 | Fixed "conflicts with existing data" or "concurrent change" text |
+| Any other database server error | 500 | Generic, with `errorId` |
 | Authentication / authorization | 401 / 403 (503 when SSO cannot answer, 500 for an internal token-validation error) | See [SSO Authentication](sso-authentication.md) and [ASM Authorization](asm-authorization.md) |
 | Rate limit exceeded (ApiPipeline.NET) | 429 | The package's text, plus `Retry-After`; see [API Request Pipeline](api-pipeline.md#error-responses-from-the-pipeline) |
 | Unmatched route, failed route constraint, unknown API version (authenticated caller; an anonymous one gets 401 first) | 404 | `"The requested resource was not found."` |
@@ -76,7 +78,7 @@ Content type is `application/json`. `errors[].statusCode` always equals the HTTP
 
 - **Results, one mapping.** `ApiControllerBase.ErrorResponse` is the only place a non-success `Result<T>` becomes HTTP. Every Get / Create / Update helper goes through it, so a `Failure` is never reported as 404 and a `NotFound` from a create is never a 500.
 - **`default(Result<T>)` is not an outcome.** `IsSuccess`, `IsNotFound` and `IsFailure` are all false, and `Value` throws. A service that forgets to return a result fails loudly instead of answering 404.
-- **Exceptions, one classifier.** `ApiExceptionHandler.Classify` uses the exception type and its structured properties. A `DbException` without a SQLSTATE returns 503, logged at `Error` when a `TimeoutException` is in the chain and at `Critical` otherwise. A database server error with a SQLSTATE returns 500 and is logged at `Error`.
+- **Exceptions, one classifier.** `ApiExceptionHandler.Classify` uses the exception type and its structured properties. Database exceptions are classified by SQL Server error number (`IDatabaseErrorClassifier`; SqlClient never sets `SqlState`): a connection failure returns 503 at `Critical`, a timeout 503 at `Error`, a unique violation or concurrency conflict 409, and any other database error 500 at `Error`.
 
 ## Adding an Error
 
@@ -91,7 +93,7 @@ Content type is `application/json`. `errors[].statusCode` always equals the HTTP
 - [ErrorEnvelopeIntegrationTests.cs](../../tests/GSS.IntegrationTests/API/ErrorEnvelopeIntegrationTests.cs): unmatched route, unknown version, failed route constraint, 405 and 415 return the envelope with the correlation id.
 - [ApiErrorProblemDetailsServiceTests.cs](../../tests/GSS.UnitTests/API/Middleware/ApiErrorProblemDetailsServiceTests.cs): detail, then title, then a message for the status.
 - [ResultTests.cs](../../tests/GSS.UnitTests/Business/Models/ResultTests.cs): `default` is no outcome; Conflict and Failure flags.
-- [ApiExceptionHandlerTests.cs](../../tests/GSS.UnitTests/API/Middleware/ApiExceptionHandlerTests.cs): "not found" wording is 500; unreachable database is `Critical`; a server-side `PostgresException` and connection-like wording are `Error`.
+- [ApiExceptionHandlerTests.cs](../../tests/GSS.UnitTests/API/Middleware/ApiExceptionHandlerTests.cs): "not found" wording is 500; unreachable database is `Critical`; a server-side database error and connection-like wording are `Error`.
 
 ## References
 

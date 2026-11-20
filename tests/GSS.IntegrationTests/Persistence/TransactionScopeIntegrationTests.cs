@@ -5,16 +5,17 @@ using FluentAssertions;
 using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Core.Entities;
+using GSS.Core.Exceptions;
 using GSS.Core.Interfaces.Base;
 using GSS.Infrastructure;
 using GSS.Infrastructure.Helpers;
 using GSS.Infrastructure.Interfaces;
 using GSS.Infrastructure.Repositories.Base;
 using GSS.IntegrationTests.Fixtures;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Npgsql;
 using Xunit;
 
 namespace GSS.IntegrationTests.Persistence;
@@ -27,25 +28,13 @@ namespace GSS.IntegrationTests.Persistence;
 [Trait("Category", TestCategories.Integration)]
 public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
 {
-    private const string ProbeTableDdl = """
-        CREATE SCHEMA IF NOT EXISTS gss;
-        CREATE TABLE IF NOT EXISTS gss.transaction_probe (
-            id serial PRIMARY KEY,
-            name text NOT NULL,
-            isactive boolean NOT NULL DEFAULT true,
-            created timestamptz NOT NULL,
-            createdby integer NOT NULL,
-            updated timestamptz NULL,
-            updatedby integer NOT NULL
-        );
-        """;
-
     /// <summary>The scaffold ships no migrations, so the test owns a probe table; then every gss table is truncated.</summary>
     private async Task ResetAsync()
     {
         using (IDbConnection connection = fixture.ConnectionFactory.CreateWriteConnection())
         {
-            await connection.ExecuteAsync(ProbeTableDdl);
+            try { await connection.ExecuteAsync("DROP TABLE [dbo].[transaction_probe]"); } catch { }
+            await connection.ExecuteAsync("CREATE TABLE [dbo].[transaction_probe] (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(MAX) NOT NULL, isactive BIT NOT NULL DEFAULT 1, created DATETIME2(7) NOT NULL, createdby INT NOT NULL, updated DATETIME2(7) NULL, updatedby INT NOT NULL)");
         }
 
         await fixture.ResetDatabaseAsync();
@@ -231,6 +220,34 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         }
     }
 
+    /// <summary>
+    /// An exhausted pool is a classified timeout (503), not SqlClient's plain InvalidOperationException (500), for
+    /// reads, writes and a Unit of Work alike.
+    /// </summary>
+    [Fact]
+    public async Task ExhaustedPool_IsAClassifiedDatabaseTimeout()
+    {
+        await ResetAsync();
+        using PoolLimitedConnectionFactory factory = new(fixture.ConnectionFactory, maxPoolSize: 1, timeoutSeconds: 1);
+        ProbeRepository repository = fixture.CreateRepository<ProbeRepository>(factory);
+        await using DbConnection held = factory.CreateReadConnection();
+        await held.OpenAsync(); // the pool's only connection
+
+        Func<Task> read = () => repository.GetAllAsync();
+        Func<Task> write = () => repository.AddAsync(new ProbeEntity { Name = "NoConnection", CreatedBy = 1, UpdatedBy = 1 });
+        await using DapperTransactionManager transactions = fixture.CreateTransactionManager(factory);
+        Func<Task> begin = () => transactions.BeginTransactionAsync();
+
+        foreach (var act in new[] { read, write, begin })
+        {
+            (await act.Should().ThrowAsync<DatabaseException>()).Which.Should().Match<DatabaseException>(e =>
+                e.Failure == DatabaseFailure.Timeout && e.InnerException is InvalidOperationException);
+        }
+
+        new SqlServerErrorClassifier().Classify(new InvalidOperationException("wrapped", new DatabaseException(DatabaseFailure.Timeout, "x")))
+            .Should().Be(DatabaseFailure.Timeout);
+    }
+
     /// <summary>AddRangeAsync sends one command and sets every Id, in row order.</summary>
     [Fact]
     public async Task AddRangeAsync_InsertsEveryRow_AndSetsIdsInOrder()
@@ -389,9 +406,9 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         IUserContext userContext) : DapperRepositoryBase<ProbeEntity>(connectionFactory, transactionManager, loggerFactory, timeProvider, userContext)
     {
         private const string Select = """
-            SELECT "id" AS Id, "name" AS Name, "isactive" AS IsActive, "created" AS CreatedAt,
-                   "createdby" AS CreatedBy, "updated" AS UpdatedAt, "updatedby" AS UpdatedBy
-            FROM "gss"."transaction_probe"
+            SELECT [id] AS Id, [name] AS Name, [isactive] AS IsActive, [created] AS CreatedAt,
+                   [createdby] AS CreatedBy, [updated] AS UpdatedAt, [updatedby] AS UpdatedBy
+            FROM [dbo].[transaction_probe]
             """;
 
         protected override string TableName => "transaction_probe";
@@ -406,18 +423,18 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         protected override string BuildInsertSql()
         {
             return """
-                INSERT INTO "gss"."transaction_probe" ("name", "isactive", "created", "createdby", "updatedby")
-                VALUES (@Name, @IsActive, @CreatedAt, @CreatedBy, @UpdatedBy)
-                RETURNING "id"
+                INSERT INTO [dbo].[transaction_probe] ([name], [isactive], [created], [createdby], [updatedby])
+                VALUES (@Name, @IsActive, @CreatedAt, @CreatedBy, @UpdatedBy);
+                SELECT CAST(SCOPE_IDENTITY() as int)
                 """;
         }
 
         protected override string BuildUpdateSql()
         {
             return """
-                UPDATE "gss"."transaction_probe"
-                SET "name" = @Name, "updated" = @UpdatedAt, "updatedby" = @UpdatedBy
-                WHERE "id" = @Id AND "isactive" = true
+                UPDATE [dbo].[transaction_probe]
+                SET [name] = @Name, [updated] = @UpdatedAt, [updatedby] = @UpdatedBy
+                WHERE [id] = @Id AND [isactive] = 1
                 """;
         }
 
@@ -447,7 +464,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         }
     }
 
-    /// <summary>Private Npgsql pool of <c>maxPoolSize</c> connections (pools are keyed by connection string).</summary>
+    /// <summary>Private connection pool of <c>maxPoolSize</c> connections (pools are keyed by connection string).</summary>
     private sealed class PoolLimitedConnectionFactory : IDapperConnectionFactory, IDisposable
     {
         private readonly string _connectionString;
@@ -455,11 +472,11 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         public PoolLimitedConnectionFactory(IDapperConnectionFactory inner, int maxPoolSize, int timeoutSeconds)
         {
             using IDbConnection probe = inner.CreateReadConnection();
-            NpgsqlConnectionStringBuilder builder = new(probe.ConnectionString)
+            SqlConnectionStringBuilder builder = new(probe.ConnectionString)
             {
                 MaxPoolSize = maxPoolSize,
                 MinPoolSize = 0,
-                Timeout = timeoutSeconds,
+                ConnectTimeout = timeoutSeconds,
                 ApplicationName = "gss-pool-limited-test"
             };
             _connectionString = builder.ConnectionString;
@@ -467,17 +484,17 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
 
         public DbConnection CreateReadConnection()
         {
-            return new NpgsqlConnection(_connectionString);
+            return new SqlConnection(_connectionString);
         }
 
         public DbConnection CreateWriteConnection()
         {
-            return new NpgsqlConnection(_connectionString);
+            return new SqlConnection(_connectionString);
         }
 
         public void Dispose()
         {
-            NpgsqlConnection.ClearPool(new NpgsqlConnection(_connectionString));
+            SqlConnection.ClearPool(new SqlConnection(_connectionString));
         }
     }
 }

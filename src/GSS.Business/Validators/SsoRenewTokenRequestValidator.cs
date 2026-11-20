@@ -11,11 +11,16 @@ public class SsoRenewTokenRequestValidator : AbstractValidator<SsoRenewTokenRequ
     /// <summary>Message for a missing or blank refresh token.</summary>
     public const string RequiredMessage = "Refresh token is required.";
 
+    /// <summary>Longest accepted refresh token.</summary>
+    public const int MaxLength = 500;
+
     /// <summary>Defines the rules.</summary>
     public SsoRenewTokenRequestValidator()
     {
         RuleFor(r => r.RefreshToken)
             .NotEmpty()
-            .WithMessage(RequiredMessage);
+            .WithMessage(RequiredMessage)
+            .MaximumLength(MaxLength)
+            .WithMessage($"Refresh token must be at most {MaxLength} characters.");
     }
 }

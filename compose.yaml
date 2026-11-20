@@ -6,6 +6,8 @@
 # API:        https://localhost:7109/swagger    (self-signed certificate)
 # Telemetry:  http://localhost:18888            (Aspire dashboard: traces, metrics, logs)
 #
+# Database: This configuration uses SQL Server. See .docs/guides/docker-compose.md for details.
+#
 # Local development only: credentials below are throwaway defaults and every port binds to 127.0.0.1.
 # Override any value in a .env file next to this one (see .env.example).
 #
@@ -14,27 +16,53 @@
 name: gss
 
 services:
-  postgres:
-    image: postgres:17-alpine
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 2G
     environment:
-      POSTGRES_DB: gss
-      POSTGRES_USER: ${POSTGRES_USER:-gss}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gss-local}
+      MSSQL_SA_PASSWORD: ${SQLSERVER_PASSWORD:-gss-local@123}
+      ACCEPT_EULA: Y
+      MSSQL_PID: Express
     ports:
-      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+      - "127.0.0.1:${SQLSERVER_HOST_PORT:-1433}:1433"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - sqlserver-data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d gss"]
+      # Uses the container's own MSSQL_SA_PASSWORD, so a .env override of SQLSERVER_PASSWORD keeps the check working
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1'"]
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # One-shot: creates the gss database and turns on READ_COMMITTED_SNAPSHOT, which the API requires but never does
+  # itself (it needs CREATE/ALTER DATABASE). Re-runnable: both steps are guarded.
+  sqlserver-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      SQLCMDPASSWORD: ${SQLSERVER_PASSWORD:-gss-local@123}
+    entrypoint:
+      - /opt/mssql-tools18/bin/sqlcmd
+      - -S
+      - sqlserver
+      - -U
+      - sa
+      - -C
+      - -b
+      - -Q
+      - >-
+        IF DB_ID(N'gss') IS NULL CREATE DATABASE [gss];
+        IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'gss' AND is_read_committed_snapshot_on = 0)
+        ALTER DATABASE [gss] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 
   redis:
     image: redis:7.4-alpine
@@ -111,8 +139,10 @@ services:
         limits:
           memory: 1G
     depends_on:
-      postgres:
+      sqlserver:
         condition: service_healthy
+      sqlserver-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       certs:
@@ -128,18 +158,19 @@ services:
       Kestrel__Certificates__Default__Path: /https/tls.crt
       Kestrel__Certificates__Default__KeyPath: /https/tls.key
 
-      DbConnectionSettings__Read__Host: postgres
-      DbConnectionSettings__Read__Port: "5432"
+      DbConnectionSettings__Read__Host: sqlserver
+      DbConnectionSettings__Read__Port: "1433"
       DbConnectionSettings__Read__DatabaseName: gss
-      DbConnectionSettings__Read__UserId: ${POSTGRES_USER:-gss}
-      DbConnectionSettings__Read__Password: ${POSTGRES_PASSWORD:-gss-local}
-      DbConnectionSettings__Read__SslMode: Disable
-      DbConnectionSettings__Write__Host: postgres
-      DbConnectionSettings__Write__Port: "5432"
+      DbConnectionSettings__Read__UserId: sa
+      DbConnectionSettings__Read__Password: ${SQLSERVER_PASSWORD:-gss-local@123}
+      # The container's certificate is self-signed: encrypt, but do not validate it (blank validates it)
+      DbConnectionSettings__Read__SslMode: Require
+      DbConnectionSettings__Write__Host: sqlserver
+      DbConnectionSettings__Write__Port: "1433"
       DbConnectionSettings__Write__DatabaseName: gss
-      DbConnectionSettings__Write__UserId: ${POSTGRES_USER:-gss}
-      DbConnectionSettings__Write__Password: ${POSTGRES_PASSWORD:-gss-local}
-      DbConnectionSettings__Write__SslMode: Disable
+      DbConnectionSettings__Write__UserId: sa
+      DbConnectionSettings__Write__Password: ${SQLSERVER_PASSWORD:-gss-local@123}
+      DbConnectionSettings__Write__SslMode: Require
 
       CacheOptions__Enabled: "true"
       CacheOptions__Mode: Redis
@@ -147,6 +178,16 @@ services:
       CacheOptions__Redis__Configuration: redis:6379,abortConnect=false
 
       OpenTelemetryOptions__CollectorUrl: http://otel-dashboard:18889
+
+      # External services: no usable default exists (the URLs must be public HTTPS and the app credentials are secrets),
+      # so set them in .env (see .env.example); compose stops with the key's name when one is missing.
+      SsoService__Url: ${SsoService__Url:?set SsoService__Url in .env}
+      MisService__Url: ${MisService__Url:?set MisService__Url in .env}
+      AsmService__Url: ${AsmService__Url:?set AsmService__Url in .env}
+      MisService__Headers__AuthAppId: ${MisService__Headers__AuthAppId:?set MisService__Headers__AuthAppId in .env}
+      MisService__Headers__AuthAppSecret: ${MisService__Headers__AuthAppSecret:?set MisService__Headers__AuthAppSecret in .env}
+      AsmService__Headers__AuthAppId: ${AsmService__Headers__AuthAppId:?set AsmService__Headers__AuthAppId in .env}
+      AsmService__Headers__AuthAppSecret: ${AsmService__Headers__AuthAppSecret:?set AsmService__Headers__AuthAppSecret in .env}
     ports:
       - "127.0.0.1:${API_HOST_PORT:-7109}:8443"
     volumes:
@@ -164,5 +205,5 @@ secrets:
     environment: NUGET_AUTH_TOKEN
 
 volumes:
-  postgres-data:
+  sqlserver-data:
   certs:

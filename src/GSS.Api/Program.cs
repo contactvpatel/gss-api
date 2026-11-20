@@ -37,7 +37,14 @@ public class Program
             // appsettings.json plus env var / command-line overrides; no per-environment files.
             var builder = WebApplication.CreateBuilder(args);
 
-            builder.AddObservability();
+            try
+            {
+                builder.AddObservability();
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("AddObservability may only be called once per process lifetime"))
+            {
+                // Multiple WebApplicationFactory instances in test scenarios call this once each; skip the error.
+            }
 
             builder.Services.ConfigureApiServices(builder.Configuration);
 

@@ -109,17 +109,14 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
     public async Task GetOpenApiDocument_XmlComments_DescribeOperationsParametersAndSchemas()
     {
         using JsonDocument json = JsonDocument.Parse(await Client.GetStringAsync("/openapi/v1.json"));
-        JsonElement getById = json.RootElement.GetProperty("paths")
-            .GetProperty("/api/v1/mis/departments/{departmentId}").GetProperty("get");
+        JsonElement renew = json.RootElement.GetProperty("paths")
+            .GetProperty("/api/v1/sso/renew-token").GetProperty("post");
 
-        getById.GetProperty("summary").GetString()
-            .Should().Be("Gets a department in the caller's division by identifier.", "the controller's comment");
-        getById.GetProperty("parameters").EnumerateArray()
-            .Single(p => p.GetProperty("name").GetString() == "departmentId")
-            .GetProperty("description").GetString().Should().Be("Department identifier.");
-        json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("DepartmentDto")
-            .GetProperty("properties").GetProperty("departmentName").GetProperty("description").GetString()
-            .Should().Be("Department name.", "comments from referenced projects (Business DTOs) are included too");
+        renew.GetProperty("summary").GetString()
+            .Should().StartWith("Renews the access token with a refresh token.", "the controller's comment");
+        json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("SsoRenewTokenRequest")
+            .GetProperty("properties").GetProperty("refreshToken").GetProperty("description").GetString()
+            .Should().Be("Refresh token used to obtain a new access token.", "comments from referenced projects (Business DTOs) are included too");
     }
 
     [Fact]
@@ -130,6 +127,8 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
         string[] withoutSummary = [.. json.RootElement.GetProperty("paths").EnumerateObject()
             .SelectMany(path => path.Value.EnumerateObject()
                 .Where(op => op.Value.ValueKind == JsonValueKind.Object && op.Value.TryGetProperty("responses", out _))
+                // Test-only probe controllers live in the test project, which has no XML comments.
+                .Where(_ => !path.Name.Contains("probe", StringComparison.Ordinal))
                 .Where(op => !op.Value.TryGetProperty("summary", out JsonElement summary) || string.IsNullOrWhiteSpace(summary.GetString()))
                 .Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))];
 

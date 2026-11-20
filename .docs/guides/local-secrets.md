@@ -1,6 +1,21 @@
 # Local Secrets Management
 
+[← Back to README](../README.md)
+
 How to manage sensitive credentials (database passwords, API tokens, app secrets) during local development.
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Setup](#setup)
+- [How It Works](#how-it-works)
+- [Configuration Hierarchy](#configuration-hierarchy)
+- [Environment Variables Format](#environment-variables-format)
+- [Common Keys](#common-keys)
+- [Best Practices](#best-practices)
+- [Deployed Environments](#deployed-environments-devqaatuatproduction)
+- [Troubleshooting](#troubleshooting)
+- [References](#references)
 
 ## Overview
 
@@ -30,15 +45,15 @@ AppSettings__Environment=Development
 AppSettings__ApplicationName=gss-api-dev
 
 DbConnectionSettings__Read__Host=localhost
-DbConnectionSettings__Read__Port=5432
+DbConnectionSettings__Read__Port=1433
 DbConnectionSettings__Read__DatabaseName=gss
-DbConnectionSettings__Read__UserId=postgres
+DbConnectionSettings__Read__UserId=sa
 DbConnectionSettings__Read__Password=YOUR_DB_PASSWORD_HERE
 
 DbConnectionSettings__Write__Host=localhost
-DbConnectionSettings__Write__Port=5432
+DbConnectionSettings__Write__Port=1433
 DbConnectionSettings__Write__DatabaseName=gss
-DbConnectionSettings__Write__UserId=postgres
+DbConnectionSettings__Write__UserId=sa
 DbConnectionSettings__Write__Password=YOUR_DB_PASSWORD_HERE
 
 SsoService__Url=https://api.uat.bapsapps.org/sso/api/
@@ -143,7 +158,7 @@ Use double underscores `__` to separate nested keys:
 | ------------- | ----- | ---------------- |
 | App | `AppSettings__Environment` | `Development` or `QA` |
 | Database | `DbConnectionSettings__Read__Host` | `localhost` or `db.example.com` |
-| Database | `DbConnectionSettings__Read__Port` | `5432` |
+| Database | `DbConnectionSettings__Read__Port` | `1433` |
 | Database | `DbConnectionSettings__Read__Password` | (actual password) |
 | SSO | `SsoService__Url` | `https://api.uat.bapsapps.org/sso/api/` |
 | Auth | `MisService__Headers__AuthAppId` | (actual app ID) |
@@ -202,11 +217,11 @@ No `.env.local` file exists on the server.
 **Solution:**
 
 1. Check `.env.local` has correct Host/Url/Port
-2. Verify they match your local setup (e.g., Postgres on 5432, not 5433)
+2. Verify they match your local SQL Server setup (default port 1433, default user `sa`)
 3. Test connection manually:
 
    ```bash
-   psql -h localhost -p 5432 -U postgres -d gss
+   sqlcmd -S localhost,1433 -U sa -P YOUR_PASSWORD -d gss
    ```
 
 ### Still using old values
@@ -223,11 +238,10 @@ No `.env.local` file exists on the server.
    dotnet run --project src/GSS.Api
    ```
 
-## See Also
+## References
 
-- [Configuration](../architecture/configuration.md) — How app reads settings
 - [Docker Compose](../guides/docker-compose.md) — Running with database + Redis locally
-- [Environment Switches](../architecture/environment-switches.md) — Development vs QA vs Production
+- [Health checks](../architecture/health-checks.md)
 
 ---
 

@@ -1,7 +1,10 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using Dapper;
 using GSS.Core.Entities;
 using GSS.Core.Helpers;
@@ -31,18 +34,14 @@ public abstract class DapperRepositoryBase<T>(
     /// </summary>
     private static readonly ConcurrentDictionary<Type, RepositorySql> SqlByType = new();
 
-    // SQLSTATEs after which a whole transaction can safely run again.
-    private const string SerializationFailure = "40001";
-    private const string DeadlockDetected = "40P01";
-
     private readonly ILogger<DapperRepositoryBase<T>> _logger = loggerFactory.CreateLogger<DapperRepositoryBase<T>>();
     private RepositorySql? _sql;
 
     /// <summary>Table name (lower case). A constant: the SQL built from it is shared by every instance.</summary>
     protected abstract string TableName { get; }
 
-    /// <summary>Schema name. A constant: the SQL built from it is shared by every instance.</summary>
-    protected virtual string Schema => "gss";
+    /// <summary>Schema name; application tables live in <c>dbo</c>. A constant: the SQL built from it is shared by every instance.</summary>
+    protected virtual string Schema => "dbo";
 
     /// <summary><c>"schema"."table"</c>; both names are validated once per repository type.</summary>
     protected string QualifiedTableName => Sql.QualifiedTableName;
@@ -98,8 +97,9 @@ public abstract class DapperRepositoryBase<T>(
     }
 
     /// <summary>
-    /// Runs an ID query that takes the IDs as <c>@Ids</c> (<c>= ANY(@Ids)</c>), e.g. "which of these parents have an
-    /// active child". An empty list runs no query.
+    /// Runs an ID query that takes the IDs as <c>@Ids</c> (<c>[id] IN @Ids</c>; Dapper sends a list of
+    /// <see cref="DapperSettings.InListStringSplitCount"/> or more as one string split on the server), e.g. "which of
+    /// these parents have an active child". An empty list runs no query.
     /// </summary>
     protected async Task<IReadOnlyList<int>> QueryIdsAsync(string sql, IReadOnlyList<int> ids, CancellationToken cancellationToken)
     {
@@ -117,23 +117,23 @@ public abstract class DapperRepositoryBase<T>(
     {
         return ReadAsync<IReadOnlyList<TRow>>(async (connection, transaction) =>
             (await connection.QueryAsync<TRow>(new CommandDefinition(sql, param, transaction, cancellationToken: cancellationToken))
-                .ConfigureAwait(false)).AsList());
+                .ConfigureAwait(false)).AsList(), cancellationToken);
     }
 
     /// <summary>First row of a read query, or default. Connection and transaction: <see cref="ReadAsync{TResult}"/>.</summary>
     protected Task<TRow?> QueryFirstOrDefaultAsync<TRow>(string sql, object? param = null, CancellationToken cancellationToken = default)
     {
         return ReadAsync((connection, transaction) =>
-            connection.QueryFirstOrDefaultAsync<TRow>(new CommandDefinition(sql, param, transaction, cancellationToken: cancellationToken)));
+            connection.QueryFirstOrDefaultAsync<TRow>(new CommandDefinition(sql, param, transaction, cancellationToken: cancellationToken)), cancellationToken);
     }
 
     /// <summary>
     /// Runs a read. Inside a Unit of Work transaction: on the transaction's connection, enlisted, so it sees the
     /// transaction's uncommitted writes; the connection stays open (the transaction owns it) and serves one call at a
-    /// time (<see cref="IDapperTransactionManager.EnterCommand"/>). Otherwise: on a new read connection, disposed
-    /// afterwards.
+    /// time (<see cref="IDapperTransactionManager.EnterCommand"/>). Otherwise: on a new read connection, opened by
+    /// <see cref="DatabaseConnections.OpenAsync(System.Data.Common.DbConnection, CancellationToken)"/> (an exhausted pool is a 503) and disposed afterwards.
     /// </summary>
-    private async Task<TResult> ReadAsync<TResult>(Func<IDbConnection, IDbTransaction?, Task<TResult>> read)
+    private async Task<TResult> ReadAsync<TResult>(Func<IDbConnection, IDbTransaction?, Task<TResult>> read, CancellationToken cancellationToken)
     {
         var transaction = transactionManager.GetCurrentTransaction();
         if (transaction?.Connection is IDbConnection transactionConnection)
@@ -149,6 +149,7 @@ public abstract class DapperRepositoryBase<T>(
         var connection = connectionFactory.CreateReadConnection();
         await using (connection.ConfigureAwait(false))
         {
+            await DatabaseConnections.OpenAsync(connection, cancellationToken).ConfigureAwait(false);
             return await read(connection, null).ConfigureAwait(false);
         }
     }
@@ -156,9 +157,9 @@ public abstract class DapperRepositoryBase<T>(
     /// <summary>
     /// Runs a single-statement write. Inside a Unit of Work transaction: on its connection, one call at a time
     /// (<see cref="IDapperTransactionManager.EnterCommand"/>), left open for the transaction. Otherwise: on a new write
-    /// connection, disposed afterwards.
+    /// connection, opened by <see cref="DatabaseConnections.OpenAsync(System.Data.Common.DbConnection, CancellationToken)"/> and disposed afterwards.
     /// </summary>
-    private async Task<TResult> WriteAsync<TResult>(Func<IDbConnection, IDbTransaction?, Task<TResult>> write)
+    private async Task<TResult> WriteAsync<TResult>(Func<IDbConnection, IDbTransaction?, Task<TResult>> write, CancellationToken cancellationToken)
     {
         var transaction = transactionManager.GetCurrentTransaction();
         if (transaction?.Connection is IDbConnection transactionConnection)
@@ -174,6 +175,7 @@ public abstract class DapperRepositoryBase<T>(
         var connection = connectionFactory.CreateWriteConnection();
         await using (connection.ConfigureAwait(false))
         {
+            await DatabaseConnections.OpenAsync(connection, cancellationToken).ConfigureAwait(false);
             return await write(connection, null).ConfigureAwait(false);
         }
     }
@@ -214,7 +216,7 @@ public abstract class DapperRepositoryBase<T>(
         SetAuditFieldsForCreate(entity);
 
         entity.Id = await WriteAsync((connection, transaction) => connection.QuerySingleAsync<int>(
-            new CommandDefinition(Sql.Insert, entity, transaction, cancellationToken: cancellationToken))).ConfigureAwait(false);
+            new CommandDefinition(Sql.Insert, entity, transaction, cancellationToken: cancellationToken)), cancellationToken).ConfigureAwait(false);
 
         _logger.Added(typeof(T).Name, entity.Id);
         return entity;
@@ -227,7 +229,7 @@ public abstract class DapperRepositoryBase<T>(
         SetAuditFieldsForUpdate(entity);
 
         int rowsAffected = await WriteAsync((connection, transaction) => connection.ExecuteAsync(
-            new CommandDefinition(Sql.Update, entity, transaction, cancellationToken: cancellationToken))).ConfigureAwait(false);
+            new CommandDefinition(Sql.Update, entity, transaction, cancellationToken: cancellationToken)), cancellationToken).ConfigureAwait(false);
 
         if (rowsAffected == 0)
         {
@@ -245,7 +247,7 @@ public abstract class DapperRepositoryBase<T>(
         SetAuditFieldsForUpdate(entity);
 
         int rowsAffected = await WriteAsync((connection, transaction) => connection.ExecuteAsync(
-            new CommandDefinition(Sql.SoftDelete, entity, transaction, cancellationToken: cancellationToken))).ConfigureAwait(false);
+            new CommandDefinition(Sql.SoftDelete, entity, transaction, cancellationToken: cancellationToken)), cancellationToken).ConfigureAwait(false);
 
         entity.IsActive = false;
         if (rowsAffected > 0)
@@ -272,7 +274,7 @@ public abstract class DapperRepositoryBase<T>(
             SetAuditFieldsForCreate(entity);
         }
 
-        var parameters = BatchParameters(Sql.InsertColumns, entities);
+        var parameters = BatchParameters(Sql.InsertColumns, entities, orderById: false);
         int[] ids = new int[entities.Count];
         await WriteBatchAsync(async (connection, transaction) =>
         {
@@ -349,7 +351,8 @@ public abstract class DapperRepositoryBase<T>(
         bool allOrNothing,
         CancellationToken cancellationToken)
     {
-        var parameters = BatchParameters(columns, entities);
+        // In id order: overlapping batches then usually lock their rows in the same order (see BuildBatchUpdateSql).
+        var parameters = BatchParameters(columns, entities, orderById: true);
         int rowsAffected = 0;
         bool written = await WriteBatchAsync(async (connection, transaction) =>
         {
@@ -436,10 +439,11 @@ public abstract class DapperRepositoryBase<T>(
         {
             return await WriteInOwnTransactionAsync(write, cancellationToken).ConfigureAwait(false);
         }
-        catch (DbException ex) when (ex.SqlState is DeadlockDetected or SerializationFailure)
+        catch (DbException ex) when (SqlServerErrors.IsRetryableTransactionFailure(ex))
         {
-            // Rolled back in full, so running it again is safe. Once only: a second failure reaches the client (409).
-            _logger.BatchRetried(typeof(T).Name, ex.SqlState);
+            // Deadlock victim or snapshot update conflict: rolled back in full, so running it again is safe. Once only:
+            // a second failure reaches the client (409).
+            _logger.BatchRetried(typeof(T).Name, SqlServerErrors.ErrorNumber(ex));
             return await WriteInOwnTransactionAsync(write, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -450,7 +454,7 @@ public abstract class DapperRepositoryBase<T>(
         var connection = connectionFactory.CreateWriteConnection();
         await using (connection.ConfigureAwait(false))
         {
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await DatabaseConnections.OpenAsync(connection, cancellationToken).ConfigureAwait(false);
             var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
             {
@@ -569,7 +573,7 @@ public abstract class DapperRepositoryBase<T>(
             }
 
             return new PageSlice<T>(rows, hasMore ? rows[^1].Id : null, total);
-        });
+        }, cancellationToken);
     }
 
     /// <summary>INSERT statement for the entity's columns. A constant, read once per repository type.</summary>
@@ -611,7 +615,10 @@ public abstract class DapperRepositoryBase<T>(
     /// <summary>Builds and validates this repository type's SQL; runs once per type (see <see cref="Sql"/>).</summary>
     private RepositorySql BuildSql()
     {
-        string table = $@"""{SqlIdentifierValidator.Validate(Schema, nameof(Schema))}"".""{SqlIdentifierValidator.Validate(TableName, nameof(TableName))}""";
+        // Every query of this repository runs after this: Dapper's SQL Server settings are in place first.
+        DapperSettings.EnsureConfigured();
+
+        string table = $@"[{SqlIdentifierValidator.Validate(Schema, nameof(Schema))}].[{SqlIdentifierValidator.Validate(TableName, nameof(TableName))}]";
         string select = SelectSql;
         var columns = BatchColumns;
         IReadOnlyList<BatchColumn> insertColumns =
@@ -632,27 +639,27 @@ public abstract class DapperRepositoryBase<T>(
 
         return new RepositorySql(
             QualifiedTableName: table,
-            GetById: select + @" WHERE ""id"" = @Id AND ""isactive"" = true",
-            GetAll: select + @" WHERE ""isactive"" = true ORDER BY ""id""",
-            Count: $@"SELECT COUNT(*) FROM {table} WHERE ""isactive"" = true",
-            Page: select + @" WHERE ""isactive"" = true ORDER BY ""id"" OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY",
-            PageAfter: select + @" WHERE ""isactive"" = true AND ""id"" > @AfterId ORDER BY ""id"" FETCH FIRST @Take ROWS ONLY",
-            FindByIds: select + @" WHERE ""id"" = ANY(@Ids) AND ""isactive"" = true",
-            Exists: $@"SELECT EXISTS(SELECT 1 FROM {table} WHERE ""id"" = @Id AND ""isactive"" = true)",
-            ExistsIncludingDeleted: $@"SELECT EXISTS(SELECT 1 FROM {table} WHERE ""id"" = @Id)",
-            FindExistingIds: $@"SELECT ""id"" FROM {table} WHERE ""id"" = ANY(@Ids) AND ""isactive"" = true",
-            FindExistingIdsIncludingDeleted: $@"SELECT ""id"" FROM {table} WHERE ""id"" = ANY(@Ids)",
+            GetById: select + @" WHERE [id] = @Id AND [isactive] = 1",
+            GetAll: select + @" WHERE [isactive] = 1 ORDER BY [id]",
+            Count: $@"SELECT COUNT(*) FROM {table} WHERE [isactive] = 1",
+            Page: select + @" WHERE [isactive] = 1 ORDER BY [id] OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY",
+            PageAfter: select + @" WHERE [isactive] = 1 AND [id] > @AfterId ORDER BY [id] OFFSET 0 ROWS FETCH NEXT @Take ROWS ONLY",
+            FindByIds: select + @" WHERE [id] IN @Ids AND [isactive] = 1",
+            Exists: $@"SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM {table} WHERE [id] = @Id AND [isactive] = 1) THEN 1 ELSE 0 END AS BIT)",
+            ExistsIncludingDeleted: $@"SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM {table} WHERE [id] = @Id) THEN 1 ELSE 0 END AS BIT)",
+            FindExistingIds: $@"SELECT [id] FROM {table} WHERE [id] IN @Ids AND [isactive] = 1",
+            FindExistingIdsIncludingDeleted: $@"SELECT [id] FROM {table} WHERE [id] IN @Ids",
             Insert: BuildInsertSql(),
             Update: BuildUpdateSql(),
             SoftDelete: $@"
             UPDATE {table}
-            SET ""isactive"" = false, ""updated"" = @UpdatedAt, ""updatedby"" = @UpdatedBy
-            WHERE ""id"" = @Id AND ""isactive"" = true",
+            SET [isactive] = 0, [updated] = @UpdatedAt, [updatedby] = @UpdatedBy
+            WHERE [id] = @Id AND [isactive] = 1",
             InsertColumns: insertColumns,
             UpdateColumns: updateColumns,
             BatchInsert: BuildBatchInsertSql(table, insertColumns),
             BatchUpdate: BuildBatchUpdateSql(table, updateColumns, string.Empty, allOrNothing: true),
-            BatchDelete: BuildBatchUpdateSql(table, DeleteBatchColumns, @"""isactive"" = false, ", allOrNothing: false));
+            BatchDelete: BuildBatchUpdateSql(table, DeleteBatchColumns, @"[isactive] = 0, ", allOrNothing: false));
     }
 
     /// <summary>
@@ -676,67 +683,104 @@ public abstract class DapperRepositoryBase<T>(
     ];
 
     /// <summary>
-    /// Inserts every row of the arrays; returns each row's 1-based input position and new Id. Ids are drawn from the
-    /// id column's sequence before the insert, so the mapping never depends on RETURNING order.
+    /// Inserts every row of the JSON batch (<c>@json</c>); returns each row's 1-based input position and new Id. A MERGE
+    /// that never matches (<c>ON 1 = 0</c>) lets OUTPUT return the source ordinal next to the identity value.
     /// </summary>
     private static string BuildBatchInsertSql(string table, IReadOnlyList<BatchColumn> columns)
     {
         ValidateBatchColumns(columns);
         return $@"
-            WITH input AS MATERIALIZED (
-                SELECT nextval(pg_get_serial_sequence('{table}', 'id'))::integer AS id, source.*
-                FROM unnest({BatchParameterList(columns)}) WITH ORDINALITY AS source({BatchAliasList(columns)}, ordinal)
-            ),
-            inserted AS (
-                INSERT INTO {table} (""id"", {string.Join(", ", columns.Select(c => $@"""{c.Name}"""))})
-                SELECT id, {string.Join(", ", columns.Select((c, i) => BatchValue(c, $"v{i}")))}
-                FROM input
-                RETURNING ""id""
-            )
-            SELECT input.ordinal::integer AS ""Ordinal"", input.id AS ""Id""
-            FROM input
-            INNER JOIN inserted USING (id)";
+            MERGE INTO {table} AS target
+            USING (
+                SELECT {BatchSelectList(columns)}, input.[ordinal]
+                FROM OPENJSON(@json) WITH ({BatchWithClause(columns)}, [ordinal] INT '$.o') AS input
+            ) AS source
+            ON 1 = 0
+            WHEN NOT MATCHED THEN
+                INSERT ({string.Join(", ", columns.Select(c => $"[{c.Name}]"))})
+                VALUES ({string.Join(", ", columns.Select((_, i) => $"source.[v{i}]"))})
+            OUTPUT source.[ordinal] AS [Ordinal], inserted.[id] AS [Id];";
     }
 
     /// <summary>
-    /// Updates (or soft-deletes) the row of each array entry (column 0 is the id); active rows only. The active rows are
-    /// first locked in id order (the count is a one-time filter, run before the update), so overlapping batches never
-    /// deadlock and a row deleted meanwhile is seen as gone. <paramref name="allOrNothing"/>: writes nothing unless every
-    /// id is active and distinct; otherwise rows already deleted are skipped.
+    /// Updates (or soft-deletes) the row of each JSON entry (column 0 is the id); active rows only. The active rows are
+    /// first locked (UPDLOCK; counted in a one-time filter), so overlapping batches wait instead of interleaving
+    /// and a row deleted meanwhile is seen as gone. <paramref name="allOrNothing"/>: writes nothing unless every id is
+    /// active and distinct; otherwise rows already deleted are skipped. The JSON lists the rows in id order, so the
+    /// seeks, and with them the locks, usually run in id order and overlapping batches queue instead of deadlocking.
+    /// SQL Server guarantees no lock order, so a deadlock stays possible: the batch is retried once in its own
+    /// transaction, and a second deadlock is a 409.
     /// </summary>
     private static string BuildBatchUpdateSql(string table, IReadOnlyList<BatchColumn> columns, string extraAssignments, bool allOrNothing)
     {
         ValidateBatchColumns(columns);
         string assignments = string.Join(", ", columns.Select((c, i) => (c, i)).Skip(1)
-            .Select(x => $@"""{x.c.Name}"" = {BatchValue(x.c, $"input.v{x.i}")}"));
-        string gate = allOrNothing ? "= cardinality(@p0)" : "> 0";
+            .Select(x => $"target.[{x.c.Name}] = input.[v{x.i}]"));
+        string gate = allOrNothing ? "= (SELECT COUNT(*) FROM OPENJSON(@json))" : "> 0";
+        string withClause = BatchWithClause(columns);
         return $@"
             WITH locked AS (
-                SELECT ""id"" FROM {table}
-                WHERE ""id"" = ANY(@p0) AND ""isactive"" = true
-                ORDER BY ""id""
-                FOR NO KEY UPDATE
+                SELECT [id] FROM {table} WITH (UPDLOCK, ROWLOCK)
+                WHERE [id] IN (SELECT [v0] FROM OPENJSON(@json) WITH ([v0] {BatchSqlType(columns[0])} '$.v0'))
+                    AND [isactive] = 1
             )
-            UPDATE {table} AS target
-            SET {extraAssignments}{assignments}
-            FROM unnest({BatchParameterList(columns)}) AS input({BatchAliasList(columns)})
-            WHERE target.""id"" = input.v0 AND target.""isactive"" = true
-                AND (SELECT count(*) FROM locked) {gate}";
+            UPDATE target
+            SET {extraAssignments.Replace("[isactive]", "target.[isactive]", StringComparison.Ordinal)}{assignments}
+            FROM {table} AS target
+            INNER JOIN (SELECT {BatchSelectList(columns)} FROM OPENJSON(@json) WITH ({withClause}) AS input) AS input
+                ON target.[id] = input.[v0]
+            WHERE target.[isactive] = 1 AND (SELECT COUNT(*) FROM locked) {gate};";
     }
 
-    private static string BatchParameterList(IReadOnlyList<BatchColumn> columns)
+    private static string BatchSelectList(IReadOnlyList<BatchColumn> columns)
     {
-        return string.Join(", ", columns.Select((_, i) => $"@p{i}"));
+        return string.Join(", ", columns.Select((_, i) => $"input.[v{i}]"));
     }
 
-    private static string BatchAliasList(IReadOnlyList<BatchColumn> columns)
+    private static string BatchWithClause(IReadOnlyList<BatchColumn> columns)
     {
-        return string.Join(", ", columns.Select((_, i) => $"v{i}"));
+        return string.Join(", ", columns.Select((c, i) => $"[v{i}] {BatchSqlType(c)} '$.v{i}'"));
     }
 
-    private static string BatchValue(BatchColumn column, string alias)
+    /// <summary>
+    /// The OPENJSON column type: the explicit <see cref="BatchColumn.SqlType"/>, else inferred from the values' CLR type.
+    /// Strings default to NVARCHAR(MAX): OPENJSON truncates a value longer than its declared type without an error, so
+    /// a smaller default could silently cut long values. Declare the column's size (e.g. <c>"NVARCHAR(200)"</c>) on
+    /// sized string columns to skip large-value handling.
+    /// </summary>
+    private static string BatchSqlType(BatchColumn column)
     {
-        return column.SqlType == null ? alias : $"CAST({alias} AS {column.SqlType})";
+        if (column.SqlType != null)
+        {
+            return column.SqlType;
+        }
+
+        var type = column.Values([]).GetType().GetElementType()!;
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+        {
+            type = Enum.GetUnderlyingType(type);
+        }
+
+        return Type.GetTypeCode(type) switch
+        {
+            TypeCode.Boolean => "BIT",
+            TypeCode.Byte => "TINYINT",
+            TypeCode.Int16 => "SMALLINT",
+            TypeCode.Int32 => "INT",
+            TypeCode.Int64 => "BIGINT",
+            // No safe default: OPENJSON rounds to the declared scale without an error, so DECIMAL(19,4) would store
+            // a decimal(19,6) column's values differently from the single-row path. The column must say its type.
+            TypeCode.Decimal => throw new InvalidOperationException(
+                $"Batch column '{column.Name}' of {typeof(T).Name} is decimal: declare its SqlType (e.g. \"DECIMAL(19,4)\"), the column's exact precision and scale."),
+            TypeCode.Double => "FLOAT",
+            TypeCode.Single => "REAL",
+            TypeCode.DateTime => "DATETIME2(7)",
+            TypeCode.String => "NVARCHAR(MAX)",
+            _ when type == typeof(DateTimeOffset) => "DATETIMEOFFSET(7)",
+            _ when type == typeof(Guid) => "UNIQUEIDENTIFIER",
+            _ => "NVARCHAR(MAX)"
+        };
     }
 
     /// <exception cref="InvalidOperationException">A column name or cast is not a plain identifier, or a column repeats.</exception>
@@ -747,7 +791,10 @@ public abstract class DapperRepositoryBase<T>(
             SqlIdentifierValidator.Validate(column.Name, nameof(BatchColumns));
             if (column.SqlType != null)
             {
-                SqlIdentifierValidator.Validate(column.SqlType.Replace(".", string.Empty, StringComparison.Ordinal), nameof(BatchColumn.SqlType));
+                SqlIdentifierValidator.Validate(
+                    column.SqlType.Replace("(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal)
+                        .Replace(",", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal),
+                    nameof(BatchColumn.SqlType));
             }
         }
 
@@ -758,30 +805,116 @@ public abstract class DapperRepositoryBase<T>(
         }
     }
 
-    /// <summary>One array parameter per column, in column order (<c>@p0</c>, <c>@p1</c>, ...).</summary>
-    private static DynamicParameters BatchParameters(IReadOnlyList<BatchColumn> columns, IReadOnlyList<T> entities)
+    /// <summary>Encoded <c>v{i}</c> property names, so a batch writes no per-row name strings.</summary>
+    private static readonly JsonEncodedText[] ValueNames = [.. Enumerable.Range(0, 64).Select(i => JsonEncodedText.Encode($"v{i}"))];
+
+    private static readonly JsonEncodedText OrdinalName = JsonEncodedText.Encode("o");
+
+    /// <summary>
+    /// The batch as one JSON array of rows (<c>@json</c>): column i as <c>v{i}</c>, the 1-based input position as
+    /// <c>o</c>. Written with <see cref="Utf8JsonWriter"/> from each column's typed array, so common column types
+    /// (numbers, bool, string, DateTime, DateTimeOffset, Guid and their nullable forms) are written without boxing or
+    /// reflection. <paramref name="orderById"/> lists the rows in id order (updates and deletes; <c>o</c> keeps the
+    /// input position, which inserts map their new ids by).
+    /// </summary>
+    private static DynamicParameters BatchParameters(IReadOnlyList<BatchColumn> columns, IReadOnlyList<T> entities, bool orderById)
     {
-        DynamicParameters parameters = new();
+        var writers = new Action<Utf8JsonWriter, int>[columns.Count];
         for (int i = 0; i < columns.Count; i++)
         {
-            parameters.Add($"p{i}", new ArrayParameter(columns[i].Values(entities)));
+            writers[i] = ValueWriter(columns[i].Values(entities));
         }
 
+        int[] order = [.. Enumerable.Range(0, entities.Count)];
+        if (orderById)
+        {
+            Array.Sort(order, (x, y) => entities[x].Id.CompareTo(entities[y].Id));
+        }
+
+        var buffer = new ArrayBufferWriter<byte>(entities.Count * columns.Count * 16);
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+            foreach (int row in order)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber(OrdinalName, row + 1);
+                for (int i = 0; i < writers.Length; i++)
+                {
+                    if (i < ValueNames.Length)
+                    {
+                        writer.WritePropertyName(ValueNames[i]);
+                    }
+                    else
+                    {
+                        writer.WritePropertyName($"v{i}");
+                    }
+
+                    writers[i](writer, row);
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        DynamicParameters parameters = new();
+        parameters.Add("json", Encoding.UTF8.GetString(buffer.WrittenSpan), DbType.String, size: -1);
         return parameters;
     }
 
-    /// <summary>
-    /// Binds an array as one parameter. Dapper expands a plain array into <c>(@p1, @p2, ...)</c> unless it recognises the
-    /// connection as Npgsql; this binds it as is on any connection.
-    /// </summary>
-    private sealed class ArrayParameter(Array values) : SqlMapper.ICustomQueryParameter
+    /// <summary>Writes element <c>row</c> of a column's values; typed for the common types, serialized for the rest (enums as numbers).</summary>
+    private static Action<Utf8JsonWriter, int> ValueWriter(Array values)
     {
-        public void AddParameter(IDbCommand command, string name)
+        return values switch
         {
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = name;
-            parameter.Value = values;
-            command.Parameters.Add(parameter);
+            int[] a => (w, i) => w.WriteNumberValue(a[i]),
+            long[] a => (w, i) => w.WriteNumberValue(a[i]),
+            short[] a => (w, i) => w.WriteNumberValue(a[i]),
+            byte[] a => (w, i) => w.WriteNumberValue(a[i]),
+            decimal[] a => (w, i) => w.WriteNumberValue(a[i]),
+            double[] a => (w, i) => w.WriteNumberValue(a[i]),
+            float[] a => (w, i) => w.WriteNumberValue(a[i]),
+            bool[] a => (w, i) => w.WriteBooleanValue(a[i]),
+            string?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteStringValue(v)),
+            DateTime[] a => (w, i) => w.WriteStringValue(a[i]),
+            DateTimeOffset[] a => (w, i) => w.WriteStringValue(a[i]),
+            Guid[] a => (w, i) => w.WriteStringValue(a[i]),
+            int?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteNumberValue(v)),
+            long?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteNumberValue(v)),
+            decimal?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteNumberValue(v)),
+            double?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteNumberValue(v)),
+            bool?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteBooleanValue(v)),
+            DateTime?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteStringValue(v)),
+            DateTimeOffset?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteStringValue(v)),
+            Guid?[] a => (w, i) => WriteOrNull(w, a[i], static (w, v) => w.WriteStringValue(v)),
+            _ => (w, i) => JsonSerializer.Serialize(w, values.GetValue(i), values.GetType().GetElementType()!)
+        };
+    }
+
+    private static void WriteOrNull<TValue>(Utf8JsonWriter writer, TValue? value, Action<Utf8JsonWriter, TValue> write)
+        where TValue : struct
+    {
+        if (value is { } present)
+        {
+            write(writer, present);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
+
+    private static void WriteOrNull(Utf8JsonWriter writer, string? value, Action<Utf8JsonWriter, string> write)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            write(writer, value);
         }
     }
 }
