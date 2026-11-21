@@ -70,7 +70,13 @@ foreach ($path in $repositoryFiles | Where-Object { $_ -match '^(src|tests)/' -a
 }
 
 # The one generic infrastructure script the scaffold ships (Idempotency-Key storage); any other is a feature artifact.
-$allowedSqlArtifacts = @('src/GSS.Infrastructure/DbUp/Migrations/20261119-140000-GSS-001-Idempotency-Key.sql')
+$allowedSqlArtifacts = @(
+    'src/GSS.Infrastructure/DbUp/Migrations/20261119-140000-GSS-001-Idempotency-Key.sql',
+    # Production survey schema copy.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261121-100000-GSS-002-Survey-Tables.sql',
+    'src/GSS.Infrastructure/DbUp/Migrations/20261121-100100-GSS-003-Survey-View-Functions.sql',
+    'src/GSS.Infrastructure/DbUp/Migrations/20261121-100200-GSS-004-Survey-Procedures.sql'
+)
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts
 }

@@ -34,10 +34,10 @@ SELECT @result;";
 
     private const string FindSql = @"SELECT [userid] AS UserId, [idempotencykey] AS [Key], [requesthash] AS RequestHash,
        [statuscode] AS StatusCode, [responsebody] AS ResponseBody, [location] AS Location
-FROM [dbo].[idempotencykey]
+FROM [dbo].[IdempotencyKey]
 WHERE [userid] = @UserId AND [idempotencykey] = @IdemKey AND [createdat] >= @SavedAfter";
 
-    private const string SaveSql = @"MERGE INTO [dbo].[idempotencykey] AS target
+    private const string SaveSql = @"MERGE INTO [dbo].[IdempotencyKey] AS target
 USING (SELECT @UserId, @IdemKey) AS source ([userid], [idempotencykey])
 ON target.[userid] = source.[userid] AND target.[idempotencykey] = source.[idempotencykey]
 WHEN MATCHED THEN UPDATE SET [requesthash] = @RequestHash, [statuscode] = @StatusCode,
@@ -45,7 +45,7 @@ WHEN MATCHED THEN UPDATE SET [requesthash] = @RequestHash, [statuscode] = @Statu
 WHEN NOT MATCHED THEN INSERT ([userid], [idempotencykey], [requesthash], [statuscode], [responsebody], [location], [createdat])
     VALUES (@UserId, @IdemKey, @RequestHash, @StatusCode, @ResponseBody, @Location, @CreatedAt);";
 
-    private const string DeleteExpiredSql = @"DELETE TOP (@BatchSize) FROM [dbo].[idempotencykey]
+    private const string DeleteExpiredSql = @"DELETE TOP (@BatchSize) FROM [dbo].[IdempotencyKey]
 WHERE [createdat] < @CreatedBefore";
 
     /// <inheritdoc />

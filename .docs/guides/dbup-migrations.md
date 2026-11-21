@@ -27,8 +27,8 @@ The scaffold currently ships one generic migration for idempotency-key storage. 
 `DatabaseMigrationInitFilter` runs before the middleware pipeline is built:
 
 1. Opens an unpooled lock connection using the validated write settings (application name suffixed `-migrations`). A missing database fails with its name and server.
-2. Takes the migration lock (`MigrationLock`): a session-owned SQL Server application lock (`sp_getapplock`) on the resource `dbup-migrations:dbo.schemaversions` (`MigrationJournal.LockResource`) unless `MigrationLockResource` overrides it. If another instance holds it, the pod logs that it is waiting and waits up to `AdvisoryLockTimeoutSeconds`; a timeout throws.
-3. DbUp journals into `dbo.schemaversions`. GSS creates no schema: the journal and every application table live in `dbo`, so scripts create tables as `[dbo].[name]` and never run `CREATE SCHEMA` (`SchemaUsageTests`). The database belongs to this service; another service sharing it would share the journal and the migration lock.
+2. Takes the migration lock (`MigrationLock`): a session-owned SQL Server application lock (`sp_getapplock`) on the resource `dbup-migrations:dbo.Schemaversions` (`MigrationJournal.LockResource`) unless `MigrationLockResource` overrides it. Its legacy lowercase casing remains stable across the journal-table display-name change so mixed-version pods still share one lock. If another instance holds it, the pod logs that it is waiting and waits up to `AdvisoryLockTimeoutSeconds`; a timeout throws.
+3. DbUp journals into `dbo.SchemaVersions`. GSS creates no schema: the journal and every application table live in `dbo`, so scripts create tables as `[dbo].[name]` and never run `CREATE SCHEMA` (`SchemaUsageTests`). The database belongs to this service; another service sharing it would share the journal and the migration lock.
 4. Executes pending migrations in name order, each statement under `SET LOCK_TIMEOUT` (`LockTimeoutSeconds`).
 5. Executes pending seed scripts for `AppSettings:Environment`.
 6. Releases the lock. Closing the unpooled lock connection ends its session, so a crashed instance releases it too.

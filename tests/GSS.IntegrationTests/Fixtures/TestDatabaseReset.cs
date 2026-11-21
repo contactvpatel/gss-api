@@ -17,7 +17,7 @@ internal static class TestDatabaseReset
                CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.identity_columns AS ic WHERE ic.object_id = t.object_id AND ic.last_value IS NOT NULL) THEN 1 ELSE 0 END AS bit)
         FROM sys.tables AS t
         WHERE t.schema_id = SCHEMA_ID(@schema)
-          AND UPPER(t.name) <> 'SCHEMAVERSIONS'
+          AND t.name <> 'SchemaVersions'
         ORDER BY t.name
         """;
 

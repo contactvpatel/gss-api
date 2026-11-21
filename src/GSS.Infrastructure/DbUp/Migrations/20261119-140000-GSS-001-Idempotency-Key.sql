@@ -12,9 +12,9 @@
  * Purely additive: the previous release neither reads nor writes the table. Re-runnable.
  */
 
-IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[idempotencykey]') AND type IN ('U'))
+IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[IdempotencyKey]') AND type IN ('U'))
 BEGIN
-    CREATE TABLE [dbo].[idempotencykey]
+    CREATE TABLE [dbo].[IdempotencyKey]
     (
         [userid]         INT                 NOT NULL,
         [idempotencykey] NVARCHAR(255)       COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -27,7 +27,7 @@ BEGIN
     );
 END;
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_idempotencykey_createdat' AND object_id = OBJECT_ID(N'[dbo].[idempotencykey]'))
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_idempotencykey_createdat' AND object_id = OBJECT_ID(N'[dbo].[IdempotencyKey]'))
 BEGIN
-    CREATE INDEX [idx_idempotencykey_createdat] ON [dbo].[idempotencykey] ([createdat]);
+    CREATE INDEX [idx_idempotencykey_createdat] ON [dbo].[IdempotencyKey] ([createdat]);
 END;

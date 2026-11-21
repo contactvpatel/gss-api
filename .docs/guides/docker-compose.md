@@ -62,9 +62,10 @@ The API image uses the committed `appsettings.json`; `compose.yaml` overrides wh
 | `DbConnectionSettings:Read/Write` | Database host (database-service-name or DNS), compose credentials, `SslMode=Require` (encrypted; the container's certificate is self-signed, and a blank `SslMode` validates the certificate) |
 | `CacheOptions` | `Enabled=true`, `Mode=Redis`, Redis at `redis:6379`, `EnvironmentPrefix=local` |
 | `OpenTelemetryOptions:CollectorUrl` | `http://otel-dashboard:18889` |
+| `SsoService`, `MisService`, `AsmService` | URLs and the MIS/ASM app credentials come from `.env` (no default; Compose stops and names the missing key) |
 | Kestrel | HTTPS on 8443 with the generated certificate, plus a loopback-only HTTP probe listener on 8080 for the healthcheck |
 
-Override credentials or host ports by copying [`.env.example`](../../.env.example) to `.env`. Keep `NUGET_AUTH_TOKEN` in your shell, not in `.env`.
+Copy [`.env.example`](../../.env.example) to `.env` and set the `SsoService`, `MisService` and `AsmService` URLs and the MIS/ASM `Headers` credentials: the API fails startup validation without them. The same file overrides database credentials and host ports. Keep `NUGET_AUTH_TOKEN` in your shell, not in `.env`.
 
 The token reaches the build as a BuildKit secret and is exposed to `dotnet restore` through the `NuGetPackageSourceCredentials_baps-apps-packages` variable for that single step. It is not written to any image layer.
 

@@ -15,7 +15,7 @@ public class SchemaDesignIntegrationTests(WebAppFactory factory)
 {
     private const string ServiceTables = """
         SELECT t.object_id, t.name FROM sys.tables AS t
-        WHERE t.schema_id = SCHEMA_ID('dbo') AND t.name NOT LIKE '%[_]probe' AND t.name <> 'schemaversions'
+        WHERE t.schema_id = SCHEMA_ID('dbo') AND t.name NOT LIKE '%[_]probe' AND t.name <> 'SchemaVersions'
         """;
 
     [Fact]

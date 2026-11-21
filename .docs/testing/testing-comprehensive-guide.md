@@ -70,7 +70,7 @@ Mapster service tests initialize the production strict configuration plus explic
 
 Tests that write database state MUST call `ResetDatabaseAsync()` before the write/scenario. Read-only tests need not reset unless they depend on an empty database. Do not state that every test resets: the fixture exposes reset, and writing tests use it where isolation requires it.
 
-`TestDatabaseReset` empties every table in the `dbo` schema except the `schemaversions` journal and restarts identities (TRUNCATE, or DELETE and a reseed for a table a foreign key references, which TRUNCATE refuses); it does not maintain a hard-coded feature-table list. A writing test must not depend on execution order or data left by a previous test.
+`TestDatabaseReset` empties every table in the `dbo` schema except the `SchemaVersions` journal and restarts identities (TRUNCATE, or DELETE and a reseed for a table a foreign key references, which TRUNCATE refuses); it does not maintain a hard-coded feature-table list. A writing test must not depend on execution order or data left by a previous test.
 
 ## Coverage
 

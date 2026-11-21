@@ -23,8 +23,13 @@ public partial class MigrationScriptTests
     [
         // The scaffold ships one generic script (Idempotency-Key storage); feature migrations are appended after it.
         // Rewritten for SQL Server on the SQL Server migration branch (never applied to a SQL Server outside development):
-        // dbo.idempotencykey, no schema of its own, case-sensitive (binary) key.
-        ("Migrations.20261119-140000-GSS-001-Idempotency-Key.sql", "f8c424356385b22e62e73388e8ceecf3d6c8390be5cef3ac793cba2a2849ac15"),
+        // dbo.IdempotencyKey, no schema of its own, case-sensitive (binary) key.
+        ("Migrations.20261119-140000-GSS-001-Idempotency-Key.sql", "0200dd10180f91857117ece6349470f75a1b22b4bc64ec8e54475fcb33469ba5"),
+        // Copy of the production survey schema (types, tables and indexes; view and functions; procedures), created only
+        // when missing.
+        ("Migrations.20261121-100000-GSS-002-Survey-Tables.sql", "7662965314b3a59a9c9f69cee73ca84d43e6d178351c8da93fc53139b5a0043c"),
+        ("Migrations.20261121-100100-GSS-003-Survey-View-Functions.sql", "e93c08470af44202a139a1b3133896b5d3993121d32d64bdf727e9b89ee2d0a8"),
+        ("Migrations.20261121-100200-GSS-004-Survey-Procedures.sql", "f2c6ed2e7a14c4a4fe3321769cc316bac82fa9df980887ff0a018a2d2cc7dfc4"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;
@@ -33,7 +38,7 @@ public partial class MigrationScriptTests
     public void EmbeddedScripts_MatchAppendOnlyList()
     {
         string[] embedded = [.. InfrastructureAssembly.GetManifestResourceNames()
-            .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
+            .Where(n => n.StartsWith(Prefix + "Migrations.", StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
             .Select(n => n[Prefix.Length..])];
 
         embedded.Should().BeEquivalentTo(KnownScripts.Select(s => s.Name),

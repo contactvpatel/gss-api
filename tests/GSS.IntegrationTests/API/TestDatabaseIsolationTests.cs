@@ -36,7 +36,7 @@ public class TestDatabaseIsolationTests(WebAppFactory factory) : ApiIntegrationT
         await ResetDatabaseAsync();
 
         (await ScalarAsync("SELECT COUNT(*) FROM sys.schemas WHERE name = 'gss'")).Should().Be(0);
-        (await ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name IN ('schemaversions', 'idempotencykey')"))
+        (await ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name COLLATE Latin1_General_100_BIN2 IN ('SchemaVersions', 'IdempotencyKey')"))
             .Should().Be(2);
     }
 
@@ -99,7 +99,7 @@ public class TestDatabaseIsolationTests(WebAppFactory factory) : ApiIntegrationT
             await ResetDatabaseAsync();
 
             (await ScalarAsync("SELECT COUNT(*) FROM [dbo].[reset_probe]")).Should().Be(0);
-            (await ScalarAsync("SELECT COUNT(*) FROM sys.objects WHERE schema_id = SCHEMA_ID('dbo') AND UPPER(name) = 'SCHEMAVERSIONS'"))
+            (await ScalarAsync("SELECT COUNT(*) FROM sys.objects WHERE schema_id = SCHEMA_ID('dbo') AND name COLLATE Latin1_General_100_BIN2 = 'SchemaVersions'"))
                 .Should().Be(1, "the journal table survives so applied scripts are not forgotten");
             await ExecuteAsync("INSERT INTO [dbo].[reset_probe] ([note]) VALUES ('y');");
             (await ScalarAsync("SELECT IDENT_CURRENT('[dbo].[reset_probe]')")).Should().Be(1, "identities restart");

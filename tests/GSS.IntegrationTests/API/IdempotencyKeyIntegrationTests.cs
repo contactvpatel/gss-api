@@ -34,7 +34,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         retry.Headers.Location.Should().Be(first.Headers.Location, "the replay keeps the Location header");
         (await retry.Content.ReadAsStringAsync()).Should().Be(await first.Content.ReadAsStringAsync());
         (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", name)).Should().Be(1);
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(1);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         using (await PostProbeAsync(null, taken)) { }
 
         using var conflict = await PostProbeAsync("key-4", taken);
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0, "an error is rolled back and frees the key");
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(0, "an error is rolled back and frees the key");
         using var fixedRequest = await PostProbeAsync("key-4", NewName());
 
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -88,7 +88,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         using var response = await Send(HttpMethod.Post, IdempotencyProbeController.Path, "key-5", Json("{\"name\":\"\"}"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(0);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => PostProbeAsync("key-7", taken)));
 
         responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Conflict);
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(0);
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         first.StatusCode.Should().Be(HttpStatusCode.Created);
         second.StatusCode.Should().Be(HttpStatusCode.Created);
         second.Headers.Contains(IdempotencyLimits.ReplayedHeaderName).Should().BeFalse("a key differing in case is a new key");
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(2);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(2);
         (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", lower)).Should().Be(1);
         (await CountAsync("SELECT count(*) FROM dbo.idempotency_probe WHERE name = @v", upper)).Should().Be(1);
     }
@@ -210,7 +210,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
 
         first.StatusCode.Should().Be(HttpStatusCode.Created);
         second.StatusCode.Should().Be(HttpStatusCode.Conflict, "no key, no replay: the unique name answers");
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(0);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(0);
     }
 
     [Theory]
@@ -241,15 +241,15 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
     {
         await PrepareAsync();
         using (await PostProbeAsync("key-9", NewName())) { }
-        await ExecuteAsync("UPDATE dbo.idempotencykey SET createdat = DATEADD(HOUR, -25, SYSDATETIMEOFFSET())");
+        await ExecuteAsync("UPDATE dbo.IdempotencyKey SET createdat = DATEADD(HOUR, -25, SYSDATETIMEOFFSET())");
         string newName = NewName();
 
         using var again = await PostProbeAsync("key-9", newName);
 
         again.StatusCode.Should().Be(HttpStatusCode.Created, "a key older than the retention is forgotten, whatever the body");
         again.Headers.Contains(IdempotencyLimits.ReplayedHeaderName).Should().BeFalse();
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey")).Should().Be(1);
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey WHERE createdat > DATEADD(HOUR, -1, SYSDATETIMEOFFSET())")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey WHERE createdat > DATEADD(HOUR, -1, SYSDATETIMEOFFSET())")).Should().Be(1);
     }
 
     [Fact]
@@ -258,14 +258,14 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         await PrepareAsync();
         using (await PostProbeAsync("key-a", NewName())) { }
         using (await PostProbeAsync("key-b", NewName())) { }
-        await ExecuteAsync("UPDATE dbo.idempotencykey SET createdat = DATEADD(HOUR, -25, SYSDATETIMEOFFSET()) WHERE idempotencykey = 'key-a'");
+        await ExecuteAsync("UPDATE dbo.IdempotencyKey SET createdat = DATEADD(HOUR, -25, SYSDATETIMEOFFSET()) WHERE idempotencykey = 'key-a'");
         await using var scope = Factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<GSS.Core.Interfaces.IIdempotencyRepository>();
 
         int deleted = await repository.DeleteExpiredAsync(DateTime.UtcNow - IdempotencyLimits.Retention, batchSize: 1);
 
         deleted.Should().Be(1);
-        (await CountAsync("SELECT COUNT(*) FROM dbo.idempotencykey WHERE idempotencykey = 'key-b'")).Should().Be(1);
+        (await CountAsync("SELECT COUNT(*) FROM dbo.IdempotencyKey WHERE idempotencykey = 'key-b'")).Should().Be(1);
     }
 
     /// <summary>Resets the database (starting the host and its migrations), then makes sure the probe table exists.</summary>

@@ -11,14 +11,14 @@ public class MigrationJournalTests
     [Fact]
     public void Journal_IsInTheServiceSchema()
     {
-        MigrationJournal.QualifiedName.Should().Be("[dbo].[schemaversions]");
+        MigrationJournal.QualifiedName.Should().Be("[dbo].[SchemaVersions]");
     }
 
     /// <summary>Pinned: a changed resource lets an old and a new version migrate the same database at once.</summary>
     [Fact]
     public void LockResource_IsStableAndNamesTheJournal()
     {
-        MigrationJournal.LockResource.Should().Be("dbup-migrations:dbo.schemaversions");
+        MigrationJournal.LockResource.Should().Be("dbup-migrations:dbo.SchemaVersions");
     }
 
     [Fact]
