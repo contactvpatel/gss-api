@@ -29,6 +29,7 @@ public partial class DocumentationTests
         "architecture/validation-filter.md",
         "features/questions-feature.md",
         "features/regular-expressions-feature.md",
+        "features/responses-feature.md",
         "features/sections-feature.md",
         "features/survey-sub-types-feature.md",
         "features/survey-types-feature.md",

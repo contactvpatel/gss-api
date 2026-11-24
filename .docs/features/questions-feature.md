@@ -29,7 +29,7 @@ The feature uses existing `dbo` tables (migration `GSS-002`); it adds no migrati
 | --- | --- |
 | `dbo.Question` | The resource. `Name` is `nvarchar(512)`; `QuestionTypeId` is a `dbo.Code` ID; `DepartmentId` is an MIS department (no foreign key). `LanguageMetadata` (`nvarchar(max)`) holds the translations as legacy JSON, e.g. `{"gu":{"Name":"..."}}`. |
 | `dbo.Code`, `dbo.CodeGroup` | Read only: the codes of the `QuestionTypeId` group are the question types. |
-| `dbo.Response`, `dbo.QuestionResponse` | Written only for a single-checkbox question (see [Business Rules](#business-rules)). |
+| `dbo.Response`, `dbo.QuestionResponse` | Written only for a single-checkbox question (see [Business Rules](#business-rules)). Responses are managed by their own slice, [responses-feature.md](responses-feature.md). |
 
 ## Endpoints
 
@@ -91,10 +91,11 @@ The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm
 
 - **No database uniqueness**: the unique-text rule is checked in the service; two concurrent creates can both pass.
 - **The delete guard is not atomic**: a survey template created between the check and the delete is not caught.
-- **Question responses are not managed here**: editing a question's options is a separate module (legacy `QuestionResponse`).
+- **Question responses are not managed here**: the response texts are the [responses](responses-feature.md) slice (a response linked to an active question cannot be deleted there), but linking and ordering a question's options after creation is not exposed (legacy `QuestionResponse`).
 
 ## References
 
 - [sections-feature.md](sections-feature.md) for the sibling slice this follows
+- [responses-feature.md](responses-feature.md) for the response texts a question links to
 - [asm-authorization.md](../architecture/asm-authorization.md) for `[AsmAuthorize]` and the caller headers
 - [api-response-formats.md](../standards/api-response-formats.md) for the response envelope

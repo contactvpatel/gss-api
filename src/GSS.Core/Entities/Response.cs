@@ -20,4 +20,7 @@ public class Response : EntityBase
 
     /// <summary>Owning department (an MIS department ID).</summary>
     public int DepartmentId { get; set; }
+
+    /// <summary>Translations as JSON, e.g. <c>{"gu":{"Name":"..."}}</c> (legacy format); null when none.</summary>
+    public string? LanguageMetadata { get; set; }
 }
