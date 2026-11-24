@@ -198,6 +198,50 @@ public class AsmServiceTests
 
     #endregion
 
+    #region GetDepartmentAccessAsync Tests
+
+    [Fact]
+    public async Task GetDepartmentAccessAsync_MapsGrants_AndCachesUntilTheGivenExpiry()
+    {
+        const string token = "opaque-token";
+        _mockCoreService
+            .Setup(s => s.GetDepartmentAccessAsync(token, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DepartmentAccessModel { RoleId = 5, PositionId = 501, DepartmentAccess = [new GrantedDepartmentModel { DivisionId = 1, DepartmentId = 40 }] }]);
+
+        var first = await _service.GetDepartmentAccessAsync(token, Expiry);
+        await _service.GetDepartmentAccessAsync(token, Expiry);
+
+        first.Should().ContainSingle().Which.DepartmentAccess.Should().ContainSingle().Which.DepartmentId.Should().Be(40);
+        _mockCoreService.Verify(s => s.GetDepartmentAccessAsync(token, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetDepartmentAccessAsync_TokenWithoutExpiry_IsNotCached()
+    {
+        const string token = "opaque-token";
+        _mockCoreService.Setup(s => s.GetDepartmentAccessAsync(token, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await _service.GetDepartmentAccessAsync(token, tokenExpiresAtUtc: null);
+        await _service.GetDepartmentAccessAsync(token, tokenExpiresAtUtc: null);
+
+        _mockCoreService.Verify(s => s.GetDepartmentAccessAsync(token, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task GetDepartmentAccessAsync_NullGrantList_BecomesEmpty()
+    {
+        const string token = "opaque-token";
+        _mockCoreService
+            .Setup(s => s.GetDepartmentAccessAsync(token, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DepartmentAccessModel { RoleId = 5, PositionId = 501, DepartmentAccess = null! }]);
+
+        var result = await _service.GetDepartmentAccessAsync(token, Expiry);
+
+        result.Should().ContainSingle().Which.DepartmentAccess.Should().BeEmpty();
+    }
+
+    #endregion
+
     #region Cache Immutability Tests
 
     /// <summary>Returned permissions are frozen: the L1 entry is shared until the token expires.</summary>

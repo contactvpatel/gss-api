@@ -29,4 +29,16 @@ public class AsmService(
             request => request.SetBearerToken(token),
             cancellationToken);
     }
+
+    /// <inheritdoc />
+    /// <remarks>An empty list means "no grants" and is cached until the token expires, so a failure always throws.</remarks>
+    public Task<IReadOnlyList<DepartmentAccessModel>> GetDepartmentAccessAsync(
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        return GetListAsync<DepartmentAccessModel>(
+            options.Value.Endpoint.DepartmentAccess.EnsureTrailingSlash(),
+            request => request.SetBearerToken(token),
+            cancellationToken);
+    }
 }

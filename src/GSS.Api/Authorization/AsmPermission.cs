@@ -6,7 +6,11 @@ namespace GSS.Api.Authorization;
 public enum ModuleCode
 {
     [Description("APP")] Application,
-    [Description("ADMIN")] Administration
+    [Description("ADMIN")] Administration,
+    [Description("ST")] SurveyTypes,
+    [Description("SST")] SurveySubTypes,
+    [Description("SECT")] Sections,
+    [Description("REGX")] RegularExpressions
 }
 
 /// <summary>ASM access flags.</summary>

@@ -135,7 +135,7 @@ public class SsoService(
     /// <summary>Removes the token's entries and the user's cached MIS positions. Never cancelled: runs after SSO acted.</summary>
     private Task RemoveLogoutEntriesAsync(string token, string? userId)
     {
-        List<string> keys = [CacheKeys.TokenValidation(token), CacheKeys.AsmSecurity(token)];
+        List<string> keys = [CacheKeys.TokenValidation(token), CacheKeys.AsmSecurity(token), CacheKeys.AsmDepartmentAccess(token)];
         if (!string.IsNullOrWhiteSpace(userId))
         {
             keys.Add(CacheKeys.PersonPositions(userId));
@@ -150,6 +150,6 @@ public class SsoService(
     /// </summary>
     private Task RemoveTokenEntriesAsync(string token)
     {
-        return cacheService.RemoveManyAsync([CacheKeys.TokenValidation(token), CacheKeys.AsmSecurity(token)], token: CancellationToken.None);
+        return cacheService.RemoveManyAsync([CacheKeys.TokenValidation(token), CacheKeys.AsmSecurity(token), CacheKeys.AsmDepartmentAccess(token)], token: CancellationToken.None);
     }
 }

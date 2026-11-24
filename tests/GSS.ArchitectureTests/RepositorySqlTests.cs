@@ -29,8 +29,8 @@ public class RepositorySqlTests
     {
         (var repositories, var violations) = Inspect(typeof(DapperRepositoryBase<>).Assembly.Location);
 
-        repositories.Should().ContainSingle("the scaffold currently contains only the repository base")
-            .Which.Should().StartWith("DapperRepositoryBase");
+        repositories.Should().BeEquivalentTo(["DapperRepositoryBase`1", "RegularExpressionRepository", "SectionRepository", "SurveySubTypeRepository", "SurveyTypeRepository"],
+            "the repository base and each feature repository are inspected");
         violations.Should().BeEmpty(
             "a repository's SQL is built once per type and shared by every instance, so it must come from constants");
     }
@@ -176,6 +176,8 @@ public class RepositorySqlTests
 
     private sealed class SqlProbeEntity : EntityBase
     {
+        public override int Id { get; set; }
+
         public string Name { get; set; } = string.Empty;
     }
 }

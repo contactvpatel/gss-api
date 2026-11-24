@@ -107,6 +107,10 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [mapster-code-generation-guide.md](guides/mapster-code-generation-guide.md) | Mapster mapping guide: `IRegister` configs compiled in strict mode at startup (the file name is historical; no code generation). |
 | [performance-optimization-guide.md](guides/performance-optimization-guide.md) | Measurement workflow and checklist for database, HTTP, caching and serialization tuning; no benchmark numbers are claimed. |
 | [sonarqube-setup-guide.md](guides/sonarqube-setup-guide.md) | Local SonarQube SAST (SonarCloud or self-hosted). |
+| [regular-expressions-feature.md](features/regular-expressions-feature.md) | Regular Expressions feature: legacy-table data model, endpoints, rules, legacy-controller mapping. |
+| [sections-feature.md](features/sections-feature.md) | Sections feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
+| [survey-types-feature.md](features/survey-types-feature.md) | Survey Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
+| [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey Sub Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
 | [swagger-ui.md](guides/swagger-ui.md) | Swagger UI over the `Microsoft.AspNetCore.OpenApi` document: setup, CSP, version substitution. |
 
 ---

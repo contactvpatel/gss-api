@@ -33,7 +33,8 @@ public class AsmServiceTests
         {
             Endpoint = new AsmServiceEndpoints
             {
-                ApplicationSecurity = "/api/applicationsecurity"
+                ApplicationSecurity = "/api/applicationsecurity",
+                DepartmentAccess = "/api/departmentaccess"
             }
         });
     }
@@ -130,6 +131,50 @@ public class AsmServiceTests
 
         (await act.Should().ThrowAsync<ExternalServiceException>()).Which.Failure.Should().Be(ExternalServiceFailure.Failed);
         VerifyNothingLoggedAboveDebug();
+    }
+
+    [Fact]
+    public async Task GetDepartmentAccessAsync_ValidToken_ReturnsGrantsPerRoleAndPosition()
+    {
+        ExternalApiResponse<DepartmentAccessModel> apiResponse = new()
+        {
+            Data =
+            [
+                new DepartmentAccessModel
+                {
+                    RoleId = 5,
+                    PositionId = 501,
+                    DepartmentAccess = [new GrantedDepartmentModel { DivisionId = 1, DepartmentId = 40 }]
+                }
+            ],
+            Succeeded = true
+        };
+        var mockHandler = CreateMockHandler(HttpStatusCode.OK, apiResponse);
+        var service = CreateService(new HttpClient(mockHandler.Object) { BaseAddress = new Uri("https://asm.example.com") });
+
+        var result = await service.GetDepartmentAccessAsync("bearer-token");
+
+        var entry = result.Should().ContainSingle().Subject;
+        entry.RoleId.Should().Be(5);
+        entry.PositionId.Should().Be(501);
+        entry.DepartmentAccess.Should().ContainSingle().Which.DepartmentId.Should().Be(40);
+        VerifyRequest(mockHandler, HttpMethod.Get, "/api/departmentaccess/");
+    }
+
+    /// <summary>A 200 reporting failure is an outage, not "no grants": an empty list would be cached until the token expires.</summary>
+    [Fact]
+    public async Task GetDepartmentAccessAsync_SucceededFalse_ThrowsExternalServiceExceptionFailed()
+    {
+        ExternalApiResponse<DepartmentAccessModel> apiResponse = new()
+        {
+            Succeeded = false,
+            Errors = [new ApiErrorModel { ErrorId = "ASM-500", StatusCode = 500, Message = "lookup failed" }]
+        };
+        var service = CreateService(new HttpClient(CreateMockHandler(HttpStatusCode.OK, apiResponse).Object) { BaseAddress = new Uri("https://asm.example.com") });
+
+        Func<Task> act = () => service.GetDepartmentAccessAsync("bearer-token");
+
+        (await act.Should().ThrowAsync<ExternalServiceException>()).Which.Failure.Should().Be(ExternalServiceFailure.Failed);
     }
 
     #endregion

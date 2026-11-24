@@ -297,7 +297,7 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
         }
 
         mismatched.Should().BeEmpty();
-        withHeaders.Should().Be(7, "only the [RequiresCallerHeaders] MIS operations check the headers today");
+        withHeaders.Should().Be(13, "the [RequiresCallerHeaders] MIS operations (7) and the [AsmAuthorize] survey sub-type operations (6) check the headers today");
     }
 
     [Theory]

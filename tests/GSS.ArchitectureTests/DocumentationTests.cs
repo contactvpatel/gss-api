@@ -8,7 +8,7 @@ namespace GSS.ArchitectureTests;
 [Trait("Category", TestCategories.Unit)]
 public partial class DocumentationTests
 {
-    private static readonly string[] TopicDirectories = ["architecture", "guides", "standards", "testing"];
+    private static readonly string[] TopicDirectories = ["architecture", "features", "guides", "standards", "testing"];
 
     private static readonly string[] ApprovedTopics =
     [
@@ -27,6 +27,10 @@ public partial class DocumentationTests
         "architecture/service-registration-layering.md",
         "architecture/sso-authentication.md",
         "architecture/validation-filter.md",
+        "features/regular-expressions-feature.md",
+        "features/sections-feature.md",
+        "features/survey-sub-types-feature.md",
+        "features/survey-types-feature.md",
         "guides/dbup-migrations.md",
         "guides/docker-compose.md",
         "guides/httpclient-factory.md",

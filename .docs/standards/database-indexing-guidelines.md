@@ -29,11 +29,11 @@ Feature examples below are illustrative (`Member`, `Item`); GSS ships no feature
 
 ## Clustered Key
 
-Every table has a clustered primary key on `[id] INT IDENTITY(1,1)`. It is narrow, ever-increasing (inserts append, no page splits) and it is what the shared reads use: `GetByIdAsync`, `FindByIdsAsync` and `GetPagedAfterAsync` (`[id] > @AfterId ORDER BY [id]`) are all clustered index seeks with no other index. Do not create heaps, and do not cluster on a GUID or a business key.
+Every table has a clustered primary key on an `INT IDENTITY(1,1)` column (named `id` in new tables, after the entity in legacy ones such as `SurveyTypeId` and `SurveySubTypeId`; the shared reads address it as `$IDENTITY`). It is narrow, ever-increasing (inserts append, no page splits) and it is what the shared reads use: `GetByIdAsync`, `FindByIdsAsync` and `GetPagedAfterAsync` (`[id] > @AfterId ORDER BY [id]`) are all clustered index seeks with no other index. Do not create heaps, and do not cluster on a GUID or a business key.
 
 ## Active Rows and Filtered Indexes
 
-Every shared read filters `[isactive] = 1` (soft delete). A feature's lookup on another column gets a nonclustered index filtered to active rows, so deleted rows neither take space in it nor cost reads:
+Every shared read filters the soft-delete flag (`[IsDeleted] = 0`; the examples below use the `[isactive] = 1` form of a new table). A feature's lookup on another column gets a nonclustered index filtered to active rows, so deleted rows neither take space in it nor cost reads:
 
 ```sql
 CREATE INDEX [ix_member_email] ON [dbo].[member] ([email]) WHERE [isactive] = 1;

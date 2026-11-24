@@ -21,7 +21,7 @@ Module permissions come from ASM (Application Security Management) and are enfor
 
 ## Usage
 
-No scaffold controller uses `[AsmAuthorize]` yet and no policy is registered; the snippets below are illustrative.
+`SurveySubTypeController` and `SurveyTypeController` use `[AsmAuthorize]` (see [survey-sub-types-feature.md](../features/survey-sub-types-feature.md) and [survey-types-feature.md](../features/survey-types-feature.md)); no named policy is registered yet, and the snippets below are illustrative.
 
 ```csharp
 [AsmAuthorize(ModuleCode.Application, AccessType.View)]                     // single permission
@@ -55,6 +55,17 @@ services.AddAuthorizationBuilder().AddPolicy("application-or-administration", p 
 4. **Permission check (ASM).** `IAsmService.GetApplicationSecurityAsync(token, tokenExpiresAtUtc, ct)` returns the caller's ASM entries; ASM identifies the user from the token, so there is no person ID parameter. The entry matching the position **and** role is selected.
 5. The requirement passes if that entry grants any of the required module/access pairs. Other positions never count.
 
+## Department Access (Granted Departments)
+
+ASM lets an administrator share the management of one department with another, per application (a grant: source department, optionally one role and position, to target department). A grant only widens **which departments** the caller works in; it gives no module rights, so the `[AsmAuthorize]` permission is still required for every operation. Grants never cross divisions. See ASM's `department-access-feature.md` for the grant model.
+
+GSS reads the grants through the ASM External API (`AsmService:Endpoint:DepartmentAccess`, `GET department-access`, the same app credentials and bearer token as `application-security`). The calling application comes from the credentials, so the answer holds only this application's grants, per role and position.
+
+- `IAsmService.GetDepartmentAccessAsync(token, tokenExpiresAtUtc, ct)` (Core, Infrastructure and Business, like `GetApplicationSecurityAsync`) caches the answer per token hash until the token's `exp` with `FailSafe = false`, so a revoked grant stops working when the entry expires or at logout/renewal (which clear it). An ASM failure throws and is answered as a MIS/ASM outage (fail closed): the caller is never silently reduced to own departments.
+- `IDepartmentAccessScopeProvider` (Api, scoped) resolves a `DepartmentAccessScope` once per request, kept in `HttpContext.Items`: **own** departments (the validated `x-app-department-id`) plus **granted** ones, taken from the entry for the caller's validated position **and** role, only for the caller's division, minus any that are already own. It returns null for an invalid caller (403) and calls ASM only for a valid one.
+- Controllers scope every list, read and write to `ManageableDepartmentIds` (own plus granted). Module permissions decide whether the caller may view, create, update or delete.
+- `GET department-access/manageable-departments` (any module access) lists those departments, own first, each with `isGranted`, so a UI can tag granted ones.
+
 ## MIS Endpoints
 
 Every MIS endpoint that returns division data is scoped to the caller's division. No division is assumed. Paths below are relative to `api/v{version}`.
@@ -80,7 +91,7 @@ Every MIS endpoint that returns division data is scoped to the caller's division
 
 ## Caching
 
-- **ASM:** `AsmService` caches the full response per token hash until the token's `exp`; without an expiry it is not cached. Switching positions needs no extra ASM call. Logout and successful renewal clear the entry.
+- **ASM:** `AsmService` caches the full response per token hash until the token's `exp`; without an expiry it is not cached. Switching positions needs no extra ASM call. Logout and successful renewal clear the entry. Department access is cached the same way under its own key (`CacheKeys.AsmDepartmentAccess`).
 - **MIS:** `MisService` caches person positions per person until the token's `exp` (logout clears the entry; no lifetime → not cached), and the full department list and role types for 24 hours, and roles and role lookups for 12 hours (a role missing in MIS for 5 minutes). Positions by role are not cached.
 
 ASM entries and person positions use `FailSafe = false`, so stale authorization data is never served. MIS reference data (departments, role types, roles) keeps fail-safe for twice its lifetime (48 hours for the 24-hour entries, 24 hours for the 12-hour ones).
@@ -98,6 +109,7 @@ ASM entries and person positions use `FailSafe = false`, so stale authorization 
 ## Testing
 
 - [CallerValidatorTests.cs](../../tests/GSS.UnitTests/API/Authorization/CallerValidatorTests.cs) covers the caller check: header parsing (missing, non-positive, malformed, comma-separated departments with whitespace), the MIS position/role/division/department checks, the per-request cache and re-validation when the request's user changes.
+- [DepartmentAccessScopeProviderTests.cs](../../tests/GSS.UnitTests/API/Authorization/DepartmentAccessScopeProviderTests.cs) covers own plus granted departments: the selected position and role, the division filter, own departments never duplicated, once per request, and an ASM outage propagating.
 - [AsmPermissionHandlerTests.cs](../../tests/GSS.UnitTests/API/Authorization/AsmPermissionHandlerTests.cs) runs the handler through a real `IAuthorizationService`. It covers the ASM step, failed caller checks, and that a request without an `[AsmAuthorize]` requirement resolves neither scoped service.
 - [MisControllerTests.cs](../../tests/GSS.UnitTests/API/Controllers/MisControllerTests.cs) covers the division scoping of every MIS endpoint and the generic 403 body; `InputBoundaryIntegrationTests.MissingCallerHeaders_Returns403` pins the 403 over HTTP.
 - The MIS wire format is covered in `Infrastructure/Services/External/MisServiceTests.cs`.

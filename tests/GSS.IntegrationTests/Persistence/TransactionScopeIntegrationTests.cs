@@ -34,7 +34,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         using (IDbConnection connection = fixture.ConnectionFactory.CreateWriteConnection())
         {
             try { await connection.ExecuteAsync("DROP TABLE [dbo].[transaction_probe]"); } catch { }
-            await connection.ExecuteAsync("CREATE TABLE [dbo].[transaction_probe] (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(MAX) NOT NULL, isactive BIT NOT NULL DEFAULT 1, created DATETIME2(7) NOT NULL, createdby INT NOT NULL, updated DATETIME2(7) NULL, updatedby INT NOT NULL)");
+            await connection.ExecuteAsync("CREATE TABLE [dbo].[transaction_probe] (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(MAX) NOT NULL, IsDeleted BIT NOT NULL DEFAULT 0, Created DATETIME2(7) NOT NULL, CreatedBy INT NOT NULL, LastUpdated DATETIME2(7) NOT NULL, LastUpdatedBy INT NOT NULL)");
         }
 
         await fixture.ResetDatabaseAsync();
@@ -87,7 +87,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
 
         await transactionManager.BeginTransactionAsync();
 
-        ProbeEntity probe = new() { Name = "Uncommitted", CreatedBy = 1, UpdatedBy = 1 };
+        ProbeEntity probe = new() { Name = "Uncommitted", CreatedBy = 1, LastUpdatedBy = 1 };
         await repository.AddAsync(probe);
 
         // These reads run on the transaction's session.
@@ -112,7 +112,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         ProbeRepository repository = fixture.CreateRepository<ProbeRepository>(transactionManager);
 
         await transactionManager.BeginTransactionAsync();
-        ProbeEntity probe = new() { Name = "RolledBack", CreatedBy = 1, UpdatedBy = 1 };
+        ProbeEntity probe = new() { Name = "RolledBack", CreatedBy = 1, LastUpdatedBy = 1 };
         await repository.AddAsync(probe);
         (await repository.ExistsAsync(probe.Id)).Should().BeTrue();
         await transactionManager.RollbackAsync();
@@ -141,7 +141,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         transaction.Connection.Should().NotBeNull();
         transaction.Connection!.State.Should().Be(ConnectionState.Open);
 
-        ProbeEntity probe = new() { Name = "StillWorks", CreatedBy = 1, UpdatedBy = 1 };
+        ProbeEntity probe = new() { Name = "StillWorks", CreatedBy = 1, LastUpdatedBy = 1 };
         await repository.AddAsync(probe);
         probe.Id.Should().BeGreaterThan(0);
 
@@ -187,7 +187,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         await using DapperTransactionManager transactionManager = fixture.CreateTransactionManager(factory);
         ProbeRepository repository = fixture.CreateRepository<ProbeRepository>(factory, transactionManager);
 
-        await repository.AddAsync(new ProbeEntity { Name = "Autonomous", CreatedBy = 1, UpdatedBy = 1 });
+        await repository.AddAsync(new ProbeEntity { Name = "Autonomous", CreatedBy = 1, LastUpdatedBy = 1 });
 
         for (int i = 0; i < 5; i++)
         {
@@ -211,7 +211,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         using PoolLimitedConnectionFactory factory = new(fixture.ConnectionFactory, maxPoolSize: 3, timeoutSeconds: 5);
         ProbeRepository repository = fixture.CreateRepository<ProbeRepository>(factory);
 
-        await repository.AddAsync(new ProbeEntity { Name = "Pooled", CreatedBy = 1, UpdatedBy = 1 });
+        await repository.AddAsync(new ProbeEntity { Name = "Pooled", CreatedBy = 1, LastUpdatedBy = 1 });
 
         // Far past the pool size, so any leak exhausts it.
         for (int i = 0; i < 20; i++)
@@ -234,7 +234,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         await held.OpenAsync(); // the pool's only connection
 
         Func<Task> read = () => repository.GetAllAsync();
-        Func<Task> write = () => repository.AddAsync(new ProbeEntity { Name = "NoConnection", CreatedBy = 1, UpdatedBy = 1 });
+        Func<Task> write = () => repository.AddAsync(new ProbeEntity { Name = "NoConnection", CreatedBy = 1, LastUpdatedBy = 1 });
         await using DapperTransactionManager transactions = fixture.CreateTransactionManager(factory);
         Func<Task> begin = () => transactions.BeginTransactionAsync();
 
@@ -322,7 +322,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         await repository.DeleteRangeAsync(probes);
 
         (await repository.GetAllAsync()).Should().BeEmpty();
-        probes.Should().OnlyContain(p => !p.IsActive);
+        probes.Should().OnlyContain(p => p.IsDeleted);
         (await repository.ExistsAsync(probes[0].Id, includeSoftDeleted: true)).Should().BeTrue();
     }
 
@@ -334,7 +334,7 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         List<ProbeEntity> probes = [NewProbe("A"), NewProbe("B")];
         await repository.AddRangeAsync(probes);
         await repository.DeleteAsync(probes[1]);
-        probes[1].IsActive = true;
+        probes[1].IsDeleted = false;
 
         await repository.DeleteRangeAsync(probes);
 
@@ -388,12 +388,14 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
 
     private static ProbeEntity NewProbe(string name)
     {
-        return new ProbeEntity { Name = name, CreatedBy = 1, UpdatedBy = 1 };
+        return new ProbeEntity { Name = name, CreatedBy = 1, LastUpdatedBy = 1 };
     }
 
     /// <summary>Test-only entity standing in for a feature entity.</summary>
     private sealed class ProbeEntity : EntityBase
     {
+        public override int Id { get; set; }
+
         public string Name { get; set; } = string.Empty;
     }
 
@@ -406,8 +408,8 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         IUserContext userContext) : DapperRepositoryBase<ProbeEntity>(connectionFactory, transactionManager, loggerFactory, timeProvider, userContext)
     {
         private const string Select = """
-            SELECT [id] AS Id, [name] AS Name, [isactive] AS IsActive, [created] AS CreatedAt,
-                   [createdby] AS CreatedBy, [updated] AS UpdatedAt, [updatedby] AS UpdatedBy
+            SELECT [id] AS Id, [name] AS Name, [IsDeleted], [Created],
+                   [CreatedBy], [LastUpdated], [LastUpdatedBy]
             FROM [dbo].[transaction_probe]
             """;
 
@@ -423,8 +425,8 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         protected override string BuildInsertSql()
         {
             return """
-                INSERT INTO [dbo].[transaction_probe] ([name], [isactive], [created], [createdby], [updatedby])
-                VALUES (@Name, @IsActive, @CreatedAt, @CreatedBy, @UpdatedBy);
+                INSERT INTO [dbo].[transaction_probe] ([name], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
+                VALUES (@Name, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
                 SELECT CAST(SCOPE_IDENTITY() as int)
                 """;
         }
@@ -433,8 +435,8 @@ public class TransactionScopeIntegrationTests(TestDatabaseFixture fixture)
         {
             return """
                 UPDATE [dbo].[transaction_probe]
-                SET [name] = @Name, [updated] = @UpdatedAt, [updatedby] = @UpdatedBy
-                WHERE [id] = @Id AND [isactive] = 1
+                SET [name] = @Name, [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
+                WHERE [id] = @Id AND [IsDeleted] = 0
                 """;
         }
 

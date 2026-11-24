@@ -56,14 +56,14 @@ Outside a transaction, a read uses and disposes a read connection. Inside an act
 `DapperSettings.EnsureConfigured()` applies process-wide Dapper settings before the first query (repository SQL build, `IdempotencyRepository`, data-access registration):
 
 - `DateTime` and `DateTime?` parameters are sent as `datetime2`, not Dapper's default legacy `datetime` (3.33 ms precision), so audit timestamps keep every tick. Against a `datetime2` column no conversion happens; against a `datetimeoffset` column the parameter (never the column) is converted, so an index on the column is still used. Do not create legacy `datetime` columns: a `datetime2` parameter would convert the column instead and scan.
-- An integer list of 10 or more items (`[id] IN @Ids`) is sent as one string split on the server (`STRING_SPLIT`, compatibility level 130+, checked at startup). Every such list size shares one cached plan, and a 1000-id batch check sends one parameter instead of 1000. Shorter lists are not padded: Dapper pads with NULLs, and a padded `NOT IN` would match no rows; they cost at most 9 plans.
+- An integer list of 10 or more items (`IN @Ids` on the identity column) is sent as one string split on the server (`STRING_SPLIT`, compatibility level 130+, checked at startup). Every such list size shares one cached plan, and a 1000-id batch check sends one parameter instead of 1000. Shorter lists are not padded: Dapper pads with NULLs, and a padded `NOT IN` would match no rows; they cost at most 9 plans.
 - Strings are sent as `nvarchar`. Use `nvarchar` columns: against a `varchar` column the column is converted and an index on it is scanned (or send `DbString { IsAnsi = true }`).
 
 ## Write Path
 
 Single-row writes run immediately. `AddAsync`, `UpdateAsync`, and `DeleteAsync` do not require a later `SaveChangesAsync` call.
 
-The base receives `TimeProvider` and `IUserContext`. It uses `TimeProvider.GetUtcNow()` for audit timestamps and requires a positive numeric authenticated user ID for `CreatedBy` and `UpdatedBy`. A background writer must register an explicit `IUserContext`; it must not silently record user `0`.
+The base receives `TimeProvider` and `IUserContext`. It uses `TimeProvider.GetUtcNow()` for audit timestamps and requires a positive numeric authenticated user ID for `CreatedBy` and `LastUpdatedBy`. The base writes the legacy audit columns (`IsDeleted`, `Created`, `CreatedBy`, `LastUpdated`, `LastUpdatedBy`) and finds each table's identity column with `$IDENTITY`. A background writer must register an explicit `IUserContext`; it must not silently record user `0`.
 
 Range methods are set based:
 

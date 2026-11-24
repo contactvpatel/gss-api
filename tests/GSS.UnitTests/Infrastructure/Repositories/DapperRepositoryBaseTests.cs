@@ -127,8 +127,8 @@ public class DapperRepositoryBaseTests
         var rows = BatchRows(writeConnection);
         rows.Select(r => r.GetProperty("o").GetInt32()).Should().Equal(1, 2);
         rows.Select(r => r.GetProperty("v0").GetString()).Should().Equal("b", "a\"q\"");
-        rows.Should().OnlyContain(r => r.EnumerateObject().Any(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.True),
-            "IsActive is written as a JSON boolean, not a string");
+        rows.Should().OnlyContain(r => r.EnumerateObject().Any(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.False),
+            "IsDeleted is written as a JSON boolean, not a string");
     }
 
     private static System.Text.Json.JsonElement[] BatchRows(FakeDbConnection connection)
@@ -233,7 +233,7 @@ public class DapperRepositoryBaseTests
         await repository.GetByIdAsync(7);
 
         readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Be(
-            TestRepository.Select + @" WHERE [id] = @Id AND [isactive] = 1");
+            TestRepository.Select + @" WHERE $IDENTITY = @Id AND [IsDeleted] = 0");
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public class DapperRepositoryBaseTests
         await repository.GetAllAsync();
 
         readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Be(
-            TestRepository.Select + @" WHERE [isactive] = 1 ORDER BY [id]");
+            TestRepository.Select + @" WHERE [IsDeleted] = 0 ORDER BY $IDENTITY");
     }
 
     [Fact]
@@ -272,8 +272,8 @@ public class DapperRepositoryBaseTests
         await repository.FindByIdsAsync([2, 4]);
 
         string sql = readConnection.ExecutedCommands.Should().ContainSingle().Subject;
-        sql.Should().Contain(@"[id] IN (");
-        sql.Should().Contain(@" [isactive] = 1");
+        sql.Should().Contain(@"$IDENTITY IN (");
+        sql.Should().Contain(@" [IsDeleted] = 0");
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public class DapperRepositoryBaseTests
         nextId.Should().BeNull();
         totalCount.Should().Be(1);
         readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Be(
-            TestRepository.Select + @" WHERE [isactive] = 1 ORDER BY [id] OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY");
+            TestRepository.Select + @" WHERE [IsDeleted] = 0 ORDER BY $IDENTITY OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY");
     }
 
     [Fact]
@@ -329,7 +329,7 @@ public class DapperRepositoryBaseTests
         page.Items.Select(item => item.Id).Should().Equal(4, 7);
         page.NextAfterId.Should().Be(7);
         page.TotalCount.Should().BeNull();
-        readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Contain(@"[id] > @AfterId");
+        readConnection.ExecutedCommands.Should().ContainSingle().Which.Should().Contain(@"$IDENTITY > @AfterId");
     }
 
     [Theory]
@@ -352,14 +352,14 @@ public class DapperRepositoryBaseTests
 
         result.Should().Equal(2, 1);
         string sql = readConnection.ExecutedCommands.Should().ContainSingle().Subject;
-        sql.Should().Contain(@"[id] IN (");
+        sql.Should().Contain(@"$IDENTITY IN (");
         if (expectActiveFilter)
         {
-            sql.Should().Contain(@"[isactive] = 1");
+            sql.Should().Contain(@"[IsDeleted] = 0");
         }
         else
         {
-            sql.Should().NotContain(@"[isactive]");
+            sql.Should().NotContain(@"[IsDeleted]");
         }
     }
 
@@ -516,31 +516,31 @@ public class DapperRepositoryBaseTests
 
     private static TestEntity NewEntity(int id)
     {
-        return new TestEntity { Id = id, Name = "e" + id, CreatedBy = 1, UpdatedBy = 1 };
+        return new TestEntity { Id = id, Name = "e" + id, CreatedBy = 1, LastUpdatedBy = 1 };
     }
 
     [Fact]
     public void SetAuditFieldsForCreate_StampsTheAuthenticatedUser()
     {
         TestRepository repository = WithUser("42");
-        TestEntity entity = new() { CreatedBy = 7, UpdatedBy = 7 };
+        TestEntity entity = new() { CreatedBy = 7, LastUpdatedBy = 7 };
 
         repository.ExposeSetAuditFieldsForCreate(entity);
 
         entity.CreatedBy.Should().Be(42);
-        entity.UpdatedBy.Should().Be(42);
-        entity.IsActive.Should().BeTrue();
+        entity.LastUpdatedBy.Should().Be(42);
+        entity.IsDeleted.Should().BeFalse();
     }
 
     [Fact]
     public void SetAuditFieldsForUpdate_StampsTheAuthenticatedUser_AndKeepsTheCreator()
     {
         TestRepository repository = WithUser("42");
-        TestEntity entity = new() { CreatedBy = 7, UpdatedBy = 7 };
+        TestEntity entity = new() { CreatedBy = 7, LastUpdatedBy = 7 };
 
         repository.ExposeSetAuditFieldsForUpdate(entity);
 
-        entity.UpdatedBy.Should().Be(42);
+        entity.LastUpdatedBy.Should().Be(42);
         entity.CreatedBy.Should().Be(7);
     }
 
@@ -554,7 +554,7 @@ public class DapperRepositoryBaseTests
     {
         // Never record 0 (or a caller-supplied value) for a write made in a request without a user.
         TestRepository repository = WithUser(userId);
-        TestEntity entity = new() { CreatedBy = 7, UpdatedBy = 7 };
+        TestEntity entity = new() { CreatedBy = 7, LastUpdatedBy = 7 };
 
         repository.Invoking(r => r.ExposeSetAuditFieldsForCreate(entity)).Should().Throw<InvalidOperationException>();
         repository.Invoking(r => r.ExposeSetAuditFieldsForUpdate(entity)).Should().Throw<InvalidOperationException>();
@@ -569,8 +569,8 @@ public class DapperRepositoryBaseTests
 
         repository.ExposeSetAuditFieldsForCreate(entity);
 
-        entity.CreatedAt.Should().Be(clock.UtcNow.UtcDateTime);
-        entity.CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
+        entity.Created.Should().Be(clock.UtcNow.UtcDateTime);
+        entity.Created.Kind.Should().Be(DateTimeKind.Utc);
     }
 
     [Fact]
@@ -582,7 +582,7 @@ public class DapperRepositoryBaseTests
 
         repository.ExposeSetAuditFieldsForUpdate(entity);
 
-        entity.UpdatedAt.Should().Be(clock.UtcNow.UtcDateTime);
+        entity.LastUpdated.Should().Be(clock.UtcNow.UtcDateTime);
     }
 
     private static TestRepository WithUser(string? userId)

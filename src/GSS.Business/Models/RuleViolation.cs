@@ -30,11 +30,11 @@ public sealed class RuleViolation
         return new RuleViolation(isConflict: true, message);
     }
 
-    /// <summary>A 409 naming <paramref name="ids"/> after <paramref name="message"/>, or null when there are none.</summary>
+    /// <summary>A 409 with <paramref name="message"/> when <paramref name="ids"/> is not empty, else null. The IDs are not part of the message.</summary>
     public static RuleViolation? ConflictIfAny(IReadOnlyCollection<int> ids, string message)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        return ids.Count == 0 ? null : Conflict($"{message} IDs: {string.Join(", ", ids.Order())}.");
+        return ids.Count == 0 ? null : Conflict(message);
     }
 
     /// <summary>The matching failed <see cref="Result{T}"/>.</summary>

@@ -22,5 +22,9 @@ public class ExternalServiceMappingConfig : IRegister
         config.NewConfig<AsmResponseModel, AsmResponseDto>()
             .Map(dest => dest.ApplicationAccess, src => (src.ApplicationAccess ?? new List<ApplicationAccessModel>()).Where(a => a != null).ToList());
         config.NewConfig<ApplicationAccessModel, ApplicationAccessDto>();
+        // Same null tolerance as above: a null list or entry from ASM becomes an empty list or is dropped.
+        config.NewConfig<DepartmentAccessModel, DepartmentAccessDto>()
+            .Map(dest => dest.DepartmentAccess, src => (src.DepartmentAccess ?? new List<GrantedDepartmentModel>()).Where(d => d != null).ToList());
+        config.NewConfig<GrantedDepartmentModel, GrantedDepartmentDto>();
     }
 }

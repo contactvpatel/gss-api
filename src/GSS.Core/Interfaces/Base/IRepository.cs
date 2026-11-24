@@ -4,7 +4,7 @@ using GSS.Core.Models;
 namespace GSS.Core.Interfaces.Base;
 
 /// <summary>
-/// Generic repository. Reads return active rows only; deletes are soft (IsActive = false).
+/// Generic repository. Reads return active rows only; deletes are soft (IsDeleted = true).
 /// </summary>
 public interface IRepository<T> where T : EntityBase
 {

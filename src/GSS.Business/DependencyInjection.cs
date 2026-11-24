@@ -26,6 +26,14 @@ public static class DependencyInjection
         // Register ASM service (business layer wraps core service)
         services.AddScoped<IAsmService, AsmService>();
 
+        // Survey Types
+        services.AddScoped<ISurveyTypeService, SurveyTypeService>();
+        services.AddScoped<ISectionService, SectionService>();
+        services.AddScoped<IRegularExpressionService, RegularExpressionService>();
+
+        // Survey Sub Types
+        services.AddScoped<ISurveySubTypeService, SurveySubTypeService>();
+
         return services;
     }
 }

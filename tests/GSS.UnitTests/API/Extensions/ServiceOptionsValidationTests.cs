@@ -87,6 +87,17 @@ public class ServiceOptionsValidationTests
         act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.ApplicationSecurity*");
     }
 
+    [Fact]
+    public void AsmDepartmentAccessEndpoint_LeadingSlash_Fails()
+    {
+        var settings = ValidSettings();
+        settings["AsmService:Endpoint:DepartmentAccess"] = "/department-access";
+
+        Action act = () => Resolve<AsmServiceOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.DepartmentAccess*");
+    }
+
     /// <summary>[Required] on nested endpoint members used to be skipped by ValidateDataAnnotations.</summary>
     [Fact]
     public void SsoEndpoint_Missing_Fails()
@@ -158,7 +169,8 @@ public class ServiceOptionsValidationTests
             ["AsmService:Url"] = "https://asm.example.com/api/v2/",
             ["AsmService:Headers:AuthAppId"] = "asm-app",
             ["AsmService:Headers:AuthAppSecret"] = "asm-secret",
-            ["AsmService:Endpoint:ApplicationSecurity"] = "application-security"
+            ["AsmService:Endpoint:ApplicationSecurity"] = "application-security",
+            ["AsmService:Endpoint:DepartmentAccess"] = "department-access"
         };
     }
 }

@@ -41,7 +41,7 @@ public class HttpClientRegistrationTests
         {
             Url = "https://asm.example.com/api/v2/",
             Headers = new AsmServiceHeaders { AuthAppId = "asm-id", AuthAppSecret = "asm-secret" },
-            Endpoint = new AsmServiceEndpoints { ApplicationSecurity = "application-security" }
+            Endpoint = new AsmServiceEndpoints { ApplicationSecurity = "application-security", DepartmentAccess = "department-access" }
         }));
         services.AddInfrastructureHttpClients(new ConfigurationBuilder().Build());
         services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(() => _handler));

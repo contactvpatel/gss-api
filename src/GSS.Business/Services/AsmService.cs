@@ -48,6 +48,41 @@ public class AsmService(
         return result.IsDefaultOrEmpty ? Array.Empty<AsmResponseDto>() : result;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DepartmentAccessDto>> GetDepartmentAccessAsync(
+        string token,
+        DateTimeOffset? tokenExpiresAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token, nameof(token));
+
+        var cacheExpiration = JwtTokenHelper.GetRemainingLifetime(tokenExpiresAtUtc, timeProvider.GetUtcNow());
+        if (cacheExpiration == null)
+        {
+            return await FetchDepartmentAccessAsync(token, cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = await cacheService.GetOrSetAsync(
+            CacheKeys.AsmDepartmentAccess(token),
+            cancel => FetchDepartmentAccessAsync(token, cancel),
+            new CacheEntryOverrides
+            {
+                DistributedExpiration = cacheExpiration,
+                LocalExpiration = cacheExpiration,
+                // A revoked grant must stop working at once: never serve stale access data.
+                FailSafe = false
+            },
+            token: cancellationToken).ConfigureAwait(false);
+
+        return result.IsDefaultOrEmpty ? Array.Empty<DepartmentAccessDto>() : result;
+    }
+
+    private async Task<ImmutableArray<DepartmentAccessDto>> FetchDepartmentAccessAsync(string token, CancellationToken cancellationToken)
+    {
+        var items = await asmService.GetDepartmentAccessAsync(token, cancellationToken).ConfigureAwait(false);
+        return items.Adapt<List<DepartmentAccessDto>>().ToImmutableArray();
+    }
+
     // Frozen: the L1 cache shares this instance.
     private async Task<ImmutableArray<AsmResponseDto>> FetchAsync(string token, CancellationToken cancellationToken)
     {

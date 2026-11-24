@@ -32,4 +32,7 @@ internal sealed class UserContextController(IUserContext userContext)
     public object Dependency => userContext;
 }
 
-internal sealed class FixtureEntity : EntityBase;
+internal sealed class FixtureEntity : EntityBase
+{
+    public override int Id { get; set; }
+}

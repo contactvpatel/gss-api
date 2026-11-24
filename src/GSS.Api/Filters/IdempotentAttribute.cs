@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using GSS.Api.Authorization;
 using GSS.Api.Helpers;
 using GSS.Api.Models;
 using GSS.Business.Models;
@@ -60,6 +61,10 @@ public sealed class IdempotentAttribute : Attribute, IAsyncResourceFilter
             context.Result = Error(http, HttpStatusCode.BadRequest, IdempotencyLimits.InvalidKey);
             return;
         }
+
+        // BeginAsync opens the Unit of Work, and HttpServiceBase refuses external calls inside it. Resolve the caller's
+        // department scope (an ASM call, cached for the request) first, so the action finds it already cached.
+        await http.RequestServices.GetRequiredService<IDepartmentAccessScopeProvider>().GetScopeAsync(http, http.RequestAborted);
 
         var service = http.RequestServices.GetRequiredService<IIdempotencyService>();
         var ct = http.RequestAborted;

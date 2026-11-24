@@ -12,4 +12,10 @@ public interface IAsmService
     Task<IReadOnlyList<AsmResponseModel>> GetApplicationSecurityAsync(
         string token,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the departments ASM shares with the user in this application, per role and position.</summary>
+    /// <remarks>ASM identifies the user by the bearer token. An empty list means no grants, so a failure always throws.</remarks>
+    Task<IReadOnlyList<DepartmentAccessModel>> GetDepartmentAccessAsync(
+        string token,
+        CancellationToken cancellationToken = default);
 }

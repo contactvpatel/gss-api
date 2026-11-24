@@ -54,6 +54,10 @@ public static class DataAccessExtensions
 
         // Stored responses of requests sent with an Idempotency-Key
         services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
+        services.AddScoped<ISurveyTypeRepository, SurveyTypeRepository>();
+        services.AddScoped<ISectionRepository, SectionRepository>();
+        services.AddScoped<IRegularExpressionRepository, RegularExpressionRepository>();
+        services.AddScoped<ISurveySubTypeRepository, SurveySubTypeRepository>();
 
         return services;
     }

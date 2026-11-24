@@ -33,10 +33,10 @@ public static class MapsterConfiguration
         return config;
     }
 
-    /// <summary>Members a create/update DTO never supplies: the id and audit stamps, set by the repository and service.</summary>
+    /// <summary>Members a create/update DTO never supplies: the id, soft-delete flag and audit stamps, set by the repository and service.</summary>
     internal static TypeAdapterSetter<TSource, TEntity> IgnoreEntityManagedMembers<TSource, TEntity>(this TypeAdapterSetter<TSource, TEntity> setter)
         where TEntity : EntityBase
     {
-        return setter.Ignore(e => e.Id, e => e.CreatedAt, e => e.UpdatedAt!, e => e.CreatedBy, e => e.UpdatedBy);
+        return setter.Ignore(e => e.Id, e => e.IsDeleted, e => e.Created, e => e.LastUpdated, e => e.CreatedBy, e => e.LastUpdatedBy);
     }
 }

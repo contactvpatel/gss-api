@@ -58,7 +58,7 @@ DbConnectionSettings__Write__Password=YOUR_DB_PASSWORD_HERE
 
 SsoService__Url=https://api.uat.bapsapps.org/sso/api/
 MisService__Url=https://api.uat.bapsapps.org/myseva/api/v1/
-AsmService__Url=https://api.uat.bapsapps.org/asm/api/v2/
+AsmService__Url=https://api.uat.bapsapps.org/api/external/v1/
 
 MisService__Headers__AuthAppId=YOUR_MIS_AUTH_APP_ID
 MisService__Headers__AuthAppSecret=YOUR_MIS_AUTH_APP_SECRET

@@ -97,7 +97,7 @@ public abstract class DapperRepositoryBase<T>(
     }
 
     /// <summary>
-    /// Runs an ID query that takes the IDs as <c>@Ids</c> (<c>[id] IN @Ids</c>; Dapper sends a list of
+    /// Runs an ID query that takes the IDs as <c>@Ids</c> (<c>id IN @Ids</c>; Dapper sends a list of
     /// <see cref="DapperSettings.InListStringSplitCount"/> or more as one string split on the server), e.g. "which of
     /// these parents have an active child". An empty list runs no query.
     /// </summary>
@@ -180,22 +180,27 @@ public abstract class DapperRepositoryBase<T>(
         }
     }
 
-    /// <summary>Sets CreatedAt, IsActive, and CreatedBy/UpdatedBy to the acting user (<see cref="AuditUserId"/>).</summary>
+    /// <summary>
+    /// Sets Created and LastUpdated (both the same instant, as the legacy columns are not null), IsDeleted = false, and
+    /// CreatedBy/LastUpdatedBy to the acting user (<see cref="AuditUserId"/>).
+    /// </summary>
     protected void SetAuditFieldsForCreate(T entity)
     {
         int userId = AuditUserId();
-        entity.CreatedAt = timeProvider.GetUtcNow().UtcDateTime;
-        entity.IsActive = true;
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        entity.Created = now;
+        entity.LastUpdated = now;
+        entity.IsDeleted = false;
         entity.CreatedBy = userId;
-        entity.UpdatedBy = userId;
+        entity.LastUpdatedBy = userId;
     }
 
-    /// <summary>Sets UpdatedAt and UpdatedBy to the acting user (<see cref="AuditUserId"/>).</summary>
+    /// <summary>Sets LastUpdated and LastUpdatedBy to the acting user (<see cref="AuditUserId"/>).</summary>
     protected void SetAuditFieldsForUpdate(T entity)
     {
         int userId = AuditUserId();
-        entity.UpdatedAt = timeProvider.GetUtcNow().UtcDateTime;
-        entity.UpdatedBy = userId;
+        entity.LastUpdated = timeProvider.GetUtcNow().UtcDateTime;
+        entity.LastUpdatedBy = userId;
     }
 
     /// <summary>The acting user's ID from <see cref="IUserContext"/>. Never 0: an unknown user throws.</summary>
@@ -206,7 +211,7 @@ public abstract class DapperRepositoryBase<T>(
         return int.TryParse(userId, NumberStyles.None, CultureInfo.InvariantCulture, out int id) && id > 0
             ? id
             : throw new InvalidOperationException(
-                $"{typeof(T).Name} write without an authenticated user: CreatedBy/UpdatedBy need the caller's numeric user ID. A background writer must register its own IUserContext.");
+                $"{typeof(T).Name} write without an authenticated user: CreatedBy/LastUpdatedBy need the caller's numeric user ID. A background writer must register its own IUserContext.");
     }
 
     /// <summary>Inserts the entity and sets its Id.</summary>
@@ -240,7 +245,7 @@ public abstract class DapperRepositoryBase<T>(
         return true;
     }
 
-    /// <summary>Soft-deletes (IsActive = false). A row already deleted (e.g. by a concurrent request) stays deleted.</summary>
+    /// <summary>Soft-deletes (IsDeleted = true). A row already deleted (e.g. by a concurrent request) stays deleted.</summary>
     public virtual async Task DeleteAsync(T entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
@@ -249,7 +254,7 @@ public abstract class DapperRepositoryBase<T>(
         int rowsAffected = await WriteAsync((connection, transaction) => connection.ExecuteAsync(
             new CommandDefinition(Sql.SoftDelete, entity, transaction, cancellationToken: cancellationToken)), cancellationToken).ConfigureAwait(false);
 
-        entity.IsActive = false;
+        entity.IsDeleted = true;
         if (rowsAffected > 0)
         {
             _logger.SoftDeleted(typeof(T).Name, entity.Id);
@@ -331,11 +336,11 @@ public abstract class DapperRepositoryBase<T>(
             SetAuditFieldsForUpdate(entity);
         }
 
-        await ExecuteRangeAsync(Sql.BatchDelete, DeleteBatchColumns, entities, "deleted", allOrNothing: false, cancellationToken)
+        await ExecuteRangeAsync(Sql.BatchDelete, Sql.DeleteColumns, entities, "deleted", allOrNothing: false, cancellationToken)
             .ConfigureAwait(false);
         foreach (var entity in entities)
         {
-            entity.IsActive = false;
+            entity.IsDeleted = true;
         }
     }
 
@@ -497,7 +502,7 @@ public abstract class DapperRepositoryBase<T>(
     /// unbounded scrolling. Page number and size are clamped to <see cref="PageLimits"/>.
     /// </summary>
     /// <param name="countSql">Counts the rows of the same filter as <paramref name="pageSql"/>; run only for the total.</param>
-    /// <param name="pageSql">Select ordered by <c>"id"</c>, ending in <c>OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY</c>.</param>
+    /// <param name="pageSql">Select ordered by the id column, ending in <c>OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY</c>.</param>
     protected Task<PageSlice<T>> QueryPageAsync(
         string countSql,
         string pageSql,
@@ -516,7 +521,7 @@ public abstract class DapperRepositoryBase<T>(
     /// Page size is clamped to <see cref="PageLimits"/>.
     /// </summary>
     /// <param name="countSql">Counts the rows of the same filter as <paramref name="pageSql"/>; run only for the total.</param>
-    /// <param name="pageSql">Select with <c>"id" &gt; @AfterId</c>, ordered by <c>"id"</c>, ending in <c>FETCH FIRST @Take ROWS ONLY</c>.</param>
+    /// <param name="pageSql">Select with <c>id &gt; @AfterId</c>, ordered by the id column, ending in <c>FETCH FIRST @Take ROWS ONLY</c>.</param>
     protected Task<PageSlice<T>> QueryPageAfterAsync(
         string countSql,
         string pageSql,
@@ -584,7 +589,7 @@ public abstract class DapperRepositoryBase<T>(
 
     /// <summary>
     /// Columns written by <see cref="AddRangeAsync"/> and <see cref="UpdateRangeAsync"/>: the same columns as
-    /// <see cref="BuildInsertSql"/> without <c>id</c> and the audit columns, which the base adds. Expression-bodied
+    /// <see cref="BuildInsertSql"/> without the identity column and the audit columns, which the base adds. Expression-bodied
     /// (<c>=&gt; [...]</c>), never <c>{ get; } = [...]</c>: it is read once per repository type, while an initializer
     /// would build the list in every (per-request) instance.
     /// </summary>
@@ -608,6 +613,7 @@ public abstract class DapperRepositoryBase<T>(
         string SoftDelete,
         IReadOnlyList<BatchColumn> InsertColumns,
         IReadOnlyList<BatchColumn> UpdateColumns,
+        IReadOnlyList<BatchColumn> DeleteColumns,
         string BatchInsert,
         string BatchUpdate,
         string BatchDelete);
@@ -621,45 +627,55 @@ public abstract class DapperRepositoryBase<T>(
         string table = $@"[{SqlIdentifierValidator.Validate(Schema, nameof(Schema))}].[{SqlIdentifierValidator.Validate(TableName, nameof(TableName))}]";
         string select = SelectSql;
         var columns = BatchColumns;
+        // Every table has an identity column, named after its entity in legacy tables: $IDENTITY resolves it.
+        const string id = "$IDENTITY";
         IReadOnlyList<BatchColumn> insertColumns =
         [
             .. columns,
-            Column("isactive", entity => entity.IsActive),
-            Column("created", entity => entity.CreatedAt),
-            Column("createdby", entity => entity.CreatedBy),
-            Column("updatedby", entity => entity.UpdatedBy)
+            Column("IsDeleted", entity => entity.IsDeleted),
+            Column("Created", entity => entity.Created),
+            Column("CreatedBy", entity => entity.CreatedBy),
+            Column("LastUpdated", entity => entity.LastUpdated),
+            Column("LastUpdatedBy", entity => entity.LastUpdatedBy)
         ];
         IReadOnlyList<BatchColumn> updateColumns =
         [
-            Column("id", entity => entity.Id),
+            Column("Id", entity => entity.Id),
             .. columns,
-            Column("updated", entity => entity.UpdatedAt),
-            Column("updatedby", entity => entity.UpdatedBy)
+            Column("LastUpdated", entity => entity.LastUpdated),
+            Column("LastUpdatedBy", entity => entity.LastUpdatedBy)
+        ];
+        IReadOnlyList<BatchColumn> deleteColumns =
+        [
+            Column("Id", entity => entity.Id),
+            Column("LastUpdated", entity => entity.LastUpdated),
+            Column("LastUpdatedBy", entity => entity.LastUpdatedBy)
         ];
 
         return new RepositorySql(
             QualifiedTableName: table,
-            GetById: select + @" WHERE [id] = @Id AND [isactive] = 1",
-            GetAll: select + @" WHERE [isactive] = 1 ORDER BY [id]",
-            Count: $@"SELECT COUNT(*) FROM {table} WHERE [isactive] = 1",
-            Page: select + @" WHERE [isactive] = 1 ORDER BY [id] OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY",
-            PageAfter: select + @" WHERE [isactive] = 1 AND [id] > @AfterId ORDER BY [id] OFFSET 0 ROWS FETCH NEXT @Take ROWS ONLY",
-            FindByIds: select + @" WHERE [id] IN @Ids AND [isactive] = 1",
-            Exists: $@"SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM {table} WHERE [id] = @Id AND [isactive] = 1) THEN 1 ELSE 0 END AS BIT)",
-            ExistsIncludingDeleted: $@"SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM {table} WHERE [id] = @Id) THEN 1 ELSE 0 END AS BIT)",
-            FindExistingIds: $@"SELECT [id] FROM {table} WHERE [id] IN @Ids AND [isactive] = 1",
-            FindExistingIdsIncludingDeleted: $@"SELECT [id] FROM {table} WHERE [id] IN @Ids",
+            GetById: select + $@" WHERE {id} = @Id AND [IsDeleted] = 0",
+            GetAll: select + $@" WHERE [IsDeleted] = 0 ORDER BY {id}",
+            Count: $@"SELECT COUNT(*) FROM {table} WHERE [IsDeleted] = 0",
+            Page: select + $@" WHERE [IsDeleted] = 0 ORDER BY {id} OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY",
+            PageAfter: select + $@" WHERE [IsDeleted] = 0 AND {id} > @AfterId ORDER BY {id} OFFSET 0 ROWS FETCH NEXT @Take ROWS ONLY",
+            FindByIds: select + $@" WHERE {id} IN @Ids AND [IsDeleted] = 0",
+            Exists: $@"SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM {table} WHERE {id} = @Id AND [IsDeleted] = 0) THEN 1 ELSE 0 END AS BIT)",
+            ExistsIncludingDeleted: $@"SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM {table} WHERE {id} = @Id) THEN 1 ELSE 0 END AS BIT)",
+            FindExistingIds: $@"SELECT {id} FROM {table} WHERE {id} IN @Ids AND [IsDeleted] = 0",
+            FindExistingIdsIncludingDeleted: $@"SELECT {id} FROM {table} WHERE {id} IN @Ids",
             Insert: BuildInsertSql(),
             Update: BuildUpdateSql(),
             SoftDelete: $@"
             UPDATE {table}
-            SET [isactive] = 0, [updated] = @UpdatedAt, [updatedby] = @UpdatedBy
-            WHERE [id] = @Id AND [isactive] = 1",
+            SET [IsDeleted] = 1, [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
+            WHERE {id} = @Id AND [IsDeleted] = 0",
             InsertColumns: insertColumns,
             UpdateColumns: updateColumns,
-            BatchInsert: BuildBatchInsertSql(table, insertColumns),
-            BatchUpdate: BuildBatchUpdateSql(table, updateColumns, string.Empty, allOrNothing: true),
-            BatchDelete: BuildBatchUpdateSql(table, DeleteBatchColumns, @"[isactive] = 0, ", allOrNothing: false));
+            DeleteColumns: deleteColumns,
+            BatchInsert: BuildBatchInsertSql(table, id, insertColumns),
+            BatchUpdate: BuildBatchUpdateSql(table, id, updateColumns, string.Empty, allOrNothing: true),
+            BatchDelete: BuildBatchUpdateSql(table, id, deleteColumns, @"[IsDeleted] = 1, ", allOrNothing: false));
     }
 
     /// <summary>
@@ -675,18 +691,11 @@ public abstract class DapperRepositoryBase<T>(
         return new BatchColumn(name, entities => entities.Select(value).ToArray(), sqlType);
     }
 
-    private static readonly IReadOnlyList<BatchColumn> DeleteBatchColumns =
-    [
-        Column("id", entity => entity.Id),
-        Column("updated", entity => entity.UpdatedAt),
-        Column("updatedby", entity => entity.UpdatedBy)
-    ];
-
     /// <summary>
     /// Inserts every row of the JSON batch (<c>@json</c>); returns each row's 1-based input position and new Id. A MERGE
     /// that never matches (<c>ON 1 = 0</c>) lets OUTPUT return the source ordinal next to the identity value.
     /// </summary>
-    private static string BuildBatchInsertSql(string table, IReadOnlyList<BatchColumn> columns)
+    private static string BuildBatchInsertSql(string table, string id, IReadOnlyList<BatchColumn> columns)
     {
         ValidateBatchColumns(columns);
         return $@"
@@ -699,7 +708,7 @@ public abstract class DapperRepositoryBase<T>(
             WHEN NOT MATCHED THEN
                 INSERT ({string.Join(", ", columns.Select(c => $"[{c.Name}]"))})
                 VALUES ({string.Join(", ", columns.Select((_, i) => $"source.[v{i}]"))})
-            OUTPUT source.[ordinal] AS [Ordinal], inserted.[id] AS [Id];";
+            OUTPUT source.[ordinal] AS [Ordinal], inserted.{id} AS [Id];";
     }
 
     /// <summary>
@@ -711,7 +720,7 @@ public abstract class DapperRepositoryBase<T>(
     /// SQL Server guarantees no lock order, so a deadlock stays possible: the batch is retried once in its own
     /// transaction, and a second deadlock is a 409.
     /// </summary>
-    private static string BuildBatchUpdateSql(string table, IReadOnlyList<BatchColumn> columns, string extraAssignments, bool allOrNothing)
+    private static string BuildBatchUpdateSql(string table, string id, IReadOnlyList<BatchColumn> columns, string extraAssignments, bool allOrNothing)
     {
         ValidateBatchColumns(columns);
         string assignments = string.Join(", ", columns.Select((c, i) => (c, i)).Skip(1)
@@ -720,16 +729,16 @@ public abstract class DapperRepositoryBase<T>(
         string withClause = BatchWithClause(columns);
         return $@"
             WITH locked AS (
-                SELECT [id] FROM {table} WITH (UPDLOCK, ROWLOCK)
-                WHERE [id] IN (SELECT [v0] FROM OPENJSON(@json) WITH ([v0] {BatchSqlType(columns[0])} '$.v0'))
-                    AND [isactive] = 1
+                SELECT {id} FROM {table} WITH (UPDLOCK, ROWLOCK)
+                WHERE {id} IN (SELECT [v0] FROM OPENJSON(@json) WITH ([v0] {BatchSqlType(columns[0])} '$.v0'))
+                    AND [IsDeleted] = 0
             )
             UPDATE target
-            SET {extraAssignments.Replace("[isactive]", "target.[isactive]", StringComparison.Ordinal)}{assignments}
+            SET {extraAssignments.Replace("[IsDeleted]", "target.[IsDeleted]", StringComparison.Ordinal)}{assignments}
             FROM {table} AS target
             INNER JOIN (SELECT {BatchSelectList(columns)} FROM OPENJSON(@json) WITH ({withClause}) AS input) AS input
-                ON target.[id] = input.[v0]
-            WHERE target.[isactive] = 1 AND (SELECT COUNT(*) FROM locked) {gate};";
+                ON target.{id} = input.[v0]
+            WHERE target.[IsDeleted] = 0 AND (SELECT COUNT(*) FROM locked) {gate};";
     }
 
     private static string BatchSelectList(IReadOnlyList<BatchColumn> columns)

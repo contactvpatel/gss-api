@@ -23,6 +23,7 @@ public static class AuthenticationExtensions
         // [AsmAuthorize] requirements: checked against the caller's selected position. The handler is a singleton
         // (the provider resolves every handler on each authorized request) and resolves its scoped services lazily.
         services.AddScoped<ICallerValidator, CallerValidator>();
+        services.AddScoped<IDepartmentAccessScopeProvider, DepartmentAccessScopeProvider>();
         services.AddSingleton<IAuthorizationHandler, AsmPermissionHandler>();
     }
 }

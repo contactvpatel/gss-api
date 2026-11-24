@@ -1,5 +1,6 @@
 using System.Text;
 using FluentAssertions;
+using GSS.Api.Authorization;
 using GSS.Api.Filters;
 using GSS.Api.Models;
 using GSS.Business.Models;
@@ -26,12 +27,13 @@ public class IdempotentAttributeTests
     private const string Body = "{\"email\":\"a@b.c\"}";
 
     private readonly Mock<IIdempotencyService> _service = new();
+    private readonly Mock<IDepartmentAccessScopeProvider> _scope = new();
     private readonly DefaultHttpContext _http = new();
     private readonly MemoryStream _sent = new();
 
     public IdempotentAttributeTests()
     {
-        _http.RequestServices = new ServiceCollection().AddSingleton(_service.Object).BuildServiceProvider();
+        _http.RequestServices = new ServiceCollection().AddSingleton(_service.Object).AddSingleton(_scope.Object).BuildServiceProvider();
         _http.Request.Method = HttpMethods.Post;
         _http.Request.Path = "/api/v1/customers";
         _http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(Body));

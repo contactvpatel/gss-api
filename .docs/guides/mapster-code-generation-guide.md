@@ -32,7 +32,7 @@ The scaffold ships `ExternalServiceMappingConfig` for SSO, MIS, and ASM model-to
 
 ## Strict Configuration
 
-Every source/destination pair must be registered explicitly. Every destination member must have a source or an explicit ignore. `IgnoreEntityManagedMembers()` ignores the repository-managed entity fields on create/update maps: `Id`, `CreatedAt`, `UpdatedAt`, `CreatedBy`, and `UpdatedBy`.
+Every source/destination pair must be registered explicitly. Every destination member must have a source or an explicit ignore. `IgnoreEntityManagedMembers()` ignores the repository-managed entity fields on create/update maps: `Id`, `IsDeleted`, `Created`, `LastUpdated`, `CreatedBy`, and `LastUpdatedBy`. An entity whose identity property has its own name (`SurveySubTypeId`) adds `.Ignore(entity => entity.SurveySubTypeId)`, as in [SurveySubTypeMappingConfig.cs](../../src/GSS.Business/Mappings/SurveySubTypeMappingConfig.cs) and [SurveyTypeMappingConfig.cs](../../src/GSS.Business/Mappings/SurveyTypeMappingConfig.cs).
 
 For update DTOs, GSS uses `IgnoreNullValues(true)` so an omitted/null property keeps the current entity value. The same mapping path is used for PUT, PATCH, and batch update in `EntityServiceBase`; do not create a second manual merge that can drift.
 
@@ -48,13 +48,11 @@ public sealed class ItemMappingConfig : IRegister
         config.NewConfig<Item, ItemDto>();
 
         config.NewConfig<CreateItemDto, Item>()
-            .Map(destination => destination.IsActive, _ => true)
             .IgnoreEntityManagedMembers();
 
         config.NewConfig<UpdateItemDto, Item>()
             .IgnoreNullValues(true)
-            .IgnoreEntityManagedMembers()
-            .Ignore(destination => destination.IsActive);
+            .IgnoreEntityManagedMembers();
     }
 }
 ```
