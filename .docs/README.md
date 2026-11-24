@@ -108,6 +108,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [performance-optimization-guide.md](guides/performance-optimization-guide.md) | Measurement workflow and checklist for database, HTTP, caching and serialization tuning; no benchmark numbers are claimed. |
 | [sonarqube-setup-guide.md](guides/sonarqube-setup-guide.md) | Local SonarQube SAST (SonarCloud or self-hosted). |
 | [regular-expressions-feature.md](features/regular-expressions-feature.md) | Regular Expressions feature: legacy-table data model, endpoints, rules, legacy-controller mapping. |
+| [questions-feature.md](features/questions-feature.md) | Questions feature: data model, endpoints, rules (type check, unique text, single-checkbox options), department scoping, legacy-controller mapping. |
 | [sections-feature.md](features/sections-feature.md) | Sections feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
 | [survey-types-feature.md](features/survey-types-feature.md) | Survey Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
 | [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey Sub Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |

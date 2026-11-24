@@ -15,6 +15,9 @@ public sealed class UnitOfWork(
     private bool _disposed;
 
     /// <inheritdoc />
+    public bool HasActiveTransaction => transactionManager.GetCurrentTransaction() is not null;
+
+    /// <inheritdoc />
     public async Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken cancellationToken = default)
     {
         await transactionManager.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);

@@ -10,7 +10,8 @@ public enum ModuleCode
     [Description("ST")] SurveyTypes,
     [Description("SST")] SurveySubTypes,
     [Description("SECT")] Sections,
-    [Description("REGX")] RegularExpressions
+    [Description("REGX")] RegularExpressions,
+    [Description("QUE")] Questions
 }
 
 /// <summary>ASM access flags.</summary>

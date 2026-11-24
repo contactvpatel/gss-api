@@ -18,6 +18,52 @@ public class UnitOfWorkExtensionsTests
 {
     private readonly Mock<ILogger> _logger = new();
 
+    #region Open transaction (joined)
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_TransactionAlreadyOpen_RunsWithoutBeginOrCommit()
+    {
+        Mock<IUnitOfWork> mockUnitOfWork = new();
+        mockUnitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+        bool ran = false;
+
+        await UnitOfWorkExtensions.ExecuteInTransactionAsync(
+            mockUnitOfWork.Object, _ => { ran = true; return Task.CompletedTask; }, _logger.Object);
+
+        ran.Should().BeTrue();
+        mockUnitOfWork.Verify(u => u.BeginTransactionAsync(It.IsAny<IsolationLevel>(), It.IsAny<CancellationToken>()), Times.Never);
+        mockUnitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
+        mockUnitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_TransactionAlreadyOpen_ReturnsAFailedResultWithoutRollingBack()
+    {
+        Mock<IUnitOfWork> mockUnitOfWork = new();
+        mockUnitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+
+        var result = await UnitOfWorkExtensions.ExecuteInTransactionAsync(
+            mockUnitOfWork.Object, _ => Task.FromResult(Result<int>.Conflict("dup")), _logger.Object);
+
+        result.IsConflict.Should().BeTrue();
+        mockUnitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_TransactionAlreadyOpen_ExceptionPropagatesWithoutRollingBack()
+    {
+        Mock<IUnitOfWork> mockUnitOfWork = new();
+        mockUnitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+
+        Func<Task> act = () => UnitOfWorkExtensions.ExecuteInTransactionAsync(
+            mockUnitOfWork.Object, _ => throw new InvalidOperationException("boom"), _logger.Object);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        mockUnitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    #endregion
+
     #region ExecuteInTransactionAsync Tests
 
     [Fact]

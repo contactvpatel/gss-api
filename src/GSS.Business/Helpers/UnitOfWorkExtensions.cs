@@ -12,7 +12,8 @@ public static class UnitOfWorkExtensions
     /// <summary>
     /// Runs the operation in a transaction: commit when it completes, rollback on exception. For operations that can
     /// fail with a <see cref="Result{T}"/> (composed service calls), use the <see cref="Result{T}"/> overload, which also
-    /// rolls back a failed result.
+    /// rolls back a failed result. When the scope already has a transaction (an <c>[Idempotent]</c> request's), the
+    /// operation joins it: the owner commits or rolls back.
     /// </summary>
     public static Task ExecuteInTransactionAsync(
         this IUnitOfWork unitOfWork,
@@ -31,7 +32,9 @@ public static class UnitOfWorkExtensions
     /// <summary>
     /// Runs the operation in a transaction and commits only when it returns a successful result. A failed, not-found
     /// or conflict result is rolled back and returned as is, so composed services stay all or nothing without throwing
-    /// (a thrown business failure would be a 500). An exception also rolls back.
+    /// (a thrown business failure would be a 500). An exception also rolls back. When the scope already has a
+    /// transaction (an <c>[Idempotent]</c> request's), the operation joins it and returns its result: the owner
+    /// commits a 2xx response and rolls back anything else.
     /// </summary>
     public static async Task<Result<T>> ExecuteInTransactionAsync<T>(
         this IUnitOfWork unitOfWork,
@@ -50,8 +53,9 @@ public static class UnitOfWorkExtensions
     }
 
     /// <summary>
-    /// Begin, run, then commit when the operation returns true, else roll back. Begin is outside the try so a nested
-    /// call cannot roll back the caller's transaction. After an exception a rollback failure is logged, not thrown, so
+    /// Begin, run, then commit when the operation returns true, else roll back. Nested transactions are not
+    /// supported, so inside an open transaction the operation just runs and the owner decides its fate. Begin is
+    /// outside the try so a failed begin cannot roll back anyone's transaction. After an exception a rollback failure is logged, not thrown, so
     /// the original exception surfaces. Rollback uses CancellationToken.None: it runs even when the request was cancelled.
     /// </summary>
     private static async Task RunAsync(
@@ -62,6 +66,13 @@ public static class UnitOfWorkExtensions
     {
         ArgumentNullException.ThrowIfNull(unitOfWork);
         ArgumentNullException.ThrowIfNull(logger);
+
+        if (unitOfWork.HasActiveTransaction)
+        {
+            // An exception propagates to the owner, which rolls back.
+            await operation(cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         await unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 

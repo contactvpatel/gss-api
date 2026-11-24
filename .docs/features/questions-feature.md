@@ -1,0 +1,100 @@
+# Questions Feature
+
+[← Back to README](../README.md)
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Data Model](#data-model)
+- [Endpoints](#endpoints)
+- [Business Rules](#business-rules)
+- [Authorization and Department Scoping](#authorization-and-department-scoping)
+- [Code Map](#code-map)
+- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
+- [Testing](#testing)
+- [Known Limits](#known-limits)
+- [References](#references)
+
+---
+
+## Overview
+
+A question is the unit a survey template is built from. It has a text, a question type and one owning department. This slice replaces `QuestionController` of the legacy MVC app with a REST resource at `api/v1/questions`. It follows the same conventions as the section slice ([sections-feature.md](sections-feature.md)).
+
+## Data Model
+
+The feature uses existing `dbo` tables (migration `GSS-002`); it adds no migration.
+
+| Table | Use |
+| --- | --- |
+| `dbo.Question` | The resource. `Name` is `nvarchar(512)`; `QuestionTypeId` is a `dbo.Code` ID; `DepartmentId` is an MIS department (no foreign key). `LanguageMetadata` (`nvarchar(max)`) holds the translations as legacy JSON, e.g. `{"gu":{"Name":"..."}}`. |
+| `dbo.Code`, `dbo.CodeGroup` | Read only: the codes of the `QuestionTypeId` group are the question types. |
+| `dbo.Response`, `dbo.QuestionResponse` | Written only for a single-checkbox question (see [Business Rules](#business-rules)). |
+
+## Endpoints
+
+All routes are versioned (`api/v{version}/questions`) and return the `Response<T>` envelope. Each action needs an authenticated user, the four `x-app-*` caller headers and the ASM permission shown.
+
+| Method and route | ASM permission (module `QUE`) | Success | Errors |
+| --- | --- | --- | --- |
+| `GET /questions` | View | 200, list ordered by text (`[]` if none); `[ClientCache]` | 403 |
+| `GET /questions/types` | View | 200, question types in display order; `[ClientCache]` | 403 |
+| `GET /questions/{id}` | View | 200; `[ClientCache]` | 403, 404 |
+| `POST /questions` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
+| `PUT /questions/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
+| `DELETE /questions/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
+
+Not exposed: PATCH, batch create/update/delete and paging.
+
+## Business Rules
+
+Enforced in `QuestionService` through the `EntityServiceBase` hooks, so every write path runs them:
+
+- **Question type exists** (create, update): the type ID must be an active code of the `QuestionTypeId` group, else 400.
+- **Unique text** (create, update): no other active question of the same department **and** question type has the text, else 409. On update the rule runs on the values the row will have and ignores the row itself.
+- **Delete guard**: a question used by a non-deleted `dbo.SurveyTemplate` row cannot be deleted, else 409.
+- **Validation**: `Name` required up to 512 characters, `QuestionTypeId > 0`, `DepartmentId > 0`; on update each field is checked only when present.
+- **Translations** (`translations` on create, update and read): a map of language code to `{ name }`. Only `gu` is supported, `name` is required up to 512 characters. The API stores the legacy JSON shape, so the legacy app still reads it. On update, omitted or null keeps the stored translations and `{}` removes them. Unreadable stored JSON reads as no translations.
+- **Single-checkbox options**: `POST` goes through `CreateWithOptionsAsync`. For the `Single Checkbox` type it creates the department's `Checked` and `Unchecked` responses (reusing an existing active response of that name) and links them to the question with display order 1 and 2, in the same transaction as the question. Updating the type later does not add or remove options.
+
+## Authorization and Department Scoping
+
+The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm it in ASM before deploying. Scoping is identical to sections: callers work in their manageable departments (own plus ASM-granted), another department's question answers 404, and a department outside the caller's answers 404 on create and move.
+
+## Code Map
+
+| Layer | File |
+| --- | --- |
+| Core | [Question.cs](../../src/GSS.Core/Entities/Question.cs), [Response.cs](../../src/GSS.Core/Entities/Response.cs), [QuestionResponse.cs](../../src/GSS.Core/Entities/QuestionResponse.cs), [IQuestionRepository.cs](../../src/GSS.Core/Interfaces/IQuestionRepository.cs) |
+| Business | [QuestionService.cs](../../src/GSS.Business/Services/QuestionService.cs), [DTOs](../../src/GSS.Business/DTOs/QuestionDto.cs), [validators](../../src/GSS.Business/Validators/CreateQuestionDtoValidator.cs), [QuestionMappingConfig.cs](../../src/GSS.Business/Mappings/QuestionMappingConfig.cs) |
+| Infrastructure | [QuestionRepository.cs](../../src/GSS.Infrastructure/Repositories/QuestionRepository.cs), [ResponseRepository.cs](../../src/GSS.Infrastructure/Repositories/ResponseRepository.cs), [QuestionResponseRepository.cs](../../src/GSS.Infrastructure/Repositories/QuestionResponseRepository.cs) |
+| Api | [QuestionController.cs](../../src/GSS.Api/Controllers/QuestionController.cs), `ModuleCode.Questions` in [AsmPermission.cs](../../src/GSS.Api/Authorization/AsmPermission.cs) |
+
+## Differences from the Legacy MVC Controller
+
+| Legacy action | API |
+| --- | --- |
+| `Index` | `GET /questions`, scoped by the caller's departments; the question type name comes from `GET /questions/types` |
+| `Editor(id)` GET (form, type and department dropdowns) | `GET /questions/{id}` plus `GET /questions/types`; departments come from MIS |
+| `Editor` POST (create when id is 0, else update) | Separate `POST` and `PUT`; the audit user is the authenticated user |
+| `Delete` returning `ok` / `error` text | `DELETE` with 204, 404 or 409; refuses a question used by active survey templates |
+| `Validate` returning `ok` / `error` text | Duplicate check runs inside create and update (409) |
+| Create needed both Create and Update rights | Each action needs only its own permission |
+
+## Testing
+
+- Unit: `QuestionServiceTests` (rules, single-checkbox options) and `QuestionControllerTests` (department scoping and result mapping); `MapsterConfigurationTests` compiles the strict mappings.
+- Architecture: `RepositorySqlTests` checks the repositories build SQL from constants.
+- There is no repository integration test for questions yet.
+
+## Known Limits
+
+- **No database uniqueness**: the unique-text rule is checked in the service; two concurrent creates can both pass.
+- **The delete guard is not atomic**: a survey template created between the check and the delete is not caught.
+- **Question responses are not managed here**: editing a question's options is a separate module (legacy `QuestionResponse`).
+
+## References
+
+- [sections-feature.md](sections-feature.md) for the sibling slice this follows
+- [asm-authorization.md](../architecture/asm-authorization.md) for `[AsmAuthorize]` and the caller headers
+- [api-response-formats.md](../standards/api-response-formats.md) for the response envelope

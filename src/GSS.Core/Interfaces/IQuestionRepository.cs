@@ -1,0 +1,26 @@
+using GSS.Core.Entities;
+using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
+
+namespace GSS.Core.Interfaces;
+
+/// <summary>
+/// <see cref="Question"/> data access.
+/// </summary>
+public interface IQuestionRepository : IRepository<Question>
+{
+    /// <summary>Active questions owned by the departments, ordered by name then ID.</summary>
+    Task<IReadOnlyList<Question>> GetByDepartmentsAsync(IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>True if another active question of the department and type has the text (<paramref name="excludeId"/>: the one being edited, 0 for a new one).</summary>
+    Task<bool> ExistsAsync(string name, int departmentId, int questionTypeId, int excludeId, CancellationToken cancellationToken = default);
+
+    /// <summary>The given question IDs used by at least one active survey template.</summary>
+    Task<IReadOnlyList<int>> FindIdsWithActiveSurveyTemplatesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
+
+    /// <summary>True if the active question belongs to one of the departments.</summary>
+    Task<bool> IsInDepartmentsAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The active question types (the <c>QuestionTypeId</c> code group), by display order then name.</summary>
+    Task<IReadOnlyList<QuestionType>> GetQuestionTypesAsync(CancellationToken cancellationToken = default);
+}

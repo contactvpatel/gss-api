@@ -1,0 +1,194 @@
+using FluentAssertions;
+using GSS.Business.DTOs;
+using GSS.Business.Services;
+using GSS.Core.Entities;
+using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
+using GSS.UnitTests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Xunit;
+
+namespace GSS.UnitTests.Business.Services;
+
+[Trait("Category", TestCategories.Unit)]
+public class QuestionServiceTests
+{
+    private const int TextBoxType = 46;
+    private const int SingleCheckBoxType = 66;
+
+    private readonly Mock<IQuestionRepository> _repository = new();
+    private readonly Mock<IResponseRepository> _responses = new();
+    private readonly Mock<IQuestionResponseRepository> _questionResponses = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly QuestionService _service;
+
+    public QuestionServiceTests()
+    {
+        _service = new QuestionService(
+            _repository.Object, _responses.Object, _questionResponses.Object, _unitOfWork.Object, NullLogger<QuestionService>.Instance);
+        _repository.Setup(r => r.GetQuestionTypesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new QuestionType { CodeId = TextBoxType, Name = "Text Box" },
+                new QuestionType { CodeId = SingleCheckBoxType, Name = "Single Checkbox" }
+            ]);
+        _repository.Setup(r => r.ExistsAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _repository.Setup(r => r.AddAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()))
+            .Callback<Question, CancellationToken>((e, _) => e.QuestionId = 7)
+            .ReturnsAsync((Question e, CancellationToken _) => e);
+        _responses.Setup(r => r.AddAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()))
+            .Callback<Response, CancellationToken>((e, _) => e.ResponseId = e.Name == "Checked" ? 100 : 101)
+            .ReturnsAsync((Response e, CancellationToken _) => e);
+    }
+
+    [Fact]
+    public async Task CreateAsync_Valid_ReturnsDtoWithTheNewIdentity()
+    {
+        var result = await _service.CreateAsync(new CreateQuestionDto { Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(new QuestionDto { QuestionId = 7, Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
+    }
+
+    [Fact]
+    public async Task CreateAsync_UnknownQuestionType_IsInvalid()
+    {
+        var result = await _service.CreateAsync(new CreateQuestionDto { Name = "Age?", QuestionTypeId = 999, DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeFalse();
+        result.IsConflict.Should().BeFalse();
+        _repository.Verify(r => r.AddAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_DuplicateInDepartmentAndType_IsAConflict()
+    {
+        _repository.Setup(r => r.ExistsAsync("Age?", 30, TextBoxType, 0, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _service.CreateAsync(new CreateQuestionDto { Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
+
+        result.IsConflict.Should().BeTrue();
+        _repository.Verify(r => r.AddAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NullFields_KeepTheCurrentValues()
+    {
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Question { QuestionId = 5, DepartmentId = 30, QuestionTypeId = TextBoxType, Name = "Age?" });
+
+        var result = await _service.UpdateAsync(5, new UpdateQuestionDto { DepartmentId = 31 });
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(new QuestionDto { QuestionId = 5, DepartmentId = 31, QuestionTypeId = TextBoxType, Name = "Age?" });
+        _repository.Verify(r => r.ExistsAsync("Age?", 31, TextBoxType, 5, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithTranslations_StoresTheLegacyJson()
+    {
+        var result = await _service.CreateAsync(new CreateQuestionDto
+        {
+            Name = "Age?",
+            QuestionTypeId = TextBoxType,
+            DepartmentId = 30,
+            Translations = new Dictionary<string, QuestionTranslationDto> { ["gu"] = new() { Name = "ઉંમર?" } }
+        });
+
+        result.Value!.Translations!["gu"].Name.Should().Be("ઉંમર?");
+        _repository.Verify(r => r.AddAsync(It.Is<Question>(e => e.LanguageMetadata!.Contains("\"Name\"")), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NullTranslationsKeepThem_EmptyOnesClearThem()
+    {
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Question { QuestionId = 5, DepartmentId = 30, QuestionTypeId = TextBoxType, Name = "Age?", LanguageMetadata = "{\"gu\":{\"Name\":\"x\"}}" });
+
+        var kept = await _service.UpdateAsync(5, new UpdateQuestionDto { Name = "Age??" });
+        kept.Value!.Translations!["gu"].Name.Should().Be("x");
+
+        var cleared = await _service.UpdateAsync(5, new UpdateQuestionDto { Translations = new Dictionary<string, QuestionTranslationDto>() });
+        cleared.Value!.Translations.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_UsedBySurveyTemplates_IsAConflict()
+    {
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Question { QuestionId = 5, DepartmentId = 30, QuestionTypeId = TextBoxType, Name = "Age?" });
+        _repository.Setup(r => r.FindIdsWithActiveSurveyTemplatesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([5]);
+
+        var result = await _service.DeleteAsync(5);
+
+        result.IsConflict.Should().BeTrue();
+        _repository.Verify(r => r.DeleteAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateWithOptionsAsync_OtherType_CreatesNoOptions()
+    {
+        var result = await _service.CreateWithOptionsAsync(new CreateQuestionDto { Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+        _unitOfWork.Verify(u => u.BeginTransactionAsync(It.IsAny<System.Data.IsolationLevel>(), It.IsAny<CancellationToken>()), Times.Never);
+        _questionResponses.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateWithOptionsAsync_SingleCheckBox_CreatesCheckedAndUncheckedInOneTransaction()
+    {
+        IReadOnlyList<QuestionResponse>? links = null;
+        _questionResponses.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<QuestionResponse>, CancellationToken>((l, _) => links = l)
+            .Returns(Task.CompletedTask);
+
+        var result = await _service.CreateWithOptionsAsync(new CreateQuestionDto { Name = "Agree?", QuestionTypeId = SingleCheckBoxType, DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+        links.Should().NotBeNull();
+        links!.Select(l => (l.QuestionId, l.ResponseId, l.DisplayOrder)).Should().Equal((7, 100, 1), (7, 101, 2));
+        _unitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateWithOptionsAsync_SingleCheckBox_ReusesAnExistingResponse()
+    {
+        _responses.Setup(r => r.FindByNameAsync("Checked", 30, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Response { ResponseId = 55, Name = "Checked", DepartmentId = 30 });
+
+        await _service.CreateWithOptionsAsync(new CreateQuestionDto { Name = "Agree?", QuestionTypeId = SingleCheckBoxType, DepartmentId = 30 });
+
+        _responses.Verify(r => r.AddAsync(It.Is<Response>(e => e.Name == "Checked"), It.IsAny<CancellationToken>()), Times.Never);
+        _responses.Verify(r => r.AddAsync(It.Is<Response>(e => e.Name == "Unchecked"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateWithOptionsAsync_InsideAnOpenTransaction_JoinsItWithoutBeginningAnother()
+    {
+        _unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+
+        var result = await _service.CreateWithOptionsAsync(new CreateQuestionDto { Name = "Agree?", QuestionTypeId = SingleCheckBoxType, DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+        _unitOfWork.Verify(u => u.BeginTransactionAsync(It.IsAny<System.Data.IsolationLevel>(), It.IsAny<CancellationToken>()), Times.Never);
+        _unitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _questionResponses.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateWithOptionsAsync_SingleCheckBoxDuplicate_RollsBackWithoutOptions()
+    {
+        _repository.Setup(r => r.ExistsAsync("Agree?", 30, SingleCheckBoxType, 0, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _service.CreateWithOptionsAsync(new CreateQuestionDto { Name = "Agree?", QuestionTypeId = SingleCheckBoxType, DepartmentId = 30 });
+
+        result.IsConflict.Should().BeTrue();
+        _unitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _questionResponses.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+}
