@@ -34,6 +34,7 @@ public static class DependencyInjection
         // Questions
         services.AddScoped<IQuestionService, QuestionService>();
         services.AddScoped<IResponseService, ResponseService>();
+        services.AddScoped<IQuestionResponseService, QuestionResponseService>();
 
         // Survey Sub Types
         services.AddScoped<ISurveySubTypeService, SurveySubTypeService>();

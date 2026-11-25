@@ -27,6 +27,7 @@ public partial class DocumentationTests
         "architecture/service-registration-layering.md",
         "architecture/sso-authentication.md",
         "architecture/validation-filter.md",
+        "features/question-responses-feature.md",
         "features/questions-feature.md",
         "features/regular-expressions-feature.md",
         "features/responses-feature.md",

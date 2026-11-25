@@ -12,7 +12,8 @@ public enum ModuleCode
     [Description("SECT")] Sections,
     [Description("REGX")] RegularExpressions,
     [Description("QUE")] Questions,
-    [Description("RES")] Responses
+    [Description("RES")] Responses,
+    [Description("QUERES")] QuestionsResponses
 }
 
 /// <summary>ASM access flags.</summary>

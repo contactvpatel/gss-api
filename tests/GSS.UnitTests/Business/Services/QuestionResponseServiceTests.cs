@@ -1,0 +1,176 @@
+using FluentAssertions;
+using GSS.Business.DTOs;
+using GSS.Business.Services;
+using GSS.Core.Entities;
+using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
+using GSS.UnitTests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Xunit;
+
+namespace GSS.UnitTests.Business.Services;
+
+[Trait("Category", TestCategories.Unit)]
+public class QuestionResponseServiceTests
+{
+    private const int DropDownType = 1;
+    private const int TextBoxType = 2;
+
+    private readonly Mock<IQuestionResponseRepository> _links = new();
+    private readonly Mock<IQuestionRepository> _questions = new();
+    private readonly Mock<IResponseRepository> _responses = new();
+    private readonly QuestionResponseService _service;
+
+    public QuestionResponseServiceTests()
+    {
+        // Active transaction: the operation runs inline and the owner (not under test) decides its fate.
+        Mock<IUnitOfWork> unitOfWork = new();
+        unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+
+        _service = new QuestionResponseService(_links.Object, _questions.Object, _responses.Object, unitOfWork.Object, NullLogger<QuestionResponseService>.Instance);
+
+        _questions.Setup(q => q.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Question { QuestionId = 5, Name = "Pick one", DepartmentId = 30, QuestionTypeId = DropDownType });
+        _questions.Setup(q => q.GetByIdAsync(6, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Question { QuestionId = 6, DepartmentId = 30, QuestionTypeId = TextBoxType });
+        _questions.Setup(q => q.GetQuestionTypesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new QuestionType { CodeId = DropDownType, Name = "Drop Down" },
+            new QuestionType { CodeId = TextBoxType, Name = "Text Box" }
+        ]);
+        _responses.Setup(r => r.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new Response { ResponseId = 10, DepartmentId = 30, Name = "Yes" },
+            new Response { ResponseId = 11, DepartmentId = 30, Name = "No" },
+            new Response { ResponseId = 12, DepartmentId = 30, Name = "N/A" }
+        ]);
+        _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _questions.Setup(q => q.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new Question { QuestionId = 5, Name = "Pick one", DepartmentId = 30, QuestionTypeId = DropDownType },
+            new Question { QuestionId = 8, Name = "Pick more", DepartmentId = 30, QuestionTypeId = DropDownType }
+        ]);
+    }
+
+    [Fact]
+    public async Task CreateAsync_Valid_AddsLinksInTheOrderSent()
+    {
+        // Empty before the write; the answer is read back after it.
+        _links.SetupSequence(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([])
+            .ReturnsAsync(
+            [
+                new QuestionResponse { QuestionResponseId = 1, QuestionId = 5, ResponseId = 11, DisplayOrder = 1 },
+                new QuestionResponse { QuestionResponseId = 2, QuestionId = 5, ResponseId = 10, DisplayOrder = 2 }
+            ]);
+
+        var result = await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [11, 10] });
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Match<QuestionResponseDto>(d => d.Question == "Pick one" && d.QuestionType == "Drop Down" && d.DepartmentId == 30
+            && d.ResponseIds.SequenceEqual(new[] { 11, 10 }) && d.ResponseNames.SequenceEqual(new[] { "No", "Yes" }));
+        _links.Verify(l => l.AddRangeAsync(
+            It.Is<IReadOnlyList<QuestionResponse>>(x => x.Count == 2
+                && x[0].ResponseId == 11 && x[0].DisplayOrder == 1
+                && x[1].ResponseId == 10 && x[1].DisplayOrder == 2),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_QuestionAlreadyHasResponses_IsAConflict()
+    {
+        _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new QuestionResponse { QuestionResponseId = 1, QuestionId = 5, ResponseId = 10, DisplayOrder = 1 }]);
+
+        var result = await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [11] });
+
+        result.IsConflict.Should().BeTrue();
+        _links.Verify(l => l.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_TypeWithoutOptions_Fails()
+    {
+        var result = await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 6, ResponseIds = [10] });
+
+        result.IsFailure.Should().BeTrue();
+        result.IsConflict.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CreateAsync_ResponseOfAnotherDepartment_Fails()
+    {
+        var result = await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [10, 99] });
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Contain("99");
+    }
+
+    [Fact]
+    public async Task CreateAsync_UnknownQuestion_IsNotFound()
+    {
+        var result = await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 404, ResponseIds = [10] });
+
+        result.IsNotFound.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ReplacesTheSet_RemovesReordersAndAdds()
+    {
+        QuestionResponse keep = new() { QuestionResponseId = 1, QuestionId = 5, ResponseId = 10, DisplayOrder = 1 };
+        QuestionResponse drop = new() { QuestionResponseId = 2, QuestionId = 5, ResponseId = 11, DisplayOrder = 2 };
+        _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync([keep, drop]);
+        _links.Setup(l => l.UpdateRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        // 12 is new and first, 10 moves from position 1 to 2, 11 is left out.
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [12, 10] });
+
+        result.IsSuccess.Should().BeTrue();
+        _links.Verify(l => l.DeleteRangeAsync(It.Is<IReadOnlyList<QuestionResponse>>(x => x.Single() == drop), It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(l => l.UpdateRangeAsync(It.Is<IReadOnlyList<QuestionResponse>>(x => x.Single() == keep && keep.DisplayOrder == 2), It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(l => l.AddRangeAsync(
+            It.Is<IReadOnlyList<QuestionResponse>>(x => x.Single().ResponseId == 12 && x.Single().DisplayOrder == 1),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_QuestionWithoutResponses_IsNotFound()
+    {
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [10] });
+
+        result.IsNotFound.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesEveryLink_AndSucceedsWhenThereAreNone()
+    {
+        QuestionResponse link = new() { QuestionResponseId = 1, QuestionId = 5, ResponseId = 10, DisplayOrder = 1 };
+        _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync([link]);
+        _links.Setup(l => l.GetByQuestionAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        (await _service.DeleteAsync(5)).IsSuccess.Should().BeTrue();
+        (await _service.DeleteAsync(7)).IsSuccess.Should().BeTrue();
+
+        _links.Verify(l => l.DeleteRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetByDepartmentsAsync_GroupsLinksPerQuestion_InDisplayOrder()
+    {
+        _links.Setup(l => l.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new QuestionResponse { QuestionResponseId = 1, QuestionId = 5, ResponseId = 10, DisplayOrder = 2 },
+            new QuestionResponse { QuestionResponseId = 2, QuestionId = 5, ResponseId = 11, DisplayOrder = 1 },
+            new QuestionResponse { QuestionResponseId = 3, QuestionId = 8, ResponseId = 12, DisplayOrder = 1 }
+        ]);
+
+        var result = await _service.GetByDepartmentsAsync([30]);
+
+        result.Should().HaveCount(2);
+        result[0].Should().Match<QuestionResponseDto>(d => d.QuestionId == 5 && d.Question == "Pick one" && d.QuestionType == "Drop Down"
+            && d.DepartmentId == 30 && d.ResponseIds.SequenceEqual(new[] { 11, 10 }) && d.ResponseNames.SequenceEqual(new[] { "No", "Yes" }));
+        result[1].ResponseNames.Should().Equal("N/A");
+    }
+}
