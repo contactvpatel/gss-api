@@ -1,0 +1,22 @@
+using GSS.Business.DTOs;
+using GSS.Business.Models;
+
+namespace GSS.Business.Services.Interfaces;
+
+/// <summary>
+/// Surveys and their basic information.
+/// </summary>
+public interface ISurveyService : IEntityService<SurveyDto, CreateSurveyDto, UpdateSurveyDto>
+{
+    /// <summary>Gets the surveys of the departments, by name.</summary>
+    Task<IReadOnlyList<SurveyDto>> GetByDepartmentsAsync(IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets one survey with its survey type and names; NotFound when it does not exist.</summary>
+    Task<Result<SurveyDto>> GetDetailAsync(int surveyId, CancellationToken cancellationToken = default);
+
+    /// <summary>True if the survey (deleted or not) belongs to one of the departments.</summary>
+    Task<bool> IsInDepartmentsAsync(int surveyId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the values of the survey pickers.</summary>
+    Task<SurveyLookupsDto> GetLookupsAsync(CancellationToken cancellationToken = default);
+}
