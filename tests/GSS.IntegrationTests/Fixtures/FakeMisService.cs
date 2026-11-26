@@ -65,10 +65,23 @@ public sealed class FakeMisService : IMisService
         return List(new RoleModel { Id = Primary, Name = "Lead" }, new RoleModel { Id = Secondary, Name = "Helper" });
     }
 
+    /// <summary>One primary holder at <see cref="Center"/> (none at <see cref="OtherCenter"/>) and one helper above it.</summary>
     public Task<IReadOnlyList<MisOwnerPositionModel>> GetOwnerPositionsAsync(
         IReadOnlyList<int> roleIds, CancellationToken cancellationToken = default)
     {
-        throw new NotSupportedException();
+        MisOwnerPositionModel[] positions =
+        [
+            new()
+            {
+                PositionId = 1,
+                RoleId = Primary,
+                EntityId = Center,
+                PersonId = 900,
+                AssignedEntities = [new() { HierarchyName = "/North/North Center" }]
+            },
+            new() { PositionId = 2, RoleId = Secondary, PersonId = 901, AssignedEntities = [new() { HierarchyName = "/North" }] }
+        ];
+        return List([.. positions.Where(p => roleIds.Contains(p.RoleId))]);
     }
 
     public Task<IReadOnlyList<RoleTypeModel>> GetAllRoleTypesAsync(int divisionId, CancellationToken cancellationToken = default)
