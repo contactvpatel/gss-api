@@ -1,0 +1,123 @@
+using GSS.Business.DTOs;
+using GSS.Business.Models;
+using GSS.Core.Entities;
+
+namespace GSS.Business.Helpers;
+
+/// <summary>
+/// How a survey's questions form rows of one or two, and what a saved layout may look like. Stored as
+/// <c>QuestionOrder</c> (across the survey), <c>SectionId</c> and <c>LayoutRow</c>; a section has no order of its own.
+/// </summary>
+public static class SurveyLayout
+{
+    private const int MaxQuestionsPerRow = 2;
+
+    /// <summary>
+    /// The rows of the templates, in survey order. Tolerates legacy data and legacy edits: a question joins the row
+    /// before it only when that row holds one question with the same non-null <c>LayoutRow</c> and the same section.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<SurveyTemplate>> ToRows(IReadOnlyList<SurveyTemplate> templates)
+    {
+        ArgumentNullException.ThrowIfNull(templates);
+
+        List<List<SurveyTemplate>> rows = [];
+        foreach (var template in templates.OrderBy(t => t.QuestionOrder).ThenBy(t => t.SurveyTemplateId))
+        {
+            var last = rows.Count == 0 ? null : rows[^1];
+            if (last is { Count: < MaxQuestionsPerRow }
+                && template.LayoutRow is not null
+                && last[0].LayoutRow == template.LayoutRow
+                && last[0].SectionId == template.SectionId)
+            {
+                last.Add(template);
+            }
+            else
+            {
+                rows.Add([template]);
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// What is wrong with a layout (rows of one or two, already validated), or null: it names each of the survey's
+    /// questions exactly once (else the survey changed meanwhile), keeps a section's rows together, and uses a section
+    /// of the department or the one its questions already have.
+    /// </summary>
+    public static RuleViolation? Check(
+        SurveyLayoutDto layout, IReadOnlyList<SurveyTemplate> current, IReadOnlySet<int> departmentSectionIds)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(departmentSectionIds);
+
+        var byId = current.ToDictionary(t => t.SurveyTemplateId);
+        int[] ids = [.. layout.Rows.SelectMany(r => r.SurveyTemplateIds)];
+        if (ids.Length != byId.Count || ids.Distinct().Count() != ids.Length || !ids.All(byId.ContainsKey))
+        {
+            return RuleViolation.Conflict("The survey's questions changed. Reload and try again.");
+        }
+
+        HashSet<int?> finishedSections = [];
+        for (int i = 1; i < layout.Rows.Count; i++)
+        {
+            int? previous = layout.Rows[i - 1].SectionId;
+            int? section = layout.Rows[i].SectionId;
+            if (section == previous)
+            {
+                continue;
+            }
+
+            finishedSections.Add(previous);
+            if (finishedSections.Contains(section))
+            {
+                return RuleViolation.Invalid("The rows of a section must follow each other.");
+            }
+        }
+
+        foreach (var row in layout.Rows)
+        {
+            if (row.SectionId is { } sectionId
+                && !departmentSectionIds.Contains(sectionId)
+                && row.SurveyTemplateIds.Any(id => byId[id].SectionId != sectionId))
+            {
+                return RuleViolation.Invalid($"Section {sectionId} does not exist in the survey's department.");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Applies a checked layout to the templates and returns the ones whose stored values changed.</summary>
+    public static IReadOnlyList<SurveyTemplate> Apply(SurveyLayoutDto layout, IReadOnlyList<SurveyTemplate> current)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(current);
+
+        var byId = current.ToDictionary(t => t.SurveyTemplateId);
+        List<SurveyTemplate> changed = [];
+        int order = 0;
+        for (int i = 0; i < layout.Rows.Count; i++)
+        {
+            var row = layout.Rows[i];
+            int? layoutRow = row.SurveyTemplateIds.Count == MaxQuestionsPerRow ? i + 1 : null;
+            foreach (int id in row.SurveyTemplateIds)
+            {
+                var template = byId[id];
+                order++;
+                if (template.QuestionOrder == order && template.LayoutRow == layoutRow && template.SectionId == row.SectionId)
+                {
+                    continue;
+                }
+
+                template.QuestionOrder = order;
+                template.LayoutRow = layoutRow;
+                template.SectionId = row.SectionId;
+                changed.Add(template);
+            }
+        }
+
+        return changed;
+    }
+}
