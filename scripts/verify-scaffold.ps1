@@ -76,6 +76,11 @@ $allowedSqlArtifacts = @(
     'src/GSS.Infrastructure/DbUp/Migrations/20261121-100000-GSS-002-Survey-Tables.sql',
     'src/GSS.Infrastructure/DbUp/Migrations/20261121-100100-GSS-003-Survey-View-Functions.sql',
     'src/GSS.Infrastructure/DbUp/Migrations/20261121-100200-GSS-004-Survey-Procedures.sql',
+    # Survey reference-data seeds, one per environment.
+    'src/GSS.Infrastructure/DbUp/Seeds/Development/20261121-110000-GSS-005-Survey-Reference-Data.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/QA/20261121-110000-GSS-005-Survey-Reference-Data.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/UAT/20261121-110000-GSS-005-Survey-Reference-Data.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/Production/20261121-110000-GSS-005-Survey-Reference-Data.sql',
     # Survey question layout column.
     'src/GSS.Infrastructure/DbUp/Migrations/20261126-120000-GSS-006-SurveyTemplate-LayoutRow.sql'
 )

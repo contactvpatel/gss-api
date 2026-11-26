@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;
+using GSS.Api.Authorization;
 using GSS.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace GSS.IntegrationTests.API;
@@ -297,7 +300,12 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
         }
 
         mismatched.Should().BeEmpty();
-        withHeaders.Should().Be(13, "the [RequiresCallerHeaders] MIS operations (7) and the [AsmAuthorize] survey sub-type operations (6) check the headers today");
+        int marked = Factory.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>().ApiDescriptionGroups.Items
+            .Where(group => group.GroupName == "v1")
+            .SelectMany(group => group.Items)
+            .Count(api => api.ActionDescriptor.EndpointMetadata.Any(m => m is AsmAuthorizeAttribute or RequiresCallerHeadersAttribute));
+        marked.Should().BePositive();
+        withHeaders.Should().Be(marked, "exactly the [AsmAuthorize] and [RequiresCallerHeaders] operations check the headers");
     }
 
     [Theory]

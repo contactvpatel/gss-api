@@ -19,8 +19,9 @@ public class TransactionApiTests
     public void TransactionInterfaces_ExposeOnlyAsyncOperations(Type type)
     {
         string[] blocking = [.. type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-            // GetCurrentTransaction and EnterCommand do no I/O.
-            .Where(m => m.Name is not ("GetCurrentTransaction" or "EnterCommand") && !typeof(Task).IsAssignableFrom(m.ReturnType))
+            // GetCurrentTransaction, EnterCommand and HasActiveTransaction do no I/O.
+            .Where(m => m.Name is not ("GetCurrentTransaction" or "EnterCommand" or "get_HasActiveTransaction")
+                && !typeof(Task).IsAssignableFrom(m.ReturnType))
             .Select(m => m.Name)];
 
         blocking.Should().BeEmpty(because: "transaction I/O must not block a request thread");
