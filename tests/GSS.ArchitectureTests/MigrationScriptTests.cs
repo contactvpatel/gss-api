@@ -30,6 +30,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261121-100000-GSS-002-Survey-Tables.sql", "7662965314b3a59a9c9f69cee73ca84d43e6d178351c8da93fc53139b5a0043c"),
         ("Migrations.20261121-100100-GSS-003-Survey-View-Functions.sql", "e93c08470af44202a139a1b3133896b5d3993121d32d64bdf727e9b89ee2d0a8"),
         ("Migrations.20261121-100200-GSS-004-Survey-Procedures.sql", "f2c6ed2e7a14c4a4fe3321769cc316bac82fa9df980887ff0a018a2d2cc7dfc4"),
+        // Side-by-side question layout: one nullable column.
+        ("Migrations.20261126-120000-GSS-006-SurveyTemplate-LayoutRow.sql", "d218ed01dc7b8372bdaec86534f426ccf8377d65a1e16d9ba867efddcc542ad1"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

@@ -75,7 +75,9 @@ $allowedSqlArtifacts = @(
     # Production survey schema copy.
     'src/GSS.Infrastructure/DbUp/Migrations/20261121-100000-GSS-002-Survey-Tables.sql',
     'src/GSS.Infrastructure/DbUp/Migrations/20261121-100100-GSS-003-Survey-View-Functions.sql',
-    'src/GSS.Infrastructure/DbUp/Migrations/20261121-100200-GSS-004-Survey-Procedures.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261121-100200-GSS-004-Survey-Procedures.sql',
+    # Survey question layout column.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261126-120000-GSS-006-SurveyTemplate-LayoutRow.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts
