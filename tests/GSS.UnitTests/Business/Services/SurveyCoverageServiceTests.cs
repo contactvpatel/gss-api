@@ -71,7 +71,7 @@ public class SurveyCoverageServiceTests
             .ReturnsAsync((int _, IReadOnlyList<int> parents, int level, IReadOnlyList<int> types, CancellationToken _) =>
             {
                 _childCalls.Add(([.. parents], level, [.. types]));
-                return [Entity(level * 100, level, 40, "child")];
+                return [Entity(level == Zone ? 80 : 30, level, 40, "child"), Entity(999, level, 40, "new in MIS")];
             });
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
@@ -185,15 +185,15 @@ public class SurveyCoverageServiceTests
     {
         var options = await OptionsAsync(new SurveyCoverageSelectionDto { RegionIds = [20], CenterTypeIds = [40] });
 
-        options.Centers.Select(c => c.Id).Should().Equal(Center * 100);
+        options.Centers.Select(c => c.Id).Should().Equal(30);
         _childCalls.Should().ContainSingle().Which.Should()
             .BeEquivalentTo((Parents: new[] { 20 }, Level: Center, Types: new[] { 40 }));
     }
 
     [Theory]
-    [InlineData("centers", "30", Zone * 100)]
-    [InlineData("types", "31", Zone * 100)]
-    [InlineData("regions", "20", Zone * 100)]
+    [InlineData("centers", "30", 80)]
+    [InlineData("types", "31", 80)]
+    [InlineData("regions", "20", 80)]
     [InlineData("nothing", "", 80)]
     public async Task GetOptionsAsync_ZoneLevel_Narrowing(string picked, string parents, int zoneId)
     {
@@ -212,6 +212,17 @@ public class SurveyCoverageServiceTests
         string asked = string.Join(',', _childCalls.Where(c => c.Level == Zone).SelectMany(c => c.Parents));
         asked.Should().Be(parents);
         _childCalls.Where(c => c.Level == Zone).SelectMany(c => c.Types).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetOptionsAsync_ChildMissingFromTheCachedEntities_IsNotOffered()
+    {
+        _storedSchedules[0].GeoLevelId = Zone;
+
+        var options = await OptionsAsync(new SurveyCoverageSelectionDto { RegionIds = [20] });
+
+        options.Centers.Select(c => c.Id).Should().Equal(30);
+        options.Zones.Select(z => z.Id).Should().Equal(80);
     }
 
     [Theory]

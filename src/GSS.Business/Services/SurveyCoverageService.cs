@@ -236,6 +236,8 @@ public class SurveyCoverageService(
         CancellationToken cancellationToken)
     {
         var entities = await misService.GetEntitiesAsync(divisionId, cancellationToken).ConfigureAwait(false);
+        // A POST accepts only entities of this (cached) list, so children MIS adds meanwhile are not offered either.
+        var known = entities.Select(e => e.EntityId).ToHashSet();
         var regions = Picks(entities.Where(e => e.GeoLevelId == levels.RegionGeoLevelId));
         if (levels.Kind == CoverageLevel.Region)
         {
@@ -252,9 +254,9 @@ public class SurveyCoverageService(
             centers = pickedRegions.Count == 0
                 ? Picks(entities.Where(e => e.GeoLevelId == centerLevel
                     && (pickedTypes.Count == 0 || pickedTypes.Contains(e.EntityTypeId))))
-                : Picks(await misService
+                : Picks((await misService
                     .GetEntityChildrenAsync(divisionId, pickedRegions, centerLevel, pickedTypes, cancellationToken)
-                    .ConfigureAwait(false));
+                    .ConfigureAwait(false)).Where(e => known.Contains(e.EntityId)));
         }
 
         IReadOnlyList<SurveyPickDto> zones = [];
@@ -267,9 +269,9 @@ public class SurveyCoverageService(
                 : null;
             zones = parents is null
                 ? Picks(entities.Where(e => e.GeoLevelId == zoneLevel))
-                : Picks(await misService
+                : Picks((await misService
                     .GetEntityChildrenAsync(divisionId, parents, zoneLevel, [], cancellationToken)
-                    .ConfigureAwait(false));
+                    .ConfigureAwait(false)).Where(e => known.Contains(e.EntityId)));
         }
 
         return new SurveyCoverageOptionsDto
