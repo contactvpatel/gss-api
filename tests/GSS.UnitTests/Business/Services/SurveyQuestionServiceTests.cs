@@ -1,9 +1,12 @@
 using FluentAssertions;
+using GSS.Business.DTOs;
 using GSS.Business.Services;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Base;
 using GSS.Core.Models;
 using GSS.UnitTests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -19,6 +22,7 @@ public class SurveyQuestionServiceTests
     private readonly Mock<ISurveyTemplateRepository> _templates = new();
     private readonly Mock<ISurveyTemplateRegularExpressionRepository> _links = new();
     private readonly Mock<IRegularExpressionRepository> _expressions = new();
+    private readonly Mock<ISectionRepository> _sections = new();
     private readonly SurveyQuestionService _service;
 
     /// <summary>The survey's question rows as stored; tests add to it.</summary>
@@ -43,7 +47,31 @@ public class SurveyQuestionServiceTests
         _expressions.Setup(r => r.FindByIdsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _activeExpressions.Where(e => ids.Contains(e.Id)).ToList());
 
-        _service = new SurveyQuestionService(_surveys.Object, _templates.Object, _links.Object, _expressions.Object);
+        _surveys.Setup(r => r.LockAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _templates.Setup(r => r.GetByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => _stored.SingleOrDefault(t => t.Id == id && !t.IsDeleted));
+        _templates.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplate>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<SurveyTemplate>, CancellationToken>((added, _) =>
+            {
+                for (int i = 0; i < added.Count; i++)
+                {
+                    added[i].SurveyTemplateId = 500 + i;
+                }
+            })
+            .Returns(Task.CompletedTask);
+        _templates.Setup(r => r.UpdateAsync(It.IsAny<SurveyTemplate>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _templates.Setup(r => r.FindRuleNamesUsingQuestionAsync(SurveyId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _links.Setup(r => r.UpdateRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplateRegularExpression>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _sections.Setup(r => r.IsInDepartmentsAsync(12, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        Mock<IUnitOfWork> unitOfWork = new();
+        unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+
+        _service = new SurveyQuestionService(
+            _surveys.Object, _templates.Object, _links.Object, _expressions.Object, _sections.Object, unitOfWork.Object,
+            NullLogger<SurveyQuestionService>.Instance);
     }
 
     [Fact]
@@ -125,6 +153,297 @@ public class SurveyQuestionServiceTests
         _templates.Verify(r => r.GetQuestionOptionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Once);
         _links.Verify(r => r.GetByTemplatesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Once);
         _expressions.Verify(r => r.FindByIdsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddAsync_AppendsInRequestOrder_Optional_NotConditional_NoLayoutRow()
+    {
+        AddStored(101, 8, order: 7, layoutRow: 1);
+        _questions.AddRange([Question(8, "a"), Question(9, "b"), Question(10, "c")]);
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [10, 9], SectionId = 12 });
+
+        result.IsSuccess.Should().BeTrue();
+        _templates.Verify(r => r.AddRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplate>>(added =>
+                added.Select(t => t.QuestionId).SequenceEqual(new[] { 10, 9 })
+                && added.Select(t => t.QuestionOrder).SequenceEqual(new[] { 8, 9 })
+                && added.All(t => t.SurveyId == SurveyId && !t.IsMandatory && !t.IsConditional && t.LayoutRow == null && t.SectionId == 12)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddAsync_ReturnsOnlyTheAddedQuestions_WithTheirRows()
+    {
+        AddStored(101, 8, order: 1);
+        _questions.AddRange([Question(8, "a"), Question(9, "b")]);
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [9] });
+
+        result.Value.Select(q => (q.SurveyTemplateId, q.QuestionId, q.Row)).Should().Equal((500, 9, 2));
+    }
+
+    [Theory]
+    [InlineData(999, false, Department)]
+    [InlineData(9, true, Department)]
+    [InlineData(9, false, 31)]
+    public async Task AddAsync_UnknownDeletedOrOtherDepartmentQuestion_Fails(int requested, bool isDeleted, int departmentId)
+    {
+        _questions.Add(Question(9, "b", departmentId, isDeleted));
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [requested] });
+
+        result.IsFailure.Should().BeTrue();
+        result.IsConflict.Should().BeFalse();
+        VerifyNothingAdded();
+    }
+
+    [Fact]
+    public async Task AddAsync_QuestionAlreadyOnTheSurvey_IsAConflict()
+    {
+        AddStored(101, 8, order: 1);
+        _questions.Add(Question(8, "a"));
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [8] });
+
+        result.IsConflict.Should().BeTrue();
+        VerifyNothingAdded();
+    }
+
+    [Fact]
+    public async Task AddAsync_SectionNotOfTheDepartment_Fails()
+    {
+        _questions.Add(Question(9, "b"));
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [9], SectionId = 13 });
+
+        result.IsFailure.Should().BeTrue();
+        _sections.Verify(r => r.IsInDepartmentsAsync(13, new[] { Department }, It.IsAny<CancellationToken>()), Times.Once);
+        VerifyNothingAdded();
+    }
+
+    [Fact]
+    public async Task AddAsync_Beyond1000Questions_Fails()
+    {
+        for (int i = 0; i < 999; i++)
+        {
+            AddStored(1000 + i, 1000 + i, order: i + 1);
+        }
+
+        _questions.AddRange([Question(1, "a"), Question(2, "b")]);
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [1, 2] });
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Contain("1000");
+        VerifyNothingAdded();
+    }
+
+    [Fact]
+    public async Task Writes_OnAMissingSurvey_AreNotFound_AndWriteNothing()
+    {
+        _questions.Add(Question(9, "b"));
+
+        (await _service.AddAsync(404, new AddSurveyQuestionsDto { QuestionIds = [9] })).IsNotFound.Should().BeTrue();
+        (await _service.UpdateAsync(404, 101, Settings())).IsNotFound.Should().BeTrue();
+        (await _service.DeleteAsync(404, 101)).IsNotFound.Should().BeTrue();
+        VerifyNothingAdded();
+    }
+
+    [Fact]
+    public async Task AddAsync_LocksBeforeReading()
+    {
+        List<string> calls = [];
+        _surveys.Setup(r => r.LockAsync(SurveyId, It.IsAny<CancellationToken>())).Callback(() => calls.Add("lock")).ReturnsAsync(true);
+        _templates.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("read")).ReturnsAsync([]);
+        _questions.Add(Question(9, "b"));
+
+        await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [9] });
+
+        calls.Should().StartWith(["lock", "read"]);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_TemplateOfAnotherSurvey_IsNotFound()
+    {
+        AddStored(101, 8, order: 1).SurveyId = 6;
+
+        var result = await _service.UpdateAsync(SurveyId, 101, Settings());
+
+        result.IsNotFound.Should().BeTrue();
+        VerifyNoTemplateUpdate();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ChangesTheSettings()
+    {
+        AddStored(101, 8, order: 1);
+
+        var result = await _service.UpdateAsync(SurveyId, 101, new UpdateSurveyQuestionDto { IsMandatory = true, Remarks = "r", Validations = [] });
+
+        result.IsSuccess.Should().BeTrue();
+        _templates.Verify(r => r.UpdateAsync(
+            It.Is<SurveyTemplate>(t => t.IsMandatory && t.Remarks == "r"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_AddsChangesAndRemovesValidations()
+    {
+        AddStored(101, 8, order: 1);
+        _storedLinks.AddRange([Link(201, 101, 71, "old"), Link(202, 101, 72, "same"), Link(203, 101, 73, "dropped")]);
+        _activeExpressions.Add(new RegularExpression { RegularExpressionId = 74 });
+
+        var result = await _service.UpdateAsync(SurveyId, 101, Settings((71, "new"), (72, "same"), (74, "added")));
+
+        result.IsSuccess.Should().BeTrue();
+        _links.Verify(r => r.UpdateRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplateRegularExpression>>(l => l.Count == 1 && l[0].Id == 201 && l[0].ValidationMessage == "new"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(r => r.DeleteRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplateRegularExpression>>(l => l.Count == 1 && l[0].Id == 203),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(r => r.AddRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplateRegularExpression>>(l =>
+                l.Count == 1 && l[0].SurveyTemplateId == 101 && l[0].RegularExpressionId == 74 && l[0].ValidationMessage == "added"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewInactiveExpression_FailsWithoutWriting()
+    {
+        AddStored(101, 8, order: 1);
+        _storedLinks.Add(Link(201, 101, 71, "old"));
+
+        var result = await _service.UpdateAsync(SurveyId, 101, Settings((75, "new")));
+
+        result.IsFailure.Should().BeTrue();
+        VerifyNoTemplateUpdate();
+        _links.Verify(r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplateRegularExpression>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_KeepsAnExistingLinkToADeletedExpression()
+    {
+        AddStored(101, 8, order: 1);
+        _storedLinks.Add(Link(201, 101, 71, "old"));
+
+        var result = await _service.UpdateAsync(SurveyId, 101, Settings((71, "old")));
+
+        result.IsSuccess.Should().BeTrue();
+        VerifyNoLinkWrites();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DuplicateExistingLinks_KeepsOne()
+    {
+        AddStored(101, 8, order: 1);
+        _storedLinks.AddRange([Link(201, 101, 71, "m"), Link(202, 101, 71, "m")]);
+
+        await _service.UpdateAsync(SurveyId, 101, Settings((71, "m")));
+
+        _links.Verify(r => r.DeleteRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplateRegularExpression>>(l => l.Count == 1 && l[0].Id == 202),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DoesNotTouchSectionOrderOrRow()
+    {
+        var stored = AddStored(101, 8, order: 4, layoutRow: 2);
+        stored.SectionId = 12;
+
+        await _service.UpdateAsync(SurveyId, 101, new UpdateSurveyQuestionDto { IsMandatory = true, Validations = [] });
+
+        _templates.Verify(r => r.UpdateAsync(
+            It.Is<SurveyTemplate>(t => t.SectionId == 12 && t.QuestionOrder == 4 && t.LayoutRow == 2), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesValidationsThenTemplate()
+    {
+        AddStored(101, 8, order: 1);
+        _storedLinks.Add(Link(201, 101, 71, "m"));
+        List<string> calls = [];
+        _links.Setup(r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplateRegularExpression>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("validations")).Returns(Task.CompletedTask);
+        _templates.Setup(r => r.DeleteAsync(It.IsAny<SurveyTemplate>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("template")).Returns(Task.CompletedTask);
+
+        var result = await _service.DeleteAsync(SurveyId, 101);
+
+        result.IsSuccess.Should().BeTrue();
+        calls.Should().Equal("validations", "template");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_UsedByRules_IsAConflictNamingThem()
+    {
+        AddStored(101, 8, order: 1);
+        _templates.Setup(r => r.FindRuleNamesUsingQuestionAsync(SurveyId, 8, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["Ektana YN", "Katha Other"]);
+
+        var result = await _service.DeleteAsync(SurveyId, 101);
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Contain("Ektana YN").And.Contain("Katha Other");
+        VerifyNoTemplateDelete();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_AlreadyDeleted_Succeeds()
+    {
+        _templates.Setup(r => r.BelongsToSurveyAsync(101, SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _service.DeleteAsync(SurveyId, 101);
+
+        result.IsSuccess.Should().BeTrue();
+        VerifyNoTemplateDelete();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_OtherSurveyOrUnknown_IsNotFound()
+    {
+        AddStored(101, 8, order: 1).SurveyId = 6;
+
+        (await _service.DeleteAsync(SurveyId, 101)).IsNotFound.Should().BeTrue();
+        (await _service.DeleteAsync(SurveyId, 999)).IsNotFound.Should().BeTrue();
+        VerifyNoTemplateDelete();
+    }
+
+    private static UpdateSurveyQuestionDto Settings(params (int ExpressionId, string Message)[] validations)
+    {
+        return new UpdateSurveyQuestionDto
+        {
+            IsMandatory = false,
+            Validations = [.. validations.Select(v => new SurveyQuestionValidationInputDto
+            {
+                RegularExpressionId = v.ExpressionId,
+                ValidationMessage = v.Message
+            })]
+        };
+    }
+
+    private void VerifyNothingAdded()
+    {
+        _templates.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplate>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void VerifyNoTemplateUpdate()
+    {
+        _templates.Verify(r => r.UpdateAsync(It.IsAny<SurveyTemplate>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void VerifyNoTemplateDelete()
+    {
+        _templates.Verify(r => r.DeleteAsync(It.IsAny<SurveyTemplate>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void VerifyNoLinkWrites()
+    {
+        _links.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplateRegularExpression>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _links.Verify(r => r.UpdateRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplateRegularExpression>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _links.Verify(r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplateRegularExpression>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private SurveyTemplate AddStored(int id, int questionId, int order, int? layoutRow = null)
