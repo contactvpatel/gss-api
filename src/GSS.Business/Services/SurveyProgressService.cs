@@ -25,8 +25,6 @@ public class SurveyProgressService(
     ILogger<SurveyProgressService> logger)
     : ISurveyProgressService
 {
-    private const string AssignmentTypeGroup = "SurveyAssignmentTypeId";
-    private const string KaryakarReport = "Karyakar Report";
     private const string Complete = "complete";
     private const string Incomplete = "incomplete";
     private const string Optional = "optional";
@@ -104,9 +102,7 @@ public class SurveyProgressService(
         var ruleIssues = await CheckRulesAsync(rules, templates, cancellationToken).ConfigureAwait(false);
 
         var codes = await surveyRepository.GetCodesAsync(cancellationToken).ConfigureAwait(false);
-        bool isReport = codes.Any(c => c.GroupName == AssignmentTypeGroup && c.CodeId == survey.SurveyAssignmentTypeId
-            && string.Equals(c.Name, KaryakarReport, StringComparison.OrdinalIgnoreCase));
-        SurveyStepCounts? counts = isReport
+        SurveyStepCounts? counts = SurveyReport.IsKaryakar(survey, codes)
             ? await surveyRepository.GetStepCountsAsync(survey.Id, cancellationToken).ConfigureAwait(false)
             : null;
 
