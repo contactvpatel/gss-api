@@ -1,5 +1,6 @@
 using FluentAssertions;
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Services;
 using GSS.Core.Models;
 using GSS.UnitTests.Common;
@@ -643,6 +644,26 @@ public class MisServiceTests
 
         _mockCoreService.Verify(
             s => s.GetOwnerPositionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task GetGeoLevelsAsync_ALevelMisSendsWithoutAName_HasAnEmptyOne_AndCannotBeSelected()
+    {
+        // MIS "geoLevel": null reaches the model despite its non-null type.
+        _mockCoreService
+            .Setup(s => s.GetGeoLevelsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new MisGeoLevelModel { DivisionId = 5, GeoLevelId = 1, Name = null! },
+                new MisGeoLevelModel { DivisionId = 5, GeoLevelId = 2, Name = "Region" }
+            ]);
+
+        var levels = await _service.GetGeoLevelsAsync(5);
+
+        levels.Select(l => l.Name).Should().Equal(string.Empty, "Region");
+        SurveyGeoLevels.Selectable(levels).Select(l => l.GeoLevelId).Should().Equal(2);
+        SurveyGeoLevels.ForSchedule(levels, 1).Should().BeNull();
+        SurveyGeoLevels.KindOf(levels, 1).Should().BeNull();
     }
 
     private static MisEntityModel Entity(int entityId, int divisionId, int geoLevelId, string name)

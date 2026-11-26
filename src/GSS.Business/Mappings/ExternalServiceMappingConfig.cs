@@ -17,7 +17,10 @@ public class ExternalServiceMappingConfig : IRegister
         config.NewConfig<RoleModel, RoleDto>();
         config.NewConfig<PositionModel, PositionDto>();
         config.NewConfig<PersonPositionModel, PersonPositionDto>();
-        config.NewConfig<MisGeoLevelModel, MisGeoLevelDto>();
+        // System.Text.Json lets MIS's "geoLevel": null through. Levels are matched by name, so a nameless one is never
+        // selectable.
+        config.NewConfig<MisGeoLevelModel, MisGeoLevelDto>()
+            .Map(dest => dest.Name, src => src.Name ?? string.Empty);
         config.NewConfig<MisEntityTypeModel, MisEntityTypeDto>();
         config.NewConfig<MisEntityModel, MisEntityDto>();
         // MIS may send no list, a null entry or a blank name; the DTO holds only names that can be matched.
