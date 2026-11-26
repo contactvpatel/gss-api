@@ -46,4 +46,12 @@ public static class SurveyGeoLevels
         return new SurveyCoverageLevels(
             kind, geoLevelId, Of(CoverageLevel.Region), Of(CoverageLevel.Center), Of(CoverageLevel.Zone));
     }
+
+    /// <summary>The kind of the level, by its name; null when it is unknown or not one the schedule can use.</summary>
+    public static CoverageLevel? KindOf(IReadOnlyList<MisGeoLevelDto> levels, int geoLevelId)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        var level = levels.FirstOrDefault(l => l.GeoLevelId == geoLevelId);
+        return level is not null && Kinds.TryGetValue(level.Name, out var kind) ? kind : null;
+    }
 }

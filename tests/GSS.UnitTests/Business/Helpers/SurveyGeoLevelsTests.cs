@@ -44,6 +44,16 @@ public class SurveyGeoLevelsTests
         SurveyGeoLevels.ForSchedule(Levels, geoLevelId).Should().BeNull();
     }
 
+    [Fact]
+    public void KindOf_UsesTheName_AndUnknownIsNull()
+    {
+        SurveyGeoLevels.KindOf(Levels, 3).Should().Be(CoverageLevel.Center);
+        SurveyGeoLevels.KindOf(Levels, 9).Should().Be(CoverageLevel.Center);
+        SurveyGeoLevels.KindOf(Levels, 12).Should().Be(CoverageLevel.Zone);
+        SurveyGeoLevels.KindOf(Levels, 1).Should().BeNull();
+        SurveyGeoLevels.KindOf(Levels, 99).Should().BeNull();
+    }
+
     private static MisGeoLevelDto Level(int id, string name)
     {
         return new MisGeoLevelDto { DivisionId = 5, GeoLevelId = id, Name = name };
