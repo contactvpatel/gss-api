@@ -22,9 +22,6 @@ public class SurveyOwnerService(
     ILogger<SurveyOwnerService> logger)
     : ISurveyOwnerService
 {
-    private const string OwnerTypeGroup = "SurveyOwnerTypeId";
-    private const string TypesMissing = "Survey owner types are not configured.";
-
     /// <inheritdoc />
     public async Task<Result<SurveyOwnersDto>> GetAsync(int surveyId, CancellationToken cancellationToken = default)
     {
@@ -34,9 +31,9 @@ public class SurveyOwnerService(
         }
 
         var codes = await surveyRepository.GetCodesAsync(cancellationToken).ConfigureAwait(false);
-        if (FindTypes(codes) is not var (primary, secondary))
+        if (SurveyOwnerTypes.Find(codes) is not var (primary, secondary))
         {
-            return Result<SurveyOwnersDto>.Failure(TypesMissing);
+            return Result<SurveyOwnersDto>.Failure(SurveyOwnerTypes.Missing);
         }
 
         var owners = await ownerRepository.GetBySurveyAsync(surveyId, cancellationToken).ConfigureAwait(false);
@@ -79,9 +76,9 @@ public class SurveyOwnerService(
                     return violation?.ToResult<int>() ?? Result<int>.NotFound();
                 }
 
-                if (FindTypes(codes) is not var (primary, secondary))
+                if (SurveyOwnerTypes.Find(codes) is not var (primary, secondary))
                 {
-                    return Result<int>.Failure(TypesMissing);
+                    return Result<int>.Failure(SurveyOwnerTypes.Missing);
                 }
 
                 var removed = (await ownerRepository.GetBySurveyAsync(surveyId, ct).ConfigureAwait(false)).ToList();
@@ -125,14 +122,5 @@ public class SurveyOwnerService(
             },
             logger,
             cancellationToken).ConfigureAwait(false);
-    }
-
-    private static (int Primary, int Secondary)? FindTypes(IReadOnlyList<SurveyCode> codes)
-    {
-        int? Find(string name) => codes
-            .FirstOrDefault(c => c.GroupName == OwnerTypeGroup && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
-            ?.CodeId;
-
-        return Find("Primary") is { } primary && Find("Secondary") is { } secondary ? (primary, secondary) : null;
     }
 }

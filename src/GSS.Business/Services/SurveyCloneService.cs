@@ -3,7 +3,6 @@ using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
 using GSS.Core.Entities;
-using GSS.Core.Helpers;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
 using Mapster;
@@ -79,13 +78,12 @@ public class SurveyCloneService(
             SectionId = t.SectionId,
             LayoutRow = t.LayoutRow
         });
-        await AddAllAsync(templateRepository, [.. copies.Values], cancellationToken).ConfigureAwait(false);
+        await templateRepository.AddInChunksAsync([.. copies.Values], cancellationToken).ConfigureAwait(false);
 
         var validations = await validationRepository
             .GetByTemplatesAsync([.. copies.Keys], cancellationToken)
             .ConfigureAwait(false);
-        await AddAllAsync(
-            validationRepository,
+        await validationRepository.AddInChunksAsync(
             [
                 .. validations.Select(v => new SurveyTemplateRegularExpression
                 {
@@ -111,12 +109,11 @@ public class SurveyCloneService(
             Name = r.Name,
             LogicalOperatorId = r.LogicalOperatorId
         });
-        await AddAllAsync(ruleRepository, [.. copies.Values], cancellationToken).ConfigureAwait(false);
+        await ruleRepository.AddInChunksAsync([.. copies.Values], cancellationToken).ConfigureAwait(false);
 
         int[] ruleIds = [.. copies.Keys];
         var conditions = await conditionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
-        await AddAllAsync(
-            conditionRepository,
+        await conditionRepository.AddInChunksAsync(
             [
                 .. conditions.Select(c => new SurveyFieldRuleCondition
                 {
@@ -130,8 +127,7 @@ public class SurveyCloneService(
             cancellationToken).ConfigureAwait(false);
 
         var actions = await actionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
-        await AddAllAsync(
-            actionRepository,
+        await actionRepository.AddInChunksAsync(
             [
                 .. actions.Select(a => new SurveyFieldRuleAction
                 {
@@ -147,8 +143,7 @@ public class SurveyCloneService(
     {
         // A survey has one schedule: the lowest ID where the legacy data holds more.
         var schedules = await scheduleRepository.GetBySurveyAsync(sourceId, cancellationToken).ConfigureAwait(false);
-        await AddAllAsync(
-            scheduleRepository,
+        await scheduleRepository.AddInChunksAsync(
             [
                 .. schedules.Take(1).Select(s => new SurveySchedule
                 {
@@ -163,8 +158,7 @@ public class SurveyCloneService(
             cancellationToken).ConfigureAwait(false);
 
         var owners = await ownerRepository.GetBySurveyAsync(sourceId, cancellationToken).ConfigureAwait(false);
-        await AddAllAsync(
-            ownerRepository,
+        await ownerRepository.AddInChunksAsync(
             [
                 .. owners.Select(o => new SurveyOwner
                 {
@@ -176,8 +170,7 @@ public class SurveyCloneService(
             cancellationToken).ConfigureAwait(false);
 
         var coverage = await entityRepository.GetBySurveyAsync(sourceId, cancellationToken).ConfigureAwait(false);
-        await AddAllAsync(
-            entityRepository,
+        await entityRepository.AddInChunksAsync(
             [
                 .. coverage.Select(e => new SurveyEntity
                 {
@@ -206,16 +199,5 @@ public class SurveyCloneService(
             LanguageMetadata = source.LanguageMetadata,
             AllowDeletedQuestionResponseInDataDump = source.AllowDeletedQuestionResponseInDataDump
         };
-    }
-
-    // A legacy survey may hold more rows than one batch write takes.
-    private static async Task AddAllAsync<TEntity>(
-        IRepository<TEntity> repository, IReadOnlyList<TEntity> rows, CancellationToken cancellationToken)
-        where TEntity : EntityBase
-    {
-        foreach (var chunk in rows.Chunk(BatchLimits.MaxBatchSize))
-        {
-            await repository.AddRangeAsync(chunk, cancellationToken).ConfigureAwait(false);
-        }
     }
 }
