@@ -51,6 +51,8 @@ public sealed class SurveyRepository(
 
     private static readonly string[] LanguageColumns = ["EnableMultiLanguage", "PrimaryLanguageId", "LanguageMetadata"];
 
+    private static readonly string[] ActiveColumns = ["IsActive"];
+
     protected override string TableName => "Survey";
 
     protected override string SelectSql => Select;
@@ -107,6 +109,32 @@ public sealed class SurveyRepository(
     {
         ArgumentNullException.ThrowIfNull(survey);
         return UpdateColumnsAsync([survey], LanguageColumns, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> UpdateActiveAsync(Survey survey, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(survey);
+        return UpdateColumnsAsync([survey], ActiveColumns, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<SurveyStepCounts> GetStepCountsAsync(int surveyId, CancellationToken cancellationToken = default)
+    {
+        // Names are literals: Code and CodeGroup names are varchar, and an nvarchar parameter would convert them.
+        const string sql = @"
+            SELECT
+                (SELECT COUNT(*) FROM [dbo].[SurveySchedule] WHERE [SurveyId] = @SurveyId AND [IsDeleted] = 0) AS [Schedules],
+                (SELECT COUNT(*) FROM [dbo].[SurveyOwner] o
+                 INNER JOIN [dbo].[Code] c ON c.[CodeId] = o.[SurveyOwnerTypeId]
+                 INNER JOIN [dbo].[CodeGroup] g ON g.[CodeGroupId] = c.[CodeGroupId]
+                 WHERE o.[SurveyId] = @SurveyId AND o.[IsDeleted] = 0
+                   AND g.[Name] = 'SurveyOwnerTypeId' AND c.[Name] = 'Primary') AS [PrimaryOwners],
+                (SELECT COUNT(*) FROM [dbo].[SurveyEntity] WHERE [SurveyId] = @SurveyId AND [IsDeleted] = 0) AS [CoverageRows]";
+
+        var counts = await QueryFirstOrDefaultAsync<SurveyStepCounts>(sql, new { SurveyId = surveyId }, cancellationToken)
+            .ConfigureAwait(false);
+        return counts ?? new SurveyStepCounts();
     }
 
     /// <inheritdoc />

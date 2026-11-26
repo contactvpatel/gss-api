@@ -114,6 +114,66 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
+    public async Task GetStepCountsAsync_CountsActiveRows_AndOnlyPrimaryOwners()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Report", DepartmentA);
+        Survey other = NewSurvey(seed, "Other", DepartmentA);
+        await seed.Repository.AddRangeAsync([survey, other]);
+        int ownerTypes = await InsertCodeGroupAsync("SurveyOwnerTypeId");
+        int primary = await InsertCodeAsync(ownerTypes, "Primary", 1);
+        int secondary = await InsertCodeAsync(ownerTypes, "Secondary", 2);
+        foreach ((int surveyId, int type, int deleted) in new[]
+        {
+            (survey.Id, primary, 0), (survey.Id, primary, 1), (survey.Id, secondary, 0), (other.Id, primary, 0)
+        })
+        {
+            await ScalarAsync<int>($@"
+                INSERT INTO [dbo].[SurveyOwner] ([SurveyId], [SurveyOwnerTypeId], [RoleId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+                VALUES ({surveyId}, {type}, 1, {deleted}, 1, 1);
+                SELECT CAST(SCOPE_IDENTITY() AS int)");
+        }
+
+        foreach ((int surveyId, int deleted) in new[] { (survey.Id, 0), (survey.Id, 0), (survey.Id, 1), (other.Id, 0) })
+        {
+            await ScalarAsync<int>($@"
+                INSERT INTO [dbo].[SurveySchedule]
+                    ([SurveyId], [GeoLevelId], [StartDate], [EndDate], [SurveyFrequencyTypeId], [AllowOnDemandSurveyCreation], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+                VALUES ({surveyId}, 1, '2026-01-01', '2026-02-01', 1, 0, {deleted}, 1, 1);
+                SELECT CAST(SCOPE_IDENTITY() AS int)");
+            await ScalarAsync<int>($@"
+                INSERT INTO [dbo].[SurveyEntity] ([SurveyId], [GeoLevelId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+                VALUES ({surveyId}, 1, {deleted}, 1, 1);
+                SELECT CAST(SCOPE_IDENTITY() AS int)");
+        }
+
+        var counts = await seed.Repository.GetStepCountsAsync(survey.Id);
+
+        counts.Should().BeEquivalentTo(new { Schedules = 2, PrimaryOwners = 1, CoverageRows = 2 });
+        (await seed.Repository.GetStepCountsAsync(999999)).Should().BeEquivalentTo(
+            new { Schedules = 0, PrimaryOwners = 0, CoverageRows = 0 });
+    }
+
+    [Fact]
+    public async Task UpdateActiveAsync_WritesOnlyIsActive()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Draft", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+        var changed = (await seed.Repository.GetByIdAsync(survey.Id))!;
+        changed.Name = "stale";
+        changed.EnableMultiLanguage = true;
+        changed.IsActive = true;
+
+        (await seed.Repository.UpdateActiveAsync(changed)).Should().BeTrue();
+
+        var updated = (await seed.Repository.GetByIdAsync(survey.Id))!;
+        updated.IsActive.Should().BeTrue();
+        updated.Name.Should().Be("Draft");
+        updated.EnableMultiLanguage.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetByDepartmentsAsync_ReturnsActiveSurveysByName_WithJoinedNames()
     {
         var seed = await ArrangeAsync();

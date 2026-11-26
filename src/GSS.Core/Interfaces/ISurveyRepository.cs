@@ -16,6 +16,12 @@ public interface ISurveyRepository : IRepository<Survey>
     /// </summary>
     Task<bool> UpdateLanguagesAsync(Survey survey, CancellationToken cancellationToken = default);
 
+    /// <summary>Writes <c>IsActive</c> only; false if the survey is no longer active (deleted).</summary>
+    Task<bool> UpdateActiveAsync(Survey survey, CancellationToken cancellationToken = default);
+
+    /// <summary>The survey's active schedules, primary owners and coverage rows.</summary>
+    Task<SurveyStepCounts> GetStepCountsAsync(int surveyId, CancellationToken cancellationToken = default);
+
     /// <summary>Active surveys of the departments with their joined names, by name then ID.</summary>
     Task<IReadOnlyList<Survey>> GetByDepartmentsAsync(IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 
