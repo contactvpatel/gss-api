@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<ISurveyProgressService, SurveyProgressService>();
         services.AddScoped<ISurveyScheduleService, SurveyScheduleService>();
         services.AddScoped<ISurveyOwnerService, SurveyOwnerService>();
+        services.AddScoped<ISurveyCoverageService, SurveyCoverageService>();
 
         return services;
     }
