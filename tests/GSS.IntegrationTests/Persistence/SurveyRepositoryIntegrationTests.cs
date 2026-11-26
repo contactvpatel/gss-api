@@ -1,0 +1,262 @@
+using Dapper;
+using FluentAssertions;
+using GSS.Core.Entities;
+using GSS.Infrastructure.Repositories;
+using GSS.IntegrationTests.Fixtures;
+using Microsoft.Data.SqlClient;
+using Xunit;
+
+namespace GSS.IntegrationTests.Persistence;
+
+/// <summary>
+/// <see cref="SurveyRepository"/> on the real legacy <c>dbo.Survey</c> table: joined names, department scoping, lookup
+/// codes and the per-survey update lock.
+/// </summary>
+[Collection("IntegrationDatabase")]
+[Trait("Category", TestCategories.Integration)]
+public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAppFactory factory)
+{
+    private const int DepartmentA = 30;
+    private const int DepartmentB = 31;
+
+    private sealed record Seed(SurveyRepository Repository, int TypeA, int SubTypeA, int SubTypeB, int AssignmentCode);
+
+    private async Task<Seed> ArrangeAsync()
+    {
+        _ = factory.Server; // startup migrations create the schema in a brand-new test database
+        await fixture.ResetDatabaseAsync();
+        int typeA = await InsertSurveyTypeAsync("Type A", DepartmentA);
+        int typeB = await InsertSurveyTypeAsync("Type B", DepartmentB);
+        int subTypeA = await InsertSubTypeAsync(typeA, "Sub A");
+        int subTypeB = await InsertSubTypeAsync(typeB, "Sub B");
+        int group = await InsertCodeGroupAsync("SurveyAssignmentTypeId");
+        int code = await InsertCodeAsync(group, "Event", 1);
+        return new Seed(fixture.CreateRepository<SurveyRepository>(), typeA, subTypeA, subTypeB, code);
+    }
+
+    [Fact]
+    public async Task AddAndUpdate_RoundTripEveryColumn()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "ચાતુર્માસ નિયમ", DepartmentA);
+        survey.IsActive = true;
+        survey.EnableMultiLanguage = true;
+        survey.PrimaryLanguageId = 65;
+        survey.LanguageMetadata = """{"gu":{"Name":"નિયમ"}}""";
+        survey.AllowDeletedQuestionResponseInDataDump = true;
+
+        await seed.Repository.AddAsync(survey);
+
+        survey.SurveyId.Should().BePositive();
+        var stored = (await seed.Repository.GetByIdAsync(survey.SurveyId))!;
+        stored.Should().BeEquivalentTo(survey, o => o.Excluding(s => s.Created).Excluding(s => s.LastUpdated));
+
+        stored.Name = "Renamed";
+        stored.PrimaryLanguageId = null;
+        (await seed.Repository.UpdateAsync(stored)).Should().BeTrue();
+
+        var updated = (await seed.Repository.GetByIdAsync(survey.SurveyId))!;
+        updated.Name.Should().Be("Renamed");
+        updated.PrimaryLanguageId.Should().BeNull();
+        updated.LanguageMetadata.Should().Be(survey.LanguageMetadata);
+        updated.EnableMultiLanguage.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetByDepartmentsAsync_ReturnsActiveSurveysByName_WithJoinedNames()
+    {
+        var seed = await ArrangeAsync();
+        Survey second = NewSurvey(seed, "Beta", DepartmentA);
+        Survey first = NewSurvey(seed, "Alpha", DepartmentA);
+        Survey deleted = NewSurvey(seed, "Gone", DepartmentA);
+        Survey other = NewSurvey(seed, "Other", DepartmentB, seed.SubTypeB);
+        await seed.Repository.AddRangeAsync([second, first, deleted, other]);
+        await seed.Repository.DeleteAsync(deleted);
+
+        var surveys = await seed.Repository.GetByDepartmentsAsync([DepartmentA]);
+
+        surveys.Select(s => s.Name).Should().Equal("Alpha", "Beta");
+        surveys[0].SurveySubTypeName.Should().Be("Sub A");
+        surveys[0].SurveyTypeId.Should().Be(seed.TypeA);
+        surveys[0].AssignmentTypeName.Should().Be("Event");
+        (await seed.Repository.GetByDepartmentsAsync([DepartmentA, DepartmentB])).Should().HaveCount(3);
+        (await seed.Repository.GetByDepartmentsAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetDetailAsync_FillsSurveyTypeId_AndIsNullWhenDeleted()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Alpha", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+
+        var detail = await seed.Repository.GetDetailAsync(survey.Id);
+
+        detail!.SurveyTypeId.Should().Be(seed.TypeA);
+        detail.SurveySubTypeName.Should().Be("Sub A");
+        await seed.Repository.DeleteAsync(survey);
+        (await seed.Repository.GetDetailAsync(survey.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task IsInDepartmentsAsync_CountsDeletedSurveys()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Alpha", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+        await seed.Repository.DeleteAsync(survey);
+
+        (await seed.Repository.IsInDepartmentsAsync(survey.Id, [DepartmentA])).Should().BeTrue("deleting twice stays a success");
+        (await seed.Repository.IsInDepartmentsAsync(survey.Id, [DepartmentB])).Should().BeFalse();
+        (await seed.Repository.IsInDepartmentsAsync(survey.Id, [])).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetCodesAsync_SkipsDeletedCodes_AndOtherGroups()
+    {
+        var seed = await ArrangeAsync();
+        int anonymous = await InsertCodeGroupAsync("SurveyAnonymousTypeId");
+        int unrelated = await InsertCodeGroupAsync("QuestionTypeId");
+        await InsertCodeAsync(anonymous, "No", 2);
+        await InsertCodeAsync(anonymous, "Yes", 1);
+        await InsertCodeAsync(anonymous, "Gone", 3, isDeleted: true);
+        await InsertCodeAsync(unrelated, "Text Box", 1);
+
+        var codes = await seed.Repository.GetCodesAsync();
+
+        codes.Select(c => (c.GroupName, c.Name)).Should().Equal(
+            ("SurveyAnonymousTypeId", "Yes"), ("SurveyAnonymousTypeId", "No"), ("SurveyAssignmentTypeId", "Event"));
+        codes[0].CodeId.Should().BePositive();
+        codes[0].DisplayOrder.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task FindActiveSubTypeOwnersAsync_NeedsActiveSubTypeAndType()
+    {
+        var seed = await ArrangeAsync();
+        int deletedType = await InsertSurveyTypeAsync("Deleted", DepartmentA, isDeleted: true);
+        int orphan = await InsertSubTypeAsync(deletedType, "Orphan");
+        int deletedSubType = await InsertSubTypeAsync(seed.TypeA, "Deleted", isDeleted: true);
+
+        var owners = await seed.Repository.FindActiveSubTypeOwnersAsync(
+            [seed.SubTypeA, seed.SubTypeB, orphan, deletedSubType, 999]);
+
+        owners.Select(o => (o.SurveySubTypeId, o.DepartmentId))
+            .Should().BeEquivalentTo([(seed.SubTypeA, DepartmentA), (seed.SubTypeB, DepartmentB)]);
+        (await seed.Repository.FindActiveSubTypeOwnersAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FindIdsWithActiveQuestionsAsync_IgnoresDeletedTemplates()
+    {
+        var seed = await ArrangeAsync();
+        Survey used = NewSurvey(seed, "Used", DepartmentA);
+        Survey emptied = NewSurvey(seed, "Emptied", DepartmentA);
+        await seed.Repository.AddRangeAsync([used, emptied]);
+        int question = await ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Question] ([Name], [QuestionTypeId], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N'q', 1, {DepartmentA}, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+        await InsertTemplateAsync(used.Id, question, isDeleted: false);
+        await InsertTemplateAsync(used.Id, question, isDeleted: false);
+        await InsertTemplateAsync(emptied.Id, question, isDeleted: true);
+
+        (await seed.Repository.FindIdsWithActiveQuestionsAsync([used.Id, emptied.Id])).Should().Equal(used.Id);
+        (await seed.Repository.FindIdsWithActiveQuestionsAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LockAsync_SecondTransactionWaits()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Alpha", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+        await using var first = fixture.CreateTransactionManager();
+        await using var second = fixture.CreateTransactionManager();
+        var firstRepository = fixture.CreateRepository<SurveyRepository>(first);
+        var secondRepository = fixture.CreateRepository<SurveyRepository>(second);
+        await first.BeginTransactionAsync();
+        await second.BeginTransactionAsync();
+        (await firstRepository.LockAsync(survey.Id)).Should().BeTrue();
+
+        var waiting = secondRepository.LockAsync(survey.Id);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+
+        waiting.IsCompleted.Should().BeFalse("the first transaction holds the survey");
+        await first.CommitAsync();
+        (await waiting.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+        await second.CommitAsync();
+    }
+
+    [Fact]
+    public async Task LockAsync_DeletedOrUnknownSurvey_IsFalse()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Alpha", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+        await seed.Repository.DeleteAsync(survey);
+
+        (await seed.Repository.LockAsync(survey.Id)).Should().BeFalse();
+        (await seed.Repository.LockAsync(999999)).Should().BeFalse();
+    }
+
+    private static Survey NewSurvey(Seed seed, string name, int departmentId, int? subTypeId = null)
+    {
+        return new Survey
+        {
+            Name = name,
+            Description = "d",
+            DepartmentId = departmentId,
+            SurveySubTypeId = subTypeId ?? seed.SubTypeA,
+            SurveyAssignmentTypeId = seed.AssignmentCode,
+            SurveyAnonymousTypeId = 62
+        };
+    }
+
+    private static Task<int> InsertSurveyTypeAsync(string name, int departmentId, bool isDeleted = false)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyType] ([Name], [Description], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ('{name}', 'd', {departmentId}, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertSubTypeAsync(int surveyTypeId, string name, bool isDeleted = false)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveySubType] ([SurveyTypeId], [Name], [Description], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({surveyTypeId}, '{name}', 'd', {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertCodeGroupAsync(string name)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[CodeGroup] ([Name], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES ('{name}', 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertCodeAsync(int codeGroupId, string name, int displayOrder, bool isDeleted = false)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Code] ([Name], [CodeGroupId], [DisplayOrder], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ('{name}', {codeGroupId}, {displayOrder}, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertTemplateAsync(int surveyId, int questionId, bool isDeleted)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyTemplate]
+                ([SurveyId], [QuestionId], [IsMandatory], [IsConditional], [QuestionOrder], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({surveyId}, {questionId}, 0, 0, 1, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static async Task<T> ScalarAsync<T>(string sql)
+    {
+        await using SqlConnection connection = new(TestDatabaseSettings.ConnectionString("gss-survey-test"));
+        await connection.OpenAsync();
+        return await connection.ExecuteScalarAsync<T>(sql) ?? throw new InvalidOperationException("No value returned.");
+    }
+}
