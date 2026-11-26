@@ -27,4 +27,10 @@ public interface ISurveyQuestionService
     /// Removes a question and its validations; success also when already removed, Conflict when a field rule uses it.
     /// </summary>
     Task<Result<int>> DeleteAsync(int surveyId, int surveyTemplateId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves the order, sections and rows of every question (value: the survey ID). Conflict when the layout does not
+    /// name exactly the survey's current questions.
+    /// </summary>
+    Task<Result<int>> SaveLayoutAsync(int surveyId, SurveyLayoutDto layout, CancellationToken cancellationToken = default);
 }

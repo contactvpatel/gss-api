@@ -216,6 +216,51 @@ public class SurveyQuestionService(
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<Result<int>> SaveLayoutAsync(int surveyId, SurveyLayoutDto layout, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+
+        return await unitOfWork.ExecuteInTransactionAsync(
+            async ct =>
+            {
+                var survey = await LockSurveyAsync(surveyId, ct).ConfigureAwait(false);
+                if (survey is null)
+                {
+                    return Result<int>.NotFound();
+                }
+
+                var current = await surveyTemplateRepository.GetBySurveyAsync(surveyId, ct).ConfigureAwait(false);
+                var sections = await sectionRepository.GetByDepartmentsAsync([survey.DepartmentId], ct).ConfigureAwait(false);
+                if (SurveyLayout.Check(layout, current, sections.Select(s => s.Id).ToHashSet()) is { } violation)
+                {
+                    return violation.ToResult<int>();
+                }
+
+                var changed = SurveyLayout.Apply(layout, current);
+                if (changed.Count == 0)
+                {
+                    return Result<int>.Success(surveyId);
+                }
+
+                // Adding stops at the cap; only a survey filled by the legacy app can be over it.
+                if (changed.Count > BatchLimits.MaxBatchSize)
+                {
+                    return Result<int>.Failure(BatchLimits.TooLarge(changed.Count));
+                }
+
+                if (!await surveyTemplateRepository.UpdateRangeAsync(changed, ct).ConfigureAwait(false))
+                {
+                    return Result<int>.Conflict("The survey's questions changed. Reload and try again.");
+                }
+
+                logger.LogInformation("Survey {SurveyId} layout saved, {Count} questions moved", surveyId, changed.Count);
+                return Result<int>.Success(surveyId);
+            },
+            logger,
+            cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The active survey, its row locked for the rest of the transaction; null when there is none.</summary>
     private async Task<Survey?> LockSurveyAsync(int surveyId, CancellationToken cancellationToken)
     {

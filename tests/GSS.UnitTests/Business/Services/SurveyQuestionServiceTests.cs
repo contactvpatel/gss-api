@@ -66,6 +66,10 @@ public class SurveyQuestionServiceTests
             .ReturnsAsync(true);
         _sections.Setup(r => r.IsInDepartmentsAsync(12, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        _sections.Setup(r => r.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Section { SectionId = 12, DepartmentId = Department }]);
+        _templates.Setup(r => r.UpdateRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplate>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
@@ -409,6 +413,106 @@ public class SurveyQuestionServiceTests
         (await _service.DeleteAsync(SurveyId, 101)).IsNotFound.Should().BeTrue();
         (await _service.DeleteAsync(SurveyId, 999)).IsNotFound.Should().BeTrue();
         VerifyNoTemplateDelete();
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_MissingSurvey_IsNotFound()
+    {
+        (await _service.SaveLayoutAsync(404, Layout((null, [101])))).IsNotFound.Should().BeTrue();
+        VerifyNoLayoutWrite();
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_StaleIds_IsAConflictAndWritesNothing()
+    {
+        AddStored(101, 8, order: 1);
+        AddStored(102, 9, order: 2);
+
+        var result = await _service.SaveLayoutAsync(SurveyId, Layout((null, [102])));
+
+        result.IsConflict.Should().BeTrue("a question was added since the screen loaded");
+        VerifyNoLayoutWrite();
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_SectionOfAnotherDepartment_Fails()
+    {
+        AddStored(101, 8, order: 1);
+
+        var result = await _service.SaveLayoutAsync(SurveyId, Layout((13, [101])));
+
+        result.IsFailure.Should().BeTrue();
+        result.IsConflict.Should().BeFalse();
+        VerifyNoLayoutWrite();
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_Valid_UpdatesOnlyChangedRowsInOneCall()
+    {
+        AddStored(101, 8, order: 1);
+        AddStored(102, 9, order: 2);
+        AddStored(103, 10, order: 3);
+
+        var result = await _service.SaveLayoutAsync(SurveyId, Layout((null, [101]), (12, [103, 102])));
+
+        result.Value.Should().Be(SurveyId);
+        _sections.Verify(r => r.GetByDepartmentsAsync(new[] { Department }, It.IsAny<CancellationToken>()), Times.Once);
+        _templates.Verify(r => r.UpdateRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplate>>(changed =>
+                changed.Select(t => t.Id).SequenceEqual(new[] { 103, 102 })
+                && changed.All(t => t.LayoutRow == 2 && t.SectionId == 12)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_Unchanged_WritesNothing()
+    {
+        AddStored(101, 8, order: 1);
+
+        var result = await _service.SaveLayoutAsync(SurveyId, Layout((null, [101])));
+
+        result.IsSuccess.Should().BeTrue();
+        VerifyNoLayoutWrite();
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_ConcurrentlyDeletedRow_IsAConflict()
+    {
+        AddStored(101, 8, order: 5);
+        _templates.Setup(r => r.UpdateRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplate>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var result = await _service.SaveLayoutAsync(SurveyId, Layout((null, [101])));
+
+        result.IsConflict.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SaveLayoutAsync_MoreThan1000ChangedRows_FailsInsteadOfThrowing()
+    {
+        for (int i = 1; i <= 1001; i++)
+        {
+            AddStored(i, i, order: i + 1);
+        }
+
+        var result = await _service.SaveLayoutAsync(
+            SurveyId, Layout([.. Enumerable.Range(1, 1001).Select(i => ((int?)null, new[] { i }))]));
+
+        result.IsFailure.Should().BeTrue("a legacy survey over the batch cap must not answer 500");
+        VerifyNoLayoutWrite();
+    }
+
+    private static SurveyLayoutDto Layout(params (int? Section, int[] Ids)[] rows)
+    {
+        return new SurveyLayoutDto
+        {
+            Rows = [.. rows.Select(r => new SurveyLayoutRowDto { SectionId = r.Section, SurveyTemplateIds = r.Ids })]
+        };
+    }
+
+    private void VerifyNoLayoutWrite()
+    {
+        _templates.Verify(r => r.UpdateRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplate>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static UpdateSurveyQuestionDto Settings(params (int ExpressionId, string Message)[] validations)

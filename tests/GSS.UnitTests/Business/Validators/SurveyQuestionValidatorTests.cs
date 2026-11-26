@@ -11,6 +11,7 @@ public class SurveyQuestionValidatorTests
 {
     private readonly AddSurveyQuestionsDtoValidator _add = new();
     private readonly UpdateSurveyQuestionDtoValidator _update = new();
+    private readonly SurveyLayoutDtoValidator _layout = new();
 
     [Fact]
     public void Add_AcceptsUpTo1000DistinctQuestions()
@@ -55,6 +56,35 @@ public class SurveyQuestionValidatorTests
         Check([Input(1, " ")]).Should().BeFalse();
         Check([Input(1, null!)]).Should().BeFalse();
         Check([Input(1, new string('m', 501))]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Layout_AcceptsNoRows_AndRowsOfOneOrTwo()
+    {
+        _layout.Validate(new SurveyLayoutDto()).IsValid.Should().BeTrue();
+        _layout.Validate(Layout(Row(null, 1), Row(3, 2, 3))).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Layout_RejectsNullsEmptyOrWideRowsAndBadIds()
+    {
+        _layout.Validate(new SurveyLayoutDto { Rows = null! }).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(Row(null, 1), null!)).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(new SurveyLayoutRowDto { SurveyTemplateIds = null! })).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(Row(null))).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(Row(null, 1, 2, 3))).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(Row(null, 0))).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(Row(0, 1))).IsValid.Should().BeFalse();
+    }
+
+    private static SurveyLayoutRowDto Row(int? sectionId, params int[] ids)
+    {
+        return new SurveyLayoutRowDto { SectionId = sectionId, SurveyTemplateIds = ids };
+    }
+
+    private static SurveyLayoutDto Layout(params SurveyLayoutRowDto[] rows)
+    {
+        return new SurveyLayoutDto { Rows = rows };
     }
 
     private bool Check(IReadOnlyList<SurveyQuestionValidationInputDto> validations, string? remarks = null)
