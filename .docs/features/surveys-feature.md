@@ -9,6 +9,9 @@
 - [Endpoints](#endpoints)
 - [Business Rules](#business-rules)
 - [Question Layout](#question-layout)
+- [Field Rules](#field-rules)
+- [Languages](#languages)
+- [Progress and Publishing](#progress-and-publishing)
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
@@ -21,7 +24,7 @@
 
 ## Overview
 
-This slice replaces the survey list and the first two steps (basic information and template) of the legacy MVC survey wizard. A client creates an inactive survey, picks existing questions from the question bank, sets each question's options and arranges them one or two per row. Every step is saved to the database, so a survey can be left and resumed. Field rules, languages, publishing, schedule, owners, coverage, clone and assign are not exposed yet.
+This feature replaces the survey list and the first four steps (basic information, template, field rules and languages) of the legacy MVC survey wizard, and adds wizard progress and publishing. A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one or two per row, adds rules that show or hide questions, translates the survey and publishes it. Every step is saved to the database, so a survey can be left and resumed. Schedule, owners, coverage, clone and assign are not exposed yet.
 
 ## Data Model
 
@@ -34,7 +37,8 @@ The feature uses the legacy `dbo` tables (migration `GSS-002`) plus one column a
 | `SurveyTemplateRegularExpression` | A validation of a survey question: expression and message. |
 | `Code`, `CodeGroup` | Picker values, matched by group name. |
 | `Question`, `QuestionResponse`, `Response` | Read only: the question bank. |
-| `SurveyFieldRule` and its condition and action tables | Read only: a question used by a rule cannot be removed. |
+| `SurveyFieldRule`, `SurveyFieldRuleCondition`, `SurveyFieldRuleAction` | Field rules. `Name` and `ResponseValue` are `varchar`. |
+| `SurveySchedule`, `SurveyOwner`, `SurveyEntity` | Read only: counted for the progress of a Karyakar Report. |
 
 All deletes are soft (`IsDeleted = 1`). Audit columns are written by the repository base.
 
@@ -56,6 +60,15 @@ All routes are under `api/v{version}/surveys` and return the `Response<T>` envel
 | `PUT /surveys/{id}/questions/{surveyTemplateId}` | Update | 204 | 400, 403, 404, 409 |
 | `DELETE /surveys/{id}/questions/{surveyTemplateId}` | Update | 204 (also when already removed) | 403, 404, 409 |
 | `PUT /surveys/{id}/layout` | Update | 204 | 400, 403, 404, 409 |
+| `GET /surveys/{id}/rules` | View | 200, by name (`[]` if none); `[ClientCache]` | 403, 404 |
+| `POST /surveys/{id}/rules` | Update | 201, the rule; `Location` is the rule list; `[Idempotent]` | 400, 403, 404 |
+| `PUT /surveys/{id}/rules/{ruleId}` | Update | 204 | 400, 403, 404 |
+| `DELETE /surveys/{id}/rules/{ruleId}` | Update | 204 (also when already deleted) | 403, 404 |
+| `GET /surveys/{id}/languages` | View | 200; `[ClientCache]` | 403, 404 |
+| `PUT /surveys/{id}/languages` | Update | 204 | 400, 403, 404 |
+| `GET /surveys/{id}/progress` | View | 200; `[ClientCache]` | 403, 404 |
+| `POST /surveys/{id}/publish` | Update | 204 (also when already published) | 403, 404, 409 |
+| `POST /surveys/{id}/unpublish` | Update | 204 (also when not published) | 403, 404 |
 
 The lists are not paged.
 
@@ -87,8 +100,10 @@ Each write changes only its own columns (plus the audit columns), so it never pu
 | Question settings | `SurveyTemplate`: `IsMandatory`, `Remarks` |
 | Adding questions (rows moved down) | `SurveyTemplate`: `QuestionOrder` |
 | Layout | `SurveyTemplate`: `QuestionOrder`, `SectionId`, `LayoutRow` |
+| Languages | `Survey`: `EnableMultiLanguage`, `PrimaryLanguageId`, `LanguageMetadata` |
+| Publish, unpublish | `Survey`: `IsActive` |
 
-Each question write runs in one transaction that first takes an update lock on the `Survey` row, so two writers of one survey run one after the other.
+Each write to a survey's questions, rules, languages or active state runs in one transaction that first takes an update lock on the `Survey` row, so two writers of one survey run one after the other.
 
 ## Question Layout
 
@@ -103,6 +118,42 @@ Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `Sec
 Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Two consecutive questions share a row when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the legacy app cannot produce a row wider than two.
 
 Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job.
+
+## Field Rules
+
+A rule has a name (50), a logical operator (match any or all), conditions (`questionId`, `comparisonOperatorId`, and `responseId` or `responseValue` up to 500) and actions (`questionId`, `actionId`), with 1 to 1000 of each. `name` and `responseValue` accept only code page 1252 characters (400 otherwise). `POST` and `PUT` send the whole rule.
+
+A requested row equal in every value to a stored row of the rule (a blank and a missing `responseValue` are equal) is **unchanged**: the stored row keeps its ID and is not checked, so legacy rules stay editable. Each stored row matches one requested row. Unmatched stored rows are soft-deleted and unmatched requested rows are new (400 when broken):
+
+- The question is on the survey.
+- The comparison operator or action is an active code of its group. The logical operator is checked when new or changed.
+- A `Multiple CheckBox` question allows `Contains` and `Not Contains`; other types allow `Equal` and `Not Equal`.
+- A question with responses needs one of its `responseId`s and no value; other questions need only a `responseValue`.
+- A question has one action in a rule, and is not both a condition and an action of it.
+
+Deleting a rule soft-deletes its conditions and actions. A save that changes nothing writes nothing. `SurveyTemplate.IsConditional` is never written (production data holds 0 everywhere).
+
+## Languages
+
+`PUT` sends `enableMultiLanguage` and, when true, `primaryLanguageId` (an active `PrimaryLanguageId` code, checked when changed) and `translations` (required, may be empty): only `gu`, with `name` (250) and `description` (512), both required. A translation is allowed whatever the primary language is.
+
+`Survey.LanguageMetadata` holds the legacy JSON `{"gu":{"Name":"...","Description":"..."}}`, with Gujarati and markup unescaped. Languages and properties the API does not know are kept. Text that cannot be read (not JSON, not an object, a repeated property) reads as no translations and is replaced by the next save. Switching multi-language off clears the primary language and stores `{}`.
+
+## Progress and Publishing
+
+`progress` returns `canPublish`, `isActive` and seven steps (`key`, `applicable`, `blocksPublishing`, `status`, `issues`). `status` is `incomplete` when the step has issues, else `complete`, or `optional` when there is nothing to do.
+
+| Step | Applies | Issue when | Blocks publishing |
+| --- | --- | --- | --- |
+| `basicInfo` | Always | The sub-type is no longer active in the survey's department | Yes |
+| `questions` | Always | No questions | Yes |
+| `rules` | Always (optional) | A rule lacks a condition or action, or uses a question not on the survey | Yes |
+| `languages` | Always (optional) | Multi-language is on without a primary language | Yes |
+| `schedule` | Karyakar Report | No schedule | No |
+| `owners` | Karyakar Report | Not exactly one primary owner | No |
+| `coverage` | Karyakar Report | No coverage rows | No |
+
+The last three only warn: the legacy app still edits those tables. Publish answers 409 naming the blocking issues. A published survey stays published when a later edit breaks a check; `progress` shows it.
 
 ## Authorization and Department Scoping
 
@@ -144,6 +195,9 @@ HTTP/1.1 204 No Content
 | Business | [SurveyService.cs](../../src/GSS.Business/Services/SurveyService.cs), [SurveyQuestionService.cs](../../src/GSS.Business/Services/SurveyQuestionService.cs), [SurveyLayout.cs](../../src/GSS.Business/Helpers/SurveyLayout.cs), [SurveyMappingConfig.cs](../../src/GSS.Business/Mappings/SurveyMappingConfig.cs) |
 | Infrastructure | [SurveyRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyRepository.cs), [SurveyTemplateRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyTemplateRepository.cs), [SurveyTemplateRegularExpressionRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyTemplateRegularExpressionRepository.cs), [migration](../../src/GSS.Infrastructure/DbUp/Migrations/20261126-120000-GSS-006-SurveyTemplate-LayoutRow.sql) |
 | Api | [SurveyController.cs](../../src/GSS.Api/Controllers/SurveyController.cs), [SurveyQuestionController.cs](../../src/GSS.Api/Controllers/SurveyQuestionController.cs), `ModuleCode.Surveys` in [AsmPermission.cs](../../src/GSS.Api/Authorization/AsmPermission.cs) |
+| Field rules | [SurveyFieldRuleController.cs](../../src/GSS.Api/Controllers/SurveyFieldRuleController.cs), [SurveyFieldRuleService.cs](../../src/GSS.Business/Services/SurveyFieldRuleService.cs), [SurveyFieldRuleCheck.cs](../../src/GSS.Business/Helpers/SurveyFieldRuleCheck.cs), [SurveyFieldRuleRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyFieldRuleRepository.cs) and its condition and action repositories |
+| Languages | [SurveyLanguageController.cs](../../src/GSS.Api/Controllers/SurveyLanguageController.cs), [SurveyLanguageService.cs](../../src/GSS.Business/Services/SurveyLanguageService.cs), [SurveyTranslations.cs](../../src/GSS.Business/Helpers/SurveyTranslations.cs) |
+| Progress and publishing | [SurveyPublishController.cs](../../src/GSS.Api/Controllers/SurveyPublishController.cs), [SurveyProgressService.cs](../../src/GSS.Business/Services/SurveyProgressService.cs) |
 
 Service registration is in `Business/DependencyInjection.cs`; validators and mappings are discovered by assembly scanning.
 
@@ -158,11 +212,14 @@ Service registration is in `Business/DependencyInjection.cs`; validators and map
 | `AddSurveyTemplateRegularExpression` and delete, one at a time | Validations replaced with the question's settings |
 | `Clone` and deletes recording user `1` | Audit user comes from the authenticated user |
 | Step actions needed both Create and Update rights | Each action needs one permission |
+| Rule conditions and actions saved and deleted one at a time | The whole rule is saved; unchanged rows are kept |
+| Operator and response dropdowns built per question | `GET /surveys/{id}/questions` gives types and responses; `lookups` gives the codes |
+| "Active" switch published a survey without checks | `publish` checks the steps first |
 
 ## Testing
 
-- Unit: `SurveyLayoutTests` (row rules), `SurveyServiceTests`, `SurveyQuestionServiceTests`, `SurveyQuestionValidatorTests`, `SurveyControllerTests`, `SurveyQuestionControllerTests`.
-- Integration (needs SQL Server): `SurveyRepositoryIntegrationTests` (including the survey lock), `SurveyTemplateRepositoryIntegrationTests`, `SurveyLayoutMigrationIntegrationTests` and `SurveyQuestionApiIntegrationTests` (end to end, with ASM permission and department scope faked).
+- Unit: `SurveyLayoutTests` (row rules), `SurveyFieldRuleCheckTests` (rule rows), `SurveyTranslationsTests` (stored JSON), and a service, validator and controller test class for each part (`Survey*ServiceTests`, `*ValidatorTests`, `Survey*ControllerTests`).
+- Integration (needs SQL Server): `SurveyRepositoryIntegrationTests` (including the survey lock), `SurveyTemplateRepositoryIntegrationTests`, `SurveyLayoutMigrationIntegrationTests`, `SurveyFieldRuleRepositoryIntegrationTests`, `SurveyQuestionApiIntegrationTests` and `SurveyPublishApiIntegrationTests` (end to end, with ASM permission and department scope faked).
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 
@@ -170,7 +227,10 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 
 - **Survey-taking app**: it must read `LayoutRow`, or two-per-row shows only in the builder.
 - **Module code**: `SUR` is unconfirmed.
-- **Deleted surveys keep their questions**: their `SurveyTemplate` rows stay active, so those questions and sections still cannot be deleted.
+- **Deleted surveys keep their questions and rules**: their `SurveyTemplate` and rule rows stay active, so those questions and sections still cannot be deleted.
+- **Karyakar steps only warn**: a Karyakar Report can be published without schedule, owner or coverage until the API edits them.
+- **Legacy rules**: a rule on a question no longer on the survey blocks publishing until it is edited or deleted.
+- **Basic information on a published survey**: edits apply at once and are not re-checked.
 - **No database uniqueness**: "a question once per survey" is enforced under the survey lock by this API only.
 - **Department change**: the "no questions" check is not under the survey lock, so a question added at the same moment can slip through.
 - **Legacy writes**: the legacy app does not take the survey lock.
