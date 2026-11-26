@@ -5,6 +5,7 @@ using FluentAssertions;
 using GSS.Api.Authorization;
 using GSS.Api.Models;
 using GSS.Core.Helpers;
+using GSS.Core.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,8 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GSS.IntegrationTests.Fixtures;
 
 /// <summary>
-/// What the survey API tests share: a host with ASM permission and department scope faked (they need MIS and ASM),
-/// requests that expect success, and seed rows.
+/// What the survey API tests share: a host with ASM permission and department scope faked (they need MIS and ASM) and
+/// MIS organization data faked, requests that expect success, and seed rows.
 /// </summary>
 public static class SurveyApi
 {
@@ -31,6 +32,7 @@ public static class SurveyApi
             services.Remove(handler);
             services.AddSingleton<IAuthorizationHandler, AllowAsmPermissions>();
             services.AddScoped<IDepartmentAccessScopeProvider, FixedScope>();
+            services.AddSingleton<IMisService, FakeMisService>();
         }));
     }
 
