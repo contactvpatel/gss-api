@@ -1,0 +1,16 @@
+using GSS.Core.Entities;
+using GSS.Core.Interfaces.Base;
+
+namespace GSS.Core.Interfaces;
+
+/// <summary>
+/// <see cref="SurveyFieldRule"/> data access.
+/// </summary>
+public interface ISurveyFieldRuleRepository : IRepository<SurveyFieldRule>
+{
+    /// <summary>Active rules of the survey, by name then ID.</summary>
+    Task<IReadOnlyList<SurveyFieldRule>> GetBySurveyAsync(int surveyId, CancellationToken cancellationToken = default);
+
+    /// <summary>True if the rule (deleted or not) belongs to the survey.</summary>
+    Task<bool> BelongsToSurveyAsync(int surveyFieldRuleId, int surveyId, CancellationToken cancellationToken = default);
+}
