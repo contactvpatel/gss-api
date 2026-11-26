@@ -11,9 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace GSS.Business.Services;
 
 /// <summary>
-/// A survey's wizard progress, read from its tables, and publishing. The Karyakar Report steps only report issues: the
-/// legacy app still edits their tables. Publish and unpublish lock the survey first, so the checks and the change see
-/// the same questions and rules.
+/// A survey's wizard progress, read from its tables, and publishing. The schedule, owner and coverage steps apply to a
+/// Karyakar Report only. Publish and unpublish lock the survey first, so the checks and the change see the same rows.
 /// </summary>
 public class SurveyProgressService(
     ISurveyRepository surveyRepository,
@@ -184,7 +183,7 @@ public class SurveyProgressService(
         };
     }
 
-    /// <summary>A Karyakar Report step; not applicable when <paramref name="counts"/> is null. It never blocks publishing.</summary>
+    /// <summary>A Karyakar Report step, which blocks publishing when it applies: not when <paramref name="counts"/> is null.</summary>
     private static SurveyStepDto ReportStep(
         string key, SurveyStepCounts? counts, Func<SurveyStepCounts, bool> isMissing, string text)
     {
@@ -193,7 +192,7 @@ public class SurveyProgressService(
         {
             Key = key,
             Applicable = counts is not null,
-            BlocksPublishing = false,
+            BlocksPublishing = counts is not null,
             Status = counts is null ? Optional : issues.Length > 0 ? Incomplete : Complete,
             Issues = issues
         };

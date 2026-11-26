@@ -172,17 +172,33 @@ public class SurveyProgressServiceTests
     }
 
     [Fact]
-    public async Task KaryakarReportWithoutScheduleOwnerOrCoverage_CanPublish()
+    public async Task KaryakarReportWithoutScheduleOwnerOrCoverage_CannotPublish()
     {
         _survey.SurveyAssignmentTypeId = KaryakarReport;
 
         var progress = (await _service.GetAsync(SurveyId)).Value;
 
-        progress.CanPublish.Should().BeTrue("the Karyakar steps only warn until the API edits them");
+        progress.CanPublish.Should().BeFalse();
         progress.Steps.Skip(4).Select(s => (s.Key, s.Applicable, s.BlocksPublishing, s.Status, s.Issues.Single())).Should().Equal(
-            ("schedule", true, false, "incomplete", "The survey has no schedule."),
-            ("owners", true, false, "incomplete", "The survey needs exactly one primary owner."),
-            ("coverage", true, false, "incomplete", "The survey has no coverage."));
+            ("schedule", true, true, "incomplete", "The survey has no schedule."),
+            ("owners", true, true, "incomplete", "The survey needs exactly one primary owner."),
+            ("coverage", true, true, "incomplete", "The survey has no coverage."));
+        var published = await _service.PublishAsync(SurveyId);
+        published.IsConflict.Should().BeTrue();
+        published.ErrorMessage.Should().Be(
+            "The survey can't be published: The survey has no schedule. The survey needs exactly one primary owner. "
+            + "The survey has no coverage.");
+        VerifyNoWrite();
+    }
+
+    [Fact]
+    public async Task CompleteKaryakarReport_CanPublish()
+    {
+        _survey.SurveyAssignmentTypeId = KaryakarReport;
+        _surveys.Setup(r => r.GetStepCountsAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SurveyStepCounts { Schedules = 1, PrimaryOwners = 1, CoverageRows = 1 });
+
+        (await _service.GetAsync(SurveyId)).Value.CanPublish.Should().BeTrue();
         (await _service.PublishAsync(SurveyId)).IsSuccess.Should().BeTrue();
     }
 
@@ -226,7 +242,8 @@ public class SurveyProgressServiceTests
 
         result.IsConflict.Should().BeTrue();
         result.ErrorMessage.Should().Be(
-            "The survey can't be published: The survey has no questions. Multi-language is on without a primary language.");
+            "The survey can't be published: The survey has no questions. Multi-language is on without a primary language. "
+            + "The survey has no schedule. The survey needs exactly one primary owner. The survey has no coverage.");
         VerifyNoWrite();
     }
 
