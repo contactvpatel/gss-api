@@ -32,6 +32,11 @@ public sealed class SurveyTemplateRepository(
         FROM [dbo].[Question] q
         LEFT JOIN [dbo].[Code] c ON c.[CodeId] = q.[QuestionTypeId]";
 
+    // One list per writer of the table, so no write puts back an older value of another's columns.
+    private static readonly string[] SettingsColumns = ["IsMandatory", "Remarks"];
+    private static readonly string[] OrderColumns = ["QuestionOrder"];
+    private static readonly string[] LayoutColumns = ["QuestionOrder", "SectionId", "LayoutRow"];
+
     protected override string TableName => "SurveyTemplate";
 
     protected override string SelectSql => Select;
@@ -69,6 +74,25 @@ public sealed class SurveyTemplateRepository(
                 [QuestionOrder] = @QuestionOrder, [Remarks] = @Remarks, [SectionId] = @SectionId, [LayoutRow] = @LayoutRow,
                 [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [SurveyTemplateId] = @SurveyTemplateId AND [IsDeleted] = 0";
+    }
+
+    /// <inheritdoc />
+    public Task<bool> UpdateSettingsAsync(SurveyTemplate template, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return UpdateColumnsAsync([template], SettingsColumns, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> UpdateOrderAsync(IReadOnlyList<SurveyTemplate> templates, CancellationToken cancellationToken = default)
+    {
+        return UpdateColumnsAsync(templates, OrderColumns, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> UpdateLayoutAsync(IReadOnlyList<SurveyTemplate> templates, CancellationToken cancellationToken = default)
+    {
+        return UpdateColumnsAsync(templates, LayoutColumns, cancellationToken);
     }
 
     /// <inheritdoc />

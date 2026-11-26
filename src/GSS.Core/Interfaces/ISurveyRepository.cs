@@ -5,7 +5,8 @@ using GSS.Core.Models;
 namespace GSS.Core.Interfaces;
 
 /// <summary>
-/// <see cref="Survey"/> data access, with the lookups a survey write needs.
+/// <see cref="Survey"/> data access, with the lookups a survey write needs. <c>UpdateAsync</c> and
+/// <c>UpdateRangeAsync</c> write the basic information only, never <c>IsActive</c> or the language columns.
 /// </summary>
 public interface ISurveyRepository : IRepository<Survey>
 {

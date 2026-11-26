@@ -35,7 +35,7 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
-    public async Task AddAndUpdate_RoundTripEveryColumn()
+    public async Task AddAndUpdate_RoundTrip()
     {
         var seed = await ArrangeAsync();
         Survey survey = NewSurvey(seed, "ચાતુર્માસ નિયમ", DepartmentA);
@@ -52,14 +52,42 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         stored.Should().BeEquivalentTo(survey, o => o.Excluding(s => s.Created).Excluding(s => s.LastUpdated));
 
         stored.Name = "Renamed";
-        stored.PrimaryLanguageId = null;
+        stored.AllowDeletedQuestionResponseInDataDump = false;
         (await seed.Repository.UpdateAsync(stored)).Should().BeTrue();
 
         var updated = (await seed.Repository.GetByIdAsync(survey.SurveyId))!;
         updated.Name.Should().Be("Renamed");
-        updated.PrimaryLanguageId.Should().BeNull();
-        updated.LanguageMetadata.Should().Be(survey.LanguageMetadata);
-        updated.EnableMultiLanguage.Should().BeTrue();
+        updated.AllowDeletedQuestionResponseInDataDump.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Update_KeepsPublishAndLanguageColumnsAnotherWriterChanged(bool batch)
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Draft", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+        var stale = (await seed.Repository.GetByIdAsync(survey.Id))!;
+        await ScalarAsync<int>($$$"""
+            UPDATE [dbo].[Survey]
+            SET [IsActive] = 1, [EnableMultiLanguage] = 1, [PrimaryLanguageId] = 65, [LanguageMetadata] = N'{"gu":{"Name":"n"}}'
+            WHERE [SurveyId] = {{{survey.Id}}};
+            SELECT @@ROWCOUNT
+            """);
+
+        stale.Name = "Renamed";
+        bool written = batch
+            ? await seed.Repository.UpdateRangeAsync([stale])
+            : await seed.Repository.UpdateAsync(stale);
+
+        written.Should().BeTrue();
+        var updated = (await seed.Repository.GetByIdAsync(survey.Id))!;
+        updated.Name.Should().Be("Renamed");
+        updated.IsActive.Should().BeTrue("publishing owns it");
+        updated.EnableMultiLanguage.Should().BeTrue("the languages step owns it");
+        updated.PrimaryLanguageId.Should().Be(65);
+        updated.LanguageMetadata.Should().Be("""{"gu":{"Name":"n"}}""");
     }
 
     [Fact]

@@ -320,6 +320,44 @@ public abstract class DapperRepositoryBase<T>(
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// <see cref="UpdateRangeAsync"/> writing only <paramref name="columns"/> (names from <see cref="BatchColumns"/>)
+    /// and the audit columns. For a table whose columns have different writers: an update then never puts back an older
+    /// value of a column another operation owns.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">More than <see cref="BatchLimits.MaxBatchSize"/> entities.</exception>
+    /// <exception cref="InvalidOperationException">A name is not one of <see cref="BatchColumns"/>, or repeats.</exception>
+    protected async Task<bool> UpdateColumnsAsync(IReadOnlyList<T> entities, IReadOnlyList<string> columns, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(columns);
+        ValidateBatchSize(entities);
+        if (entities.Count == 0)
+        {
+            return true;
+        }
+
+        // The first update column is the identity (the row's key) and the last two are the audit columns.
+        var all = Sql.UpdateColumns;
+        List<BatchColumn> written =
+        [
+            .. all.Where((column, i) => i == 0 || i >= all.Count - 2 || columns.Contains(column.Name, StringComparer.Ordinal))
+        ];
+        if (written.Count != columns.Count + 3)
+        {
+            throw new InvalidOperationException(
+                $"Update columns '{string.Join(", ", columns)}' of {typeof(T).Name} must each be a distinct batch column.");
+        }
+
+        foreach (var entity in entities)
+        {
+            SetAuditFieldsForUpdate(entity);
+        }
+
+        string sql = BuildBatchUpdateSql(Sql.QualifiedTableName, "$IDENTITY", written, string.Empty, allOrNothing: true);
+        return await ExecuteRangeAsync(sql, written, entities, "updated", allOrNothing: true, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Soft-deletes the entities with one set-based statement; rows already deleted (e.g. by a concurrent request) are skipped.</summary>
     /// <exception cref="ArgumentOutOfRangeException">More than <see cref="BatchLimits.MaxBatchSize"/> entities.</exception>
     public virtual async Task DeleteRangeAsync(IReadOnlyList<T> entities, CancellationToken cancellationToken = default)

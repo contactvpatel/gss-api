@@ -129,7 +129,7 @@ public class SurveyQuestionService(
                     later[i].QuestionOrder = previous + added.Count + i + 1;
                 }
 
-                if (later.Count > 0 && !await surveyTemplateRepository.UpdateRangeAsync(later, ct).ConfigureAwait(false))
+                if (later.Count > 0 && !await surveyTemplateRepository.UpdateOrderAsync(later, ct).ConfigureAwait(false))
                 {
                     return Result<IReadOnlyList<SurveyQuestionDto>>.Conflict("The survey's questions changed. Reload and try again.");
                 }
@@ -173,7 +173,7 @@ public class SurveyQuestionService(
 
                 template.IsMandatory = dto.IsMandatory!.Value;
                 template.Remarks = dto.Remarks;
-                if (!await surveyTemplateRepository.UpdateAsync(template, ct).ConfigureAwait(false))
+                if (!await surveyTemplateRepository.UpdateSettingsAsync(template, ct).ConfigureAwait(false))
                 {
                     return Result<int>.NotFound();
                 }
@@ -265,7 +265,7 @@ public class SurveyQuestionService(
                     return Result<int>.Failure(BatchLimits.TooLarge(changed.Count));
                 }
 
-                if (!await surveyTemplateRepository.UpdateRangeAsync(changed, ct).ConfigureAwait(false))
+                if (!await surveyTemplateRepository.UpdateLayoutAsync(changed, ct).ConfigureAwait(false))
                 {
                     return Result<int>.Conflict("The survey's questions changed. Reload and try again.");
                 }

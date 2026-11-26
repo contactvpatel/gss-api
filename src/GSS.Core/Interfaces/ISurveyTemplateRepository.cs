@@ -9,6 +9,18 @@ namespace GSS.Core.Interfaces;
 /// </summary>
 public interface ISurveyTemplateRepository : IRepository<SurveyTemplate>
 {
+    /// <summary>Writes <c>IsMandatory</c> and <c>Remarks</c> only; false if the row is no longer active.</summary>
+    Task<bool> UpdateSettingsAsync(SurveyTemplate template, CancellationToken cancellationToken = default);
+
+    /// <summary>Writes <c>QuestionOrder</c> only, all rows or none: false if any is no longer active.</summary>
+    Task<bool> UpdateOrderAsync(IReadOnlyList<SurveyTemplate> templates, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes <c>QuestionOrder</c>, <c>SectionId</c> and <c>LayoutRow</c> only, all rows or none: false if any is no
+    /// longer active.
+    /// </summary>
+    Task<bool> UpdateLayoutAsync(IReadOnlyList<SurveyTemplate> templates, CancellationToken cancellationToken = default);
+
     /// <summary>Active questions of the survey, by question order then ID.</summary>
     Task<IReadOnlyList<SurveyTemplate>> GetBySurveyAsync(int surveyId, CancellationToken cancellationToken = default);
 

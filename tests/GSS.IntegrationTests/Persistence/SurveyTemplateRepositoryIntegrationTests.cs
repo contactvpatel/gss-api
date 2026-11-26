@@ -83,6 +83,64 @@ public class SurveyTemplateRepositoryIntegrationTests(TestDatabaseFixture fixtur
     }
 
     [Fact]
+    public async Task UpdateSettingsAsync_WritesOnlyTheSettings()
+    {
+        var (seed, stored, changed) = await ArrangeChangedCopyAsync();
+
+        (await seed.Repository.UpdateSettingsAsync(changed)).Should().BeTrue();
+
+        var updated = (await seed.Repository.GetByIdAsync(stored.Id))!;
+        updated.IsMandatory.Should().BeTrue();
+        updated.Remarks.Should().Be("changed");
+        updated.QuestionOrder.Should().Be(1, "the layout owns it");
+        updated.SectionId.Should().BeNull("the layout owns it");
+        updated.LayoutRow.Should().BeNull("the layout owns it");
+        updated.IsConditional.Should().BeFalse("field rules own it");
+    }
+
+    [Fact]
+    public async Task UpdateLayoutAsync_WritesOnlyThePlacement()
+    {
+        var (seed, stored, changed) = await ArrangeChangedCopyAsync();
+
+        (await seed.Repository.UpdateLayoutAsync([changed])).Should().BeTrue();
+
+        var updated = (await seed.Repository.GetByIdAsync(stored.Id))!;
+        updated.QuestionOrder.Should().Be(5);
+        updated.SectionId.Should().Be(changed.SectionId);
+        updated.LayoutRow.Should().Be(3);
+        updated.IsMandatory.Should().BeFalse("the settings own it");
+        updated.Remarks.Should().Be("stored", "the settings own it");
+        updated.IsConditional.Should().BeFalse("field rules own it");
+    }
+
+    [Fact]
+    public async Task UpdateOrderAsync_WritesOnlyTheOrder()
+    {
+        var (seed, stored, changed) = await ArrangeChangedCopyAsync();
+
+        (await seed.Repository.UpdateOrderAsync([changed])).Should().BeTrue();
+
+        var updated = (await seed.Repository.GetByIdAsync(stored.Id))!;
+        updated.Should().BeEquivalentTo(stored, o => o
+            .Excluding(t => t.QuestionOrder).Excluding(t => t.Created).Excluding(t => t.LastUpdated));
+        updated.QuestionOrder.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task UpdateLayoutAsync_WithADeletedQuestion_WritesNothing()
+    {
+        var (seed, stored, changed) = await ArrangeChangedCopyAsync();
+        SurveyTemplate deleted = NewTemplate(seed.Survey, stored.QuestionId, 2);
+        await seed.Repository.AddAsync(deleted);
+        await seed.Repository.DeleteAsync(deleted);
+
+        (await seed.Repository.UpdateLayoutAsync([changed, deleted])).Should().BeFalse();
+
+        (await seed.Repository.GetByIdAsync(stored.Id))!.QuestionOrder.Should().Be(1);
+    }
+
+    [Fact]
     public async Task GetBySurveyAsync_OrdersAndSkipsDeletedAndOtherSurveys()
     {
         var seed = await ArrangeAsync();
@@ -247,6 +305,26 @@ public class SurveyTemplateRepositoryIntegrationTests(TestDatabaseFixture fixtur
         (await repository.UpdateAsync(links[0])).Should().BeTrue();
         (await repository.GetByTemplatesAsync([template.Id]))[0].ValidationMessage.Should().Be("અંક");
         (await repository.GetByTemplatesAsync([])).Should().BeEmpty();
+    }
+
+    /// <summary>A stored question, and a copy of it with every settable value changed.</summary>
+    private async Task<(Seed Seed, SurveyTemplate Stored, SurveyTemplate Changed)> ArrangeChangedCopyAsync()
+    {
+        var seed = await ArrangeAsync();
+        SurveyTemplate stored = NewTemplate(seed.Survey, await InsertQuestionAsync(seed, "q"), 1);
+        stored.Remarks = "stored";
+        await seed.Repository.AddAsync(stored);
+        var changed = (await seed.Repository.GetByIdAsync(stored.Id))!;
+        changed.IsMandatory = true;
+        changed.IsConditional = true;
+        changed.Remarks = "changed";
+        changed.QuestionOrder = 5;
+        changed.SectionId = await ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Section] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N's', {DepartmentA}, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+        changed.LayoutRow = 3;
+        return (seed, stored, changed);
     }
 
     private static SurveyTemplate NewTemplate(int surveyId, int questionId, int order)

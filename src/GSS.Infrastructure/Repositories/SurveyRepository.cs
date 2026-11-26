@@ -39,6 +39,16 @@ public sealed class SurveyRepository(
         LEFT JOIN [dbo].[SurveySubType] st ON st.[SurveySubTypeId] = s.[SurveySubTypeId]
         LEFT JOIN [dbo].[Code] c ON c.[CodeId] = s.[SurveyAssignmentTypeId]";
 
+    /// <summary>
+    /// What an update writes. <c>IsActive</c> and the language columns are left out: publishing and the languages step
+    /// own them, and the legacy app switches them while a basic information update may hold older values.
+    /// </summary>
+    private static readonly string[] BasicInfoColumns =
+    [
+        "Name", "Description", "SurveySubTypeId", "DepartmentId", "SurveyAssignmentTypeId", "SurveyAnonymousTypeId",
+        "AllowDeletedQuestionResponseInDataDump"
+    ];
+
     protected override string TableName => "Survey";
 
     protected override string SelectSql => Select;
@@ -79,10 +89,15 @@ public sealed class SurveyRepository(
             UPDATE [dbo].[Survey]
             SET [Name] = @Name, [Description] = @Description, [SurveySubTypeId] = @SurveySubTypeId, [DepartmentId] = @DepartmentId,
                 [SurveyAssignmentTypeId] = @SurveyAssignmentTypeId, [SurveyAnonymousTypeId] = @SurveyAnonymousTypeId,
-                [IsActive] = @IsActive, [EnableMultiLanguage] = @EnableMultiLanguage, [PrimaryLanguageId] = @PrimaryLanguageId,
-                [LanguageMetadata] = @LanguageMetadata, [AllowDeletedQuestionResponseInDataDump] = @AllowDeletedQuestionResponseInDataDump,
+                [AllowDeletedQuestionResponseInDataDump] = @AllowDeletedQuestionResponseInDataDump,
                 [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [SurveyId] = @SurveyId AND [IsDeleted] = 0";
+    }
+
+    /// <inheritdoc />
+    public override Task<bool> UpdateRangeAsync(IReadOnlyList<Survey> entities, CancellationToken cancellationToken = default)
+    {
+        return UpdateColumnsAsync(entities, BasicInfoColumns, cancellationToken);
     }
 
     /// <inheritdoc />

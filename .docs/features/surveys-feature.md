@@ -79,6 +79,15 @@ Survey questions (`SurveyQuestionService`):
 - A settings update replaces `isMandatory`, `remarks` and the validations. `isMandatory` and `validations` must be sent (an empty list removes all validations). A newly used regular expression must be active; an existing link to a deleted one can stay.
 - A question used by a field rule of the survey cannot be removed (409 naming the rules).
 
+Each write changes only its own columns (plus the audit columns), so it never puts back an older value of the rest, including a change the legacy app made meanwhile:
+
+| Write | Columns |
+| --- | --- |
+| Basic information | `Survey`: name, description, sub-type, department, assignment type, anonymity, data-dump flag (never `IsActive` or the language columns) |
+| Question settings | `SurveyTemplate`: `IsMandatory`, `Remarks` |
+| Adding questions (rows moved down) | `SurveyTemplate`: `QuestionOrder` |
+| Layout | `SurveyTemplate`: `QuestionOrder`, `SectionId`, `LayoutRow` |
+
 Each question write runs in one transaction that first takes an update lock on the `Survey` row, so two writers of one survey run one after the other.
 
 ## Question Layout
