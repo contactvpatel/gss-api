@@ -83,7 +83,7 @@ All routes are under `api/v{version}/surveys` and return the `Response<T>` envel
 | `GET /surveys/{id}/owners` | View | 200; `[ClientCache]` | 400, 403, 404 |
 | `PUT /surveys/{id}/owners` | Update | 204 | 400, 403, 404, 409 |
 | `GET /surveys/{id}/coverage` | View | 200, rows with names; `[ClientCache]` | 403, 404 |
-| `GET /surveys/{id}/coverage/options` | View | 200, picker lists; `[ClientCache]` | 400, 403, 404, 409 |
+| `POST /surveys/{id}/coverage/options` | View | 200, picker lists; reads only | 400, 403, 404, 409 |
 | `POST /surveys/{id}/coverage` | Update | 200, `added` and `skipped` | 400, 403, 404, 409 |
 | `DELETE /surveys/{id}/coverage/{surveyEntityId}` | Update | 204 (also when already deleted) | 403, 404, 409 |
 | `GET /surveys/{id}/progress` | View | 200; `[ClientCache]` | 403, 404 |
@@ -185,7 +185,7 @@ Schedule, owners and coverage apply to a `Karyakar Report` survey only: a write 
 
 What can be picked depends on the geo level of the schedule (409 without a selectable one). A center schedule takes regions, center types and centers; a zone schedule also takes zones; a region schedule takes regions only.
 
-`GET .../coverage/options` takes `regionIds`, `centerTypeIds` and `centerIds` and returns `regions`, `centerTypes`, `centers` and `zones`. Centers narrow to the picked regions and types. Zones narrow to the picked centers, else to the centers of the picked types, else to the picked regions.
+`POST .../coverage/options` takes `regionIds`, `centerTypeIds` and `centerIds` in the body (`{}` for nothing picked) and returns `regions`, `centerTypes`, `centers` and `zones`. It only reads; it is a `POST` because hundreds of picked IDs do not fit a URL. Centers narrow to the picked regions and types. Zones narrow to the picked centers, else to the centers of the picked types, else to the picked regions.
 
 `POST` takes the four ID lists; a missing or empty list means every one. Each picked ID must exist in MIS at its level of the division (400). A picked center or zone need not lie inside a picked region, as in the legacy app. The first matching line makes the rows (at most 1000):
 

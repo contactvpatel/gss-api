@@ -6,7 +6,7 @@ using GSS.Core.Helpers;
 namespace GSS.Business.Validators;
 
 /// <summary>
-/// Validates <see cref="SurveyCoverageSelectionDto"/>, in a request body or a query string. Whether the picked IDs
+/// Validates <see cref="SurveyCoverageSelectionDto"/>. Whether the picked IDs
 /// exist is checked against MIS by the service.
 /// </summary>
 public class SurveyCoverageSelectionDtoValidator : AbstractValidator<SurveyCoverageSelectionDto>

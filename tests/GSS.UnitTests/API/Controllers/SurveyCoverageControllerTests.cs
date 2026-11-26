@@ -1,6 +1,8 @@
+using System.Reflection;
 using FluentAssertions;
 using GSS.Api.Authorization;
 using GSS.Api.Controllers;
+using GSS.Api.Filters;
 using GSS.Api.Models;
 using GSS.Business.DTOs;
 using GSS.Business.Models;
@@ -105,6 +107,20 @@ public class SurveyCoverageControllerTests
 
         result.Should().BeOfType<NotFoundObjectResult>().Which.Value
             .Should().BeOfType<Response<object>>().Which.Message.Should().Be("Coverage row not found");
+    }
+
+    [Fact]
+    public void GetOptions_TakesTheSelectionInTheBody_AndNeedsView()
+    {
+        var action = typeof(SurveyCoverageController).GetMethod(nameof(SurveyCoverageController.GetOptions))!;
+
+        // Hundreds of picks do not fit a URL, so the selection is posted.
+        action.GetCustomAttribute<HttpPostAttribute>()!.Template.Should().Be("options");
+        action.GetParameters().Single(p => p.Name == "selection")
+            .GetCustomAttribute<FromBodyAttribute>().Should().NotBeNull();
+        action.GetCustomAttribute<AsmAuthorizeAttribute>()!.GetRequirements().OfType<AsmPermissionRequirement>().Single().AnyOf
+            .Should().Equal(new AsmPermission(ModuleCode.Surveys, AccessType.View));
+        action.GetCustomAttribute<IdempotentAttribute>().Should().BeNull("the action calls MIS and writes nothing");
     }
 
     private void InScope()

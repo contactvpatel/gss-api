@@ -51,15 +51,15 @@ public class SurveyCoverageController(
     /// <param name="id">Survey ID.</param>
     /// <param name="selection">What is picked so far.</param>
     /// <returns>The picker lists, 400, 404, or 409 (no usable schedule).</returns>
-    [HttpGet("options")]
-    [ClientCache]
+    // A POST that only reads: hundreds of picks do not fit a URL. Not [Idempotent], as it writes nothing.
+    [HttpPost("options")]
     [AsmAuthorize(ModuleCode.Surveys, AccessType.View)]
     [ProducesResponseType(typeof(Response<SurveyCoverageOptionsDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<SurveyCoverageOptionsDto>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Response<SurveyCoverageOptionsDto>), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(Response<SurveyCoverageOptionsDto>), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<Response<SurveyCoverageOptionsDto>>> GetOptions(
-        [FromRoute] int id, [FromQuery] SurveyCoverageSelectionDto selection, CancellationToken cancellationToken)
+        [FromRoute] int id, [FromBody] SurveyCoverageSelectionDto selection, CancellationToken cancellationToken)
     {
         if (await RejectSurveyAsync<SurveyCoverageOptionsDto>(id, cancellationToken) is { } rejection)
         {

@@ -61,10 +61,10 @@ public class SurveyReportApiIntegrationTests(WebAppFactory factory) : ApiIntegra
         owners.PrimaryRoleId.Should().Be(Mis.Primary);
         owners.SecondaryRoleIds.Should().Equal(Mis.Secondary);
 
-        var options = await GetAsync<SurveyCoverageOptionsDto>(client, $"{surveyUrl}/coverage/options");
+        var options = await OptionsAsync(client, surveyUrl, new SurveyCoverageSelectionDto());
         options.Centers.Select(c => c.Id).Should().Equal(Mis.Center, Mis.OtherCenter);
-        var narrowed = await GetAsync<SurveyCoverageOptionsDto>(
-            client, $"{surveyUrl}/coverage/options?regionIds={Mis.Region}&centerTypeIds={Mis.CenterType}");
+        var narrowed = await OptionsAsync(
+            client, surveyUrl, new SurveyCoverageSelectionDto { RegionIds = [Mis.Region], CenterTypeIds = [Mis.CenterType] });
         narrowed.Centers.Select(c => c.Id).Should().Equal(Mis.Center);
 
         SurveyCoverageSelectionDto selection = new() { CenterIds = [Mis.Center] };
@@ -98,23 +98,54 @@ public class SurveyReportApiIntegrationTests(WebAppFactory factory) : ApiIntegra
     [InlineData("PUT", "owners", "{}")]
     [InlineData("PUT", "owners", """{"primaryRoleId":500,"secondaryRoleIds":null}""")]
     [InlineData("POST", "coverage", """{"regionIds":[0]}""")]
-    [InlineData("GET", "coverage/options?regionIds=0", null)]
-    [InlineData("GET", "coverage/options?centerTypeIds=40&centerTypeIds=40", null)]
-    public async Task MalformedRequests_Are400(string method, string path, string? body)
+    [InlineData("POST", "coverage/options", """{"regionIds":[0]}""")]
+    [InlineData("POST", "coverage/options", """{"centerTypeIds":[40,40]}""")]
+    public async Task MalformedRequests_Are400(string method, string path, string body)
     {
         var seed = await ArrangeAsync();
         using var host = CreateHost(Factory);
         using var client = CreateClient(host);
         var survey = await CreateSurveyAsync(client, seed);
-        using HttpRequestMessage request = new(new HttpMethod(method), $"/api/v1/surveys/{survey.SurveyId}/{path}");
-        if (body is not null)
+        using HttpRequestMessage request = new(new HttpMethod(method), $"/api/v1/surveys/{survey.SurveyId}/{path}")
         {
-            request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-        }
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
 
         using var response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+    }
+
+    // A real server: it limits the request line, which the in-memory test server does not.
+    [Fact]
+    public async Task CoverageOptions_WithTheMostPicks_AreAnsweredByARealServer()
+    {
+        var seed = await ArrangeAsync();
+        using var host = CreateHost(Factory);
+        host.UseKestrel(options => options.Listen(System.Net.IPAddress.Loopback, 0));
+        using var client = CreateClient(host);
+        var survey = await CreateSurveyAsync(client, seed);
+        string surveyUrl = $"/api/v1/surveys/{survey.SurveyId}";
+        await PutAsync(client, $"{surveyUrl}/schedule", new SaveSurveyScheduleDto
+        {
+            GeoLevelId = Mis.CenterLevel,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 12, 31),
+            SurveyFrequencyTypeId = seed.Monthly
+        });
+        int[] picks = [.. Enumerable.Range(10_000, 1000)];
+
+        var options = await OptionsAsync(client, surveyUrl, new SurveyCoverageSelectionDto { CenterIds = picks });
+
+        options.Centers.Select(c => c.Id).Should().Equal(Mis.Center, Mis.OtherCenter);
+    }
+
+    private static async Task<SurveyCoverageOptionsDto> OptionsAsync(
+        HttpClient client, string surveyUrl, SurveyCoverageSelectionDto selection)
+    {
+        using var response = await client.PostAsJsonAsync($"{surveyUrl}/coverage/options", selection);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<GSS.Api.Models.Response<SurveyCoverageOptionsDto>>())!.Data!;
     }
 
     private static async Task PutAsync(HttpClient client, string url, object body)
