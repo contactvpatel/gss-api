@@ -71,7 +71,7 @@ public class SurveyQuestionService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
-                var survey = await LockSurveyAsync(surveyId, ct).ConfigureAwait(false);
+                var survey = await surveyRepository.LockAndGetAsync(surveyId, ct).ConfigureAwait(false);
                 if (survey is null)
                 {
                     return Result<IReadOnlyList<SurveyQuestionDto>>.NotFound();
@@ -155,7 +155,7 @@ public class SurveyQuestionService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
-                if (await LockSurveyAsync(surveyId, ct).ConfigureAwait(false) is null)
+                if (await surveyRepository.LockAndGetAsync(surveyId, ct).ConfigureAwait(false) is null)
                 {
                     return Result<int>.NotFound();
                 }
@@ -191,7 +191,7 @@ public class SurveyQuestionService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
-                if (await LockSurveyAsync(surveyId, ct).ConfigureAwait(false) is null)
+                if (await surveyRepository.LockAndGetAsync(surveyId, ct).ConfigureAwait(false) is null)
                 {
                     return Result<int>.NotFound();
                 }
@@ -240,7 +240,7 @@ public class SurveyQuestionService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
-                var survey = await LockSurveyAsync(surveyId, ct).ConfigureAwait(false);
+                var survey = await surveyRepository.LockAndGetAsync(surveyId, ct).ConfigureAwait(false);
                 if (survey is null)
                 {
                     return Result<int>.NotFound();
@@ -275,14 +275,6 @@ public class SurveyQuestionService(
             },
             logger,
             cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>The active survey, its row locked for the rest of the transaction; null when there is none.</summary>
-    private async Task<Survey?> LockSurveyAsync(int surveyId, CancellationToken cancellationToken)
-    {
-        return await surveyRepository.LockAsync(surveyId, cancellationToken).ConfigureAwait(false)
-            ? await surveyRepository.GetByIdAsync(surveyId, cancellationToken).ConfigureAwait(false)
-            : null;
     }
 
     /// <summary>
