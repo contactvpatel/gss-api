@@ -38,7 +38,11 @@ public class MisServiceTests
                 RoleType = "/api/roletypes",
                 Role = "/api/roles",
                 Position = "/api/positions",
-                PersonPosition = "/api/personpositions"
+                PersonPosition = "/api/personpositions",
+                GeoLevel = "/api/geolevels",
+                EntityType = "/api/entitytypes",
+                Entity = "/api/entities",
+                EntityChildren = "/api/entities/children"
             }
         });
     }
@@ -469,6 +473,8 @@ public class MisServiceTests
         result!.Id.Should().Be(42);
         result.Name.Should().Be("Coordinator");
         result.DivisionId.Should().Be(3);
+        result.GeoLevelId.Should().Be(2);
+        result.GeoLevel.Should().Be("Region");
     }
 
     [Fact]
@@ -500,6 +506,131 @@ public class MisServiceTests
         position.Id.Should().Be(10);
         position.Name.Should().Be("Regional Coordinator");
         position.RoleId.Should().Be(42);
+    }
+
+    #endregion
+
+    #region Geo levels, entity types and entities
+
+    [Fact]
+    public async Task GetGeoLevelsAsync_MisWireJson_Maps()
+    {
+        const string misJson = """
+            {"succeeded":true,"data":[{"divId":3,"geoLevelId":2,"geoLevel":"Region","order":"2"}]}
+            """;
+        var (service, requests) = CreateRecordingService(misJson);
+
+        var result = await service.GetGeoLevelsAsync();
+
+        result.Should().ContainSingle().Which.Should().BeEquivalentTo(new { DivisionId = 3, GeoLevelId = 2, Name = "Region" });
+        requests.Should().Equal("/api/geolevels");
+    }
+
+    [Fact]
+    public async Task GetEntityTypesAsync_MisWireJson_Maps()
+    {
+        const string misJson = """
+            {"succeeded":true,"data":[{"divId":3,"geoLevelId":4,"geoLevel":"Center","entityTypeId":40,"entityType":"Yuvak"}]}
+            """;
+        var (service, requests) = CreateRecordingService(misJson);
+
+        var result = await service.GetEntityTypesAsync();
+
+        result.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { DivisionId = 3, GeoLevelId = 4, EntityTypeId = 40, Name = "Yuvak" });
+        requests.Should().Equal("/api/entitytypes");
+    }
+
+    [Fact]
+    public async Task GetEntitiesAsync_MisWireJson_Maps()
+    {
+        var (service, _) = CreateRecordingService(EntityJson);
+
+        var result = await service.GetEntitiesAsync(3);
+
+        result.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { DivisionId = 3, EntityId = 30, GeoLevelId = 4, EntityTypeId = 40, Name = "North Center" });
+    }
+
+    [Fact]
+    public async Task GetEntitiesAsync_SendsTheDivision()
+    {
+        var (service, requests) = CreateRecordingService(EntityJson);
+
+        await service.GetEntitiesAsync(5);
+
+        requests.Should().Equal("/api/entities?divId=5");
+    }
+
+    [Fact]
+    public async Task GetEntityChildrenAsync_RepeatsIds_AndChunksByHundred()
+    {
+        var (service, requests) = CreateRecordingService(EntityJson);
+
+        await service.GetEntityChildrenAsync([1, 2], 3, [7, 8]);
+
+        requests.Should().Equal("/api/entities/children?entityId=1&entityId=2&childGeoLevelId=3&childTypeId=7&childTypeId=8");
+        requests.Clear();
+
+        var result = await service.GetEntityChildrenAsync([.. Enumerable.Range(1, 101)], 3, []);
+
+        requests.Should().HaveCount(2);
+        requests[0].Should().Contain("entityId=1&").And.Contain("entityId=100&").And.NotContain("entityId=101");
+        requests[1].Should().Be("/api/entities/children?entityId=101&childGeoLevelId=3");
+        result.Should().ContainSingle("the same child under two requests is listed once");
+    }
+
+    [Fact]
+    public async Task GetEntityChildrenAsync_NoIds_MakesNoCall()
+    {
+        var (service, requests) = CreateRecordingService(EntityJson);
+
+        (await service.GetEntityChildrenAsync([], 3, [7])).Should().BeEmpty();
+
+        requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetEntityChildrenAsync_NotFound_IsEmpty()
+    {
+        var handler = CreateMockHandler(HttpStatusCode.NotFound, new ExternalApiResponse<MisEntityModel> { Succeeded = false });
+        var service = CreateService(new HttpClient(handler.Object) { BaseAddress = new Uri("https://mis.example.com") });
+
+        (await service.GetEntityChildrenAsync([1], 3, [])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetEntityChildrenAsync_ServerError_Throws()
+    {
+        var handler = CreateMockHandler(HttpStatusCode.InternalServerError, new ExternalApiResponse<MisEntityModel>());
+        var service = CreateService(new HttpClient(handler.Object) { BaseAddress = new Uri("https://mis.example.com") });
+
+        await FluentActions.Awaiting(() => service.GetEntityChildrenAsync([1], 3, []))
+            .Should().ThrowAsync<ExternalServiceException>();
+    }
+
+    private const string EntityJson = """
+        {"succeeded":true,"data":[{"entityId":30,"entityUUID":"6f1c2a3e-0000-4000-8000-000000000003","divId":3,"code":"NC","name":"North Center","geoLevelId":4,"geoLevel":"Center","typeId":40,"type":"Yuvak","hierarchyId":"1/30"}]}
+        """;
+
+    /// <summary>A service answering every request with <paramref name="json"/>, and the paths it asked for.</summary>
+    private (MisService Service, List<string> Requests) CreateRecordingService(string json)
+    {
+        List<string> requests = [];
+        Mock<HttpMessageHandler> handler = new(MockBehavior.Strict);
+        handler
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+            {
+                requests.Add(request.RequestUri!.PathAndQuery);
+                return new HttpResponseMessage
+                {
+                    StatusCode = HttpStatusCode.OK,
+                    Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+                };
+            });
+        return (CreateService(new HttpClient(handler.Object) { BaseAddress = new Uri("https://mis.example.com") }), requests);
     }
 
     #endregion

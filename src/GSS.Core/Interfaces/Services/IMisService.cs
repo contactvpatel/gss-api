@@ -10,6 +10,22 @@ public interface IMisService
     /// <summary>Gets every MIS department (all divisions).</summary>
     Task<IReadOnlyList<DepartmentModel>> GetDepartmentsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Gets every MIS geo level (all divisions).</summary>
+    Task<IReadOnlyList<MisGeoLevelModel>> GetGeoLevelsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Gets every MIS entity type (all divisions).</summary>
+    Task<IReadOnlyList<MisEntityTypeModel>> GetEntityTypesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the entities of a division.</summary>
+    Task<IReadOnlyList<MisEntityModel>> GetEntitiesAsync(int divisionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the entities of one geo level below the given entities, limited to the given types when any are given. No
+    /// entity IDs, or no children, is an empty list.
+    /// </summary>
+    Task<IReadOnlyList<MisEntityModel>> GetEntityChildrenAsync(
+        IReadOnlyList<int> entityIds, int childGeoLevelId, IReadOnlyList<int> childTypeIds, CancellationToken cancellationToken = default);
+
     /// <summary>Gets role types for a division.</summary>
     Task<IReadOnlyList<RoleTypeModel>> GetAllRoleTypesAsync(int divisionId, CancellationToken cancellationToken = default);
 

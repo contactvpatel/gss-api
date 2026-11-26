@@ -17,6 +17,9 @@ public class ExternalServiceMappingConfig : IRegister
         config.NewConfig<RoleModel, RoleDto>();
         config.NewConfig<PositionModel, PositionDto>();
         config.NewConfig<PersonPositionModel, PersonPositionDto>();
+        config.NewConfig<MisGeoLevelModel, MisGeoLevelDto>();
+        config.NewConfig<MisEntityTypeModel, MisEntityTypeDto>();
+        config.NewConfig<MisEntityModel, MisEntityDto>();
         // System.Text.Json ignores nullable annotations, so ASM's "applicationAccess": null (or a null entry) reaches the
         // model; the cached DTO always holds a list of entries, or the permission check would throw (500) until exp.
         config.NewConfig<AsmResponseModel, AsmResponseDto>()

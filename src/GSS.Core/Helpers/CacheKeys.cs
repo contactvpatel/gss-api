@@ -58,6 +58,19 @@ public static class CacheKeys
     /// <summary>Cache key for every MIS department (all divisions).</summary>
     public const string AllDepartments = "departments";
 
+    /// <summary>Cache key for every MIS geo level (all divisions).</summary>
+    public const string GeoLevels = "geo-levels";
+
+    /// <summary>Cache key for every MIS entity type (all divisions).</summary>
+    public const string EntityTypes = "entity-types";
+
+    /// <summary>MIS entities key for a division.</summary>
+    public static string Entities(int divisionId)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(divisionId, 1, nameof(divisionId));
+        return $"entities-division-{divisionId}";
+    }
+
     /// <summary>MIS role types key for a division.</summary>
     public static string RoleTypes(int divisionId)
     {

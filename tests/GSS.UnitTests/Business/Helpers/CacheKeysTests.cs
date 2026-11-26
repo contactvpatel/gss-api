@@ -45,6 +45,15 @@ public class CacheKeysTests
     }
 
     [Fact]
+    public void MisOrganizationKeys_AreFixedOrPerDivision()
+    {
+        CacheKeys.GeoLevels.Should().Be("geo-levels");
+        CacheKeys.EntityTypes.Should().Be("entity-types");
+        CacheKeys.Entities(5).Should().Be("entities-division-5");
+        FluentActions.Invoking(() => CacheKeys.Entities(0)).Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void RoleById_FormatsKey() => CacheKeys.RoleById(42).Should().Be("role-42");
 
     [Fact]

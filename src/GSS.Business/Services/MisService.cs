@@ -58,6 +58,84 @@ public class MisService(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<MisGeoLevelDto>> GetGeoLevelsAsync(int divisionId, CancellationToken cancellationToken = default)
+    {
+        var levels = await GetOrganizationListAsync<MisGeoLevelDto>(
+            CacheKeys.GeoLevels,
+            async cancel => (await coreMisService.GetGeoLevelsAsync(cancel).ConfigureAwait(false))
+                .Adapt<IReadOnlyList<MisGeoLevelDto>>()
+                .OrderBy(l => l.GeoLevelId),
+            cancellationToken).ConfigureAwait(false);
+
+        return levels.Where(l => l.DivisionId == divisionId).ToImmutableArray();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MisEntityTypeDto>> GetEntityTypesAsync(int divisionId, CancellationToken cancellationToken = default)
+    {
+        var types = await GetOrganizationListAsync<MisEntityTypeDto>(
+            CacheKeys.EntityTypes,
+            async cancel => (await coreMisService.GetEntityTypesAsync(cancel).ConfigureAwait(false))
+                .Adapt<IReadOnlyList<MisEntityTypeDto>>()
+                .OrderBy(t => t.Name, StringComparer.Ordinal),
+            cancellationToken).ConfigureAwait(false);
+
+        return types.Where(t => t.DivisionId == divisionId).ToImmutableArray();
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<MisEntityDto>> GetEntitiesAsync(int divisionId, CancellationToken cancellationToken = default)
+    {
+        return GetOrganizationListAsync<MisEntityDto>(
+            CacheKeys.Entities(divisionId),
+            async cancel => OfDivision(
+                await coreMisService.GetEntitiesAsync(divisionId, cancel).ConfigureAwait(false), divisionId),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MisEntityDto>> GetEntityChildrenAsync(
+        int divisionId,
+        IReadOnlyList<int> entityIds,
+        int childGeoLevelId,
+        IReadOnlyList<int> childTypeIds,
+        CancellationToken cancellationToken = default)
+    {
+        var children = await coreMisService
+            .GetEntityChildrenAsync(entityIds, childGeoLevelId, childTypeIds, cancellationToken)
+            .ConfigureAwait(false);
+
+        return [.. OfDivision(children, divisionId).Where(e => e.GeoLevelId == childGeoLevelId)];
+    }
+
+    /// <summary>The division's entities by name; MIS is not trusted to have filtered them.</summary>
+    private static IEnumerable<MisEntityDto> OfDivision(IReadOnlyList<MisEntityModel> entities, int divisionId)
+    {
+        return entities.Adapt<IReadOnlyList<MisEntityDto>>()
+            .Where(e => e.DivisionId == divisionId)
+            .OrderBy(e => e.Name, StringComparer.Ordinal)
+            .ThenBy(e => e.EntityId);
+    }
+
+    /// <summary>An MIS organization list, frozen and cached 24 h.</summary>
+    private async Task<IReadOnlyList<T>> GetOrganizationListAsync<T>(
+        string key, Func<CancellationToken, Task<IEnumerable<T>>> loadAsync, CancellationToken cancellationToken)
+    {
+        var items = await cacheService.GetOrSetAsync(
+            key,
+            async cancel => (await loadAsync(cancel).ConfigureAwait(false)).ToImmutableArray(),
+            new CacheEntryOverrides
+            {
+                DistributedExpiration = TimeSpan.FromHours(24),
+                LocalExpiration = TimeSpan.FromHours(24),
+                FailSafeMaxDuration = TimeSpan.FromHours(48)
+            },
+            token: cancellationToken).ConfigureAwait(false);
+
+        return items.IsDefaultOrEmpty ? Array.Empty<T>() : items;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RoleTypeDto>> GetAllRoleTypesAsync(int divisionId, CancellationToken cancellationToken = default)
     {
         var roleTypes = await cacheService.GetOrSetAsync(

@@ -162,6 +162,8 @@ public class ServiceOptionsValidationTests
             ["MisService:Endpoint:GeoLevel"] = "Division/GeoLevel",
             ["MisService:Endpoint:Department"] = "Department",
             ["MisService:Endpoint:Entity"] = "Entity",
+            ["MisService:Endpoint:EntityType"] = "Division/EntityType",
+            ["MisService:Endpoint:EntityChildren"] = "Entity/Children",
             ["MisService:Endpoint:RoleType"] = "Division/RoleType",
             ["MisService:Endpoint:Role"] = "Role",
             ["MisService:Endpoint:Position"] = "Position",

@@ -30,6 +30,20 @@ public class MisServiceEndpoints
     public string Entity { get; set; } = string.Empty;
 
     /// <summary>
+    /// Endpoint for entity types.
+    /// </summary>
+    [Required]
+    [RelativePath]
+    public string EntityType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Endpoint for the child entities of entities.
+    /// </summary>
+    [Required]
+    [RelativePath]
+    public string EntityChildren { get; set; } = string.Empty;
+
+    /// <summary>
     /// Endpoint for role types.
     /// </summary>
     [Required]

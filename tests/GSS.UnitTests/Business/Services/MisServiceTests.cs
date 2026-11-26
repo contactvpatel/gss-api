@@ -517,4 +517,92 @@ public class MisServiceTests
     }
 
     #endregion
+
+    #region Geo levels, entity types and entities
+
+    [Fact]
+    public async Task GetGeoLevelsAsync_FiltersByDivision_AndCallsMisOnce()
+    {
+        _mockCoreService.Setup(s => s.GetGeoLevelsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new MisGeoLevelModel { DivisionId = 5, GeoLevelId = 3, Name = "Center" },
+            new MisGeoLevelModel { DivisionId = 6, GeoLevelId = 9, Name = "Region" },
+            new MisGeoLevelModel { DivisionId = 5, GeoLevelId = 2, Name = "Region" }
+        ]);
+
+        var first = await _service.GetGeoLevelsAsync(5);
+        var other = await _service.GetGeoLevelsAsync(6);
+
+        first.Select(l => l.GeoLevelId).Should().Equal(2, 3);
+        other.Should().ContainSingle().Which.GeoLevelId.Should().Be(9);
+        _mockCoreService.Verify(s => s.GetGeoLevelsAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetEntityTypesAsync_FiltersByDivision_AndCallsMisOnce()
+    {
+        _mockCoreService.Setup(s => s.GetEntityTypesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new MisEntityTypeModel { DivisionId = 5, EntityTypeId = 41, GeoLevelId = 3, Name = "b" },
+            new MisEntityTypeModel { DivisionId = 6, EntityTypeId = 90, GeoLevelId = 3, Name = "x" },
+            new MisEntityTypeModel { DivisionId = 5, EntityTypeId = 40, GeoLevelId = 3, Name = "B" }
+        ]);
+
+        var result = await _service.GetEntityTypesAsync(5);
+        await _service.GetEntityTypesAsync(6);
+
+        result.Select(t => t.EntityTypeId).Should().Equal(40, 41);
+        _mockCoreService.Verify(s => s.GetEntityTypesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetEntitiesAsync_FiltersByDivision_AndCallsMisOnce()
+    {
+        _mockCoreService.Setup(s => s.GetEntitiesAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entity(31, 5, 3, "b"), Entity(99, 6, 3, "x"), Entity(30, 5, 3, "a")]);
+
+        var first = await _service.GetEntitiesAsync(5);
+        var second = await _service.GetEntitiesAsync(5);
+
+        first.Select(e => e.EntityId).Should().Equal(30, 31);
+        second.Should().BeEquivalentTo(first);
+        _mockCoreService.Verify(s => s.GetEntitiesAsync(5, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetEntitiesAsync_CachesPerDivision()
+    {
+        _mockCoreService.Setup(s => s.GetEntitiesAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int divisionId, CancellationToken _) => [Entity(divisionId * 10, divisionId, 3, "a")]);
+
+        (await _service.GetEntitiesAsync(5)).Should().ContainSingle().Which.EntityId.Should().Be(50);
+        (await _service.GetEntitiesAsync(6)).Should().ContainSingle().Which.EntityId.Should().Be(60);
+
+        _mockCoreService.Verify(s => s.GetEntitiesAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task GetEntityChildrenAsync_FiltersByDivisionAndLevel_Uncached()
+    {
+        _mockCoreService
+            .Setup(s => s.GetEntityChildrenAsync(It.IsAny<IReadOnlyList<int>>(), 3, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entity(31, 5, 3, "b"), Entity(80, 5, 8, "zone"), Entity(99, 6, 3, "x"), Entity(30, 5, 3, "a")]);
+
+        var first = await _service.GetEntityChildrenAsync(5, [20], 3, [40]);
+        await _service.GetEntityChildrenAsync(5, [20], 3, [40]);
+
+        first.Select(e => e.EntityId).Should().Equal(30, 31);
+        _mockCoreService.Verify(
+            s => s.GetEntityChildrenAsync(
+                It.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { 20 })), 3,
+                It.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { 40 })), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    private static MisEntityModel Entity(int entityId, int divisionId, int geoLevelId, string name)
+    {
+        return new MisEntityModel { EntityId = entityId, DivisionId = divisionId, GeoLevelId = geoLevelId, Name = name };
+    }
+
+    #endregion
 }

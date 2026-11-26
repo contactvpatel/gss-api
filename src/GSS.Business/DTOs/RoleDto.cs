@@ -29,5 +29,15 @@ public sealed record RoleDto
     /// Division identifier.
     /// </summary>
     public int DivisionId { get; init; }
+
+    /// <summary>
+    /// Geo level the role belongs to.
+    /// </summary>
+    public int GeoLevelId { get; init; }
+
+    /// <summary>
+    /// Name of the geo level.
+    /// </summary>
+    public string? GeoLevel { get; init; }
 }
 

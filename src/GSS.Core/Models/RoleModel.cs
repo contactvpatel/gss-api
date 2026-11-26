@@ -36,4 +36,16 @@ public class RoleModel
     /// </summary>
     [JsonPropertyName("divId")]
     public int DivisionId { get; set; }
+
+    /// <summary>
+    /// Geo level the role belongs to.
+    /// </summary>
+    [JsonPropertyName("geoLevelId")]
+    public int GeoLevelId { get; set; }
+
+    /// <summary>
+    /// Name of the geo level, when MIS sends one.
+    /// </summary>
+    [JsonPropertyName("geoLevel")]
+    public string? GeoLevel { get; set; }
 }

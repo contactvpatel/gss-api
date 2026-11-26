@@ -30,6 +30,9 @@ namespace GSS.Infrastructure.Helpers;
 [JsonSerializable(typeof(ExternalApiResponse<RoleModel>))]
 [JsonSerializable(typeof(ExternalApiResponse<PositionModel>))]
 [JsonSerializable(typeof(ExternalApiResponse<PersonPositionModel>))]
+[JsonSerializable(typeof(ExternalApiResponse<MisGeoLevelModel>))]
+[JsonSerializable(typeof(ExternalApiResponse<MisEntityTypeModel>))]
+[JsonSerializable(typeof(ExternalApiResponse<MisEntityModel>))]
 public partial class JsonContext : JsonSerializerContext
 {
 }

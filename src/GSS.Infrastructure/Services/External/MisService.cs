@@ -1,3 +1,5 @@
+using System.Net;
+using GSS.Core.Exceptions;
 using GSS.Core.Interfaces.Services;
 using GSS.Core.Models;
 using GSS.Infrastructure.Helpers;
@@ -18,7 +20,54 @@ public class MisService(
     IOptions<MisServiceOptions> options,
     ILogger<MisService> logger) : HttpServiceBase(httpClient, transactionManager, logger, nameof(MisService)), IMisService
 {
+    /// <summary>How many parent IDs go into one child entity request, so its query string stays short.</summary>
+    private const int ParentsPerRequest = 100;
+
     private MisServiceEndpoints Endpoint => options.Value.Endpoint;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<MisGeoLevelModel>> GetGeoLevelsAsync(CancellationToken cancellationToken = default)
+    {
+        return GetListAsync<MisGeoLevelModel>(Endpoint.GeoLevel, null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<MisEntityTypeModel>> GetEntityTypesAsync(CancellationToken cancellationToken = default)
+    {
+        return GetListAsync<MisEntityTypeModel>(Endpoint.EntityType, null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<MisEntityModel>> GetEntitiesAsync(int divisionId, CancellationToken cancellationToken = default)
+    {
+        return GetListAsync<MisEntityModel>($"{Endpoint.Entity}?divId={divisionId}", null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MisEntityModel>> GetEntityChildrenAsync(
+        IReadOnlyList<int> entityIds, int childGeoLevelId, IReadOnlyList<int> childTypeIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entityIds);
+        ArgumentNullException.ThrowIfNull(childTypeIds);
+
+        string childFilter = $"&childGeoLevelId={childGeoLevelId}" + string.Concat(childTypeIds.Select(id => $"&childTypeId={id}"));
+        List<MisEntityModel> children = [];
+        foreach (int[] parents in entityIds.Chunk(ParentsPerRequest))
+        {
+            string query = string.Join('&', parents.Select(id => $"entityId={id}"));
+            try
+            {
+                children.AddRange(await GetListAsync<MisEntityModel>(
+                    $"{Endpoint.EntityChildren}?{query}{childFilter}", null, cancellationToken).ConfigureAwait(false));
+            }
+            catch (ExternalServiceException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+            {
+                // MIS answers 404 when the entities have no such children.
+            }
+        }
+
+        return [.. children.DistinctBy(child => child.EntityId)];
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<DepartmentModel>> GetDepartmentsAsync(CancellationToken cancellationToken = default)
