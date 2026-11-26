@@ -65,6 +65,12 @@ public sealed class FakeMisService : IMisService
         return List(new RoleModel { Id = Primary, Name = "Lead" }, new RoleModel { Id = Secondary, Name = "Helper" });
     }
 
+    public Task<IReadOnlyList<MisOwnerPositionModel>> GetOwnerPositionsAsync(
+        IReadOnlyList<int> roleIds, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
+
     public Task<IReadOnlyList<RoleTypeModel>> GetAllRoleTypesAsync(int divisionId, CancellationToken cancellationToken = default)
     {
         throw new NotSupportedException();

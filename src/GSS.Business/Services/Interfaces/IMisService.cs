@@ -33,6 +33,12 @@ public interface IMisService
     Task<IReadOnlyList<MisEntityDto>> GetEntitiesAsync(int divisionId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets the positions of the roles with their holders and assigned entities; not cached.
+    /// </summary>
+    Task<IReadOnlyList<MisOwnerPositionDto>> GetOwnerPositionsAsync(
+        IReadOnlyList<int> roleIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets a division's entities of one geo level below the given entities, by name, limited to the given types when
     /// any are given.
     /// </summary>

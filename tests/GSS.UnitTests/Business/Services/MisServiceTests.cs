@@ -599,6 +599,52 @@ public class MisServiceTests
             Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task GetOwnerPositionsAsync_MissingMembers_MapToEmpty()
+    {
+        _mockCoreService
+            .Setup(s => s.GetOwnerPositionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new MisOwnerPositionModel { PositionId = 1, RoleId = 500 },
+                new MisOwnerPositionModel
+                {
+                    PositionId = 2,
+                    RoleId = 501,
+                    EntityId = 30,
+                    PersonId = 900,
+                    AssignedEntities =
+                    [
+                        new() { HierarchyName = null }, new() { HierarchyName = " " }, null!, new() { HierarchyName = "/NA" }
+                    ]
+                }
+            ]);
+
+        var positions = await _service.GetOwnerPositionsAsync([500, 501]);
+
+        positions.Should().BeEquivalentTo(
+            new MisOwnerPositionDto[]
+            {
+                new() { PositionId = 1, RoleId = 500 },
+                new() { PositionId = 2, RoleId = 501, EntityId = 30, PersonId = 900, HierarchyNames = ["/NA"] }
+            },
+            o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task GetOwnerPositionsAsync_IsNotCached()
+    {
+        _mockCoreService
+            .Setup(s => s.GetOwnerPositionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await _service.GetOwnerPositionsAsync([500]);
+        await _service.GetOwnerPositionsAsync([500]);
+
+        _mockCoreService.Verify(
+            s => s.GetOwnerPositionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
     private static MisEntityModel Entity(int entityId, int divisionId, int geoLevelId, string name)
     {
         return new MisEntityModel { EntityId = entityId, DivisionId = divisionId, GeoLevelId = geoLevelId, Name = name };

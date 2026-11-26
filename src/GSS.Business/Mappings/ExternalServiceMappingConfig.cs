@@ -20,6 +20,12 @@ public class ExternalServiceMappingConfig : IRegister
         config.NewConfig<MisGeoLevelModel, MisGeoLevelDto>();
         config.NewConfig<MisEntityTypeModel, MisEntityTypeDto>();
         config.NewConfig<MisEntityModel, MisEntityDto>();
+        // MIS may send no list, a null entry or a blank name; the DTO holds only names that can be matched.
+        config.NewConfig<MisOwnerPositionModel, MisOwnerPositionDto>()
+            .Map(dest => dest.HierarchyNames, src => (src.AssignedEntities ?? new List<MisAssignedEntityModel>())
+                .Where(e => e != null && !string.IsNullOrWhiteSpace(e.HierarchyName))
+                .Select(e => e.HierarchyName!)
+                .ToList());
         // System.Text.Json ignores nullable annotations, so ASM's "applicationAccess": null (or a null entry) reaches the
         // model; the cached DTO always holds a list of entries, or the permission check would throw (500) until exp.
         config.NewConfig<AsmResponseModel, AsmResponseDto>()

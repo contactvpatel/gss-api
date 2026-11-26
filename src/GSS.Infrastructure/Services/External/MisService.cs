@@ -22,6 +22,7 @@ public class MisService(
 {
     /// <summary>How many parent IDs go into one child entity request, so its query string stays short.</summary>
     private const int ParentsPerRequest = 100;
+    private const int RolesPerRequest = 100;
 
     private MisServiceEndpoints Endpoint => options.Value.Endpoint;
 
@@ -67,6 +68,30 @@ public class MisService(
         }
 
         return [.. children.DistinctBy(child => child.EntityId)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MisOwnerPositionModel>> GetOwnerPositionsAsync(
+        IReadOnlyList<int> roleIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(roleIds);
+
+        List<MisOwnerPositionModel> positions = [];
+        foreach (int[] roles in roleIds.Chunk(RolesPerRequest))
+        {
+            string query = string.Join('&', roles.Select(id => $"roleId={id}"));
+            try
+            {
+                positions.AddRange(await GetListAsync<MisOwnerPositionModel>(
+                    $"{Endpoint.Position}?{query}", null, cancellationToken).ConfigureAwait(false));
+            }
+            catch (ExternalServiceException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+            {
+                // MIS answers 404 when the roles have no positions.
+            }
+        }
+
+        return positions;
     }
 
     /// <inheritdoc />

@@ -108,6 +108,14 @@ public class MisService(
         return [.. OfDivision(children, divisionId).Where(e => e.GeoLevelId == childGeoLevelId)];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MisOwnerPositionDto>> GetOwnerPositionsAsync(
+        IReadOnlyList<int> roleIds, CancellationToken cancellationToken = default)
+    {
+        var positions = await coreMisService.GetOwnerPositionsAsync(roleIds, cancellationToken).ConfigureAwait(false);
+        return positions.Adapt<IReadOnlyList<MisOwnerPositionDto>>();
+    }
+
     /// <summary>The division's entities by name; MIS is not trusted to have filtered them.</summary>
     private static IEnumerable<MisEntityDto> OfDivision(IReadOnlyList<MisEntityModel> entities, int divisionId)
     {

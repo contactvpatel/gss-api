@@ -609,6 +609,65 @@ public class MisServiceTests
             .Should().ThrowAsync<ExternalServiceException>();
     }
 
+    [Fact]
+    public async Task GetOwnerPositionsAsync_MisWireJson_Maps()
+    {
+        var (service, _) = CreateRecordingService("""
+            {"succeeded":true,"data":[{"positionId":7,"name":"Lead","roleId":500,"entityId":30,"personId":900,"assignedEntity":[{"entityId":30,"hierarchyName":"/NA/East"}]}]}
+            """);
+
+        var position = (await service.GetOwnerPositionsAsync([500])).Should().ContainSingle().Subject;
+
+        (position.PositionId, position.RoleId, position.EntityId, position.PersonId).Should().Be((7, 500, 30, 900));
+        position.AssignedEntities!.Select(e => e.HierarchyName).Should().Equal("/NA/East");
+    }
+
+    [Fact]
+    public async Task GetOwnerPositionsAsync_RepeatsRoleIds_AndChunksByHundred()
+    {
+        var (service, requests) = CreateRecordingService("""{"succeeded":true,"data":[]}""");
+
+        await service.GetOwnerPositionsAsync([500, 501]);
+
+        requests.Should().Equal("/api/positions?roleId=500&roleId=501");
+        requests.Clear();
+
+        await service.GetOwnerPositionsAsync([.. Enumerable.Range(1, 101)]);
+
+        requests.Should().HaveCount(2);
+        requests[0].Should().Contain("roleId=1&").And.EndWith("roleId=100").And.NotContain("roleId=101");
+        requests[1].Should().Be("/api/positions?roleId=101");
+    }
+
+    [Fact]
+    public async Task GetOwnerPositionsAsync_NoIds_MakesNoCall()
+    {
+        var (service, requests) = CreateRecordingService("""{"succeeded":true,"data":[]}""");
+
+        (await service.GetOwnerPositionsAsync([])).Should().BeEmpty();
+
+        requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetOwnerPositionsAsync_NotFound_IsEmpty()
+    {
+        var handler = CreateMockHandler(HttpStatusCode.NotFound, new ExternalApiResponse<MisOwnerPositionModel> { Succeeded = false });
+        var service = CreateService(new HttpClient(handler.Object) { BaseAddress = new Uri("https://mis.example.com") });
+
+        (await service.GetOwnerPositionsAsync([500])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetOwnerPositionsAsync_ServerError_Throws()
+    {
+        var handler = CreateMockHandler(HttpStatusCode.InternalServerError, new ExternalApiResponse<MisOwnerPositionModel>());
+        var service = CreateService(new HttpClient(handler.Object) { BaseAddress = new Uri("https://mis.example.com") });
+
+        await FluentActions.Awaiting(() => service.GetOwnerPositionsAsync([500]))
+            .Should().ThrowAsync<ExternalServiceException>();
+    }
+
     private const string EntityJson = """
         {"succeeded":true,"data":[{"entityId":30,"entityUUID":"6f1c2a3e-0000-4000-8000-000000000003","divId":3,"code":"NC","name":"North Center","geoLevelId":4,"geoLevel":"Center","typeId":40,"type":"Yuvak","hierarchyId":"1/30"}]}
         """;

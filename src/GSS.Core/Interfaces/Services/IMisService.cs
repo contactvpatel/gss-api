@@ -16,6 +16,13 @@ public interface IMisService
     /// <summary>Gets every MIS entity type (all divisions).</summary>
     Task<IReadOnlyList<MisEntityTypeModel>> GetEntityTypesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Gets the positions of the roles with their holders and assigned entities. No role IDs, or no positions, is an
+    /// empty list.
+    /// </summary>
+    Task<IReadOnlyList<MisOwnerPositionModel>> GetOwnerPositionsAsync(
+        IReadOnlyList<int> roleIds, CancellationToken cancellationToken = default);
+
     /// <summary>Gets the entities of a division.</summary>
     Task<IReadOnlyList<MisEntityModel>> GetEntitiesAsync(int divisionId, CancellationToken cancellationToken = default);
 
