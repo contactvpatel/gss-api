@@ -59,6 +59,14 @@ public class SurveyQuestionValidatorTests
     }
 
     [Fact]
+    public void Update_RefusesRemarksTheColumnCannotStore()
+    {
+        Check([], "Caf\u00e9 \u2013 \u201cok\u201d \u20ac\r\nsecond line").Should().BeTrue();
+        Check([], "\u0aa8\u0abf\u0aaf\u0aae").Should().BeFalse("Gujarati text would be stored as question marks");
+        Check([], "ok \U0001F600").Should().BeFalse();
+    }
+
+    [Fact]
     public void Layout_AcceptsNoRows_AndRowsOfOneOrTwo()
     {
         _layout.Validate(new SurveyLayoutDto()).IsValid.Should().BeTrue();

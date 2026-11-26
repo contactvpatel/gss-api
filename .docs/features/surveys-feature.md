@@ -73,7 +73,8 @@ Basic information (`SurveyService`):
 
 Survey questions (`SurveyQuestionService`):
 
-- Added questions must be active questions of the survey's department (400) and not already on it (409). They are appended in the given order, optional, one per row. A section must be an active section of the department (400).
+- Added questions must be active questions of the survey's department (400) and not already on it (409). They are placed in the given order, optional, one per row, after the last question of the chosen section (at the end when it has none), and the questions below move down. A section must be an active section of the department (400).
+- `remarks` accepts only characters of code page 1252 (English and Western European), because the column is `varchar` (400 otherwise).
 - A survey takes at most 1000 questions.
 - A settings update replaces `isMandatory`, `remarks` and the validations. `isMandatory` and `validations` must be sent (an empty list removes all validations). A newly used regular expression must be active; an existing link to a deleted one can stay.
 - A question used by a field rule of the survey cannot be removed (409 naming the rules).
@@ -85,7 +86,7 @@ Each question write runs in one transaction that first takes an update lock on t
 `PUT /surveys/{id}/layout` sends every row of the survey, first to last. A row has one or two `surveyTemplateIds` and an optional `sectionId`.
 
 - The layout names each current question exactly once, else 409: the survey changed since it was loaded.
-- The rows of a section, including "no section", follow each other (400).
+- The rows of a section, including "no section", follow each other (400). A section the stored order already splits (the legacy app orders without regard to sections) may stay split, but not into more parts.
 - A section is an active section of the department, or the one the question already has (400).
 
 Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `SectionId`, and `LayoutRow`: the row number for both questions of a two-question row, null otherwise. Only changed rows are written.

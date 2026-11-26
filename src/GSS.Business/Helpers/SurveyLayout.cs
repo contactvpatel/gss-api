@@ -42,8 +42,9 @@ public static class SurveyLayout
 
     /// <summary>
     /// What is wrong with a layout (rows of one or two, already validated), or null: it names each of the survey's
-    /// questions exactly once (else the survey changed meanwhile), keeps a section's rows together, and uses a section
-    /// of the department or the one its questions already have.
+    /// questions exactly once (else the survey changed meanwhile), keeps a section's rows together (a section already
+    /// split in the stored order, as the legacy app can leave it, may stay split but not into more parts), and uses a
+    /// section of the department or the one its questions already have.
     /// </summary>
     public static RuleViolation? Check(
         SurveyLayoutDto layout, IReadOnlyList<SurveyTemplate> current, IReadOnlySet<int> departmentSectionIds)
@@ -59,21 +60,12 @@ public static class SurveyLayout
             return RuleViolation.Conflict("The survey's questions changed. Reload and try again.");
         }
 
-        HashSet<int?> finishedSections = [];
-        for (int i = 1; i < layout.Rows.Count; i++)
+        var storedRuns = SectionRuns(current.OrderBy(t => t.QuestionOrder).ThenBy(t => t.SurveyTemplateId).Select(t => t.SectionId));
+        if (SectionRuns(layout.Rows.Select(r => r.SectionId))
+            .GroupBy(section => section)
+            .Any(runs => runs.Count() > Math.Max(1, storedRuns.Count(section => section == runs.Key))))
         {
-            int? previous = layout.Rows[i - 1].SectionId;
-            int? section = layout.Rows[i].SectionId;
-            if (section == previous)
-            {
-                continue;
-            }
-
-            finishedSections.Add(previous);
-            if (finishedSections.Contains(section))
-            {
-                return RuleViolation.Invalid("The rows of a section must follow each other.");
-            }
+            return RuleViolation.Invalid("The rows of a section must follow each other.");
         }
 
         foreach (var row in layout.Rows)
@@ -119,5 +111,20 @@ public static class SurveyLayout
         }
 
         return changed;
+    }
+
+    /// <summary>The section of each unbroken stretch of the sequence, so a section split in two appears twice.</summary>
+    private static List<int?> SectionRuns(IEnumerable<int?> sections)
+    {
+        List<int?> runs = [];
+        foreach (int? section in sections)
+        {
+            if (runs.Count == 0 || runs[^1] != section)
+            {
+                runs.Add(section);
+            }
+        }
+
+        return runs;
     }
 }

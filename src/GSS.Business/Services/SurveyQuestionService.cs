@@ -110,14 +110,30 @@ public class SurveyQuestionService(
                         $"Section {sectionId} does not exist in the Survey's Department.");
                 }
 
-                int last = current.Count == 0 ? 0 : current.Max(t => t.QuestionOrder);
+                // After the section's last question, so the section stays in one piece; at the end when it has none.
+                var ordered = current.OrderBy(t => t.QuestionOrder).ThenBy(t => t.Id).ToList();
+                int lastOfSection = ordered.FindLastIndex(t => t.SectionId == dto.SectionId);
+                int insertAt = lastOfSection < 0 ? ordered.Count : lastOfSection + 1;
+                int previous = insertAt == 0 ? 0 : ordered[insertAt - 1].QuestionOrder;
                 List<SurveyTemplate> added = [.. dto.QuestionIds.Select((questionId, i) => new SurveyTemplate
                 {
                     SurveyId = surveyId,
                     QuestionId = questionId,
-                    QuestionOrder = last + i + 1,
+                    QuestionOrder = previous + i + 1,
                     SectionId = dto.SectionId
                 })];
+
+                List<SurveyTemplate> later = ordered[insertAt..];
+                for (int i = 0; i < later.Count; i++)
+                {
+                    later[i].QuestionOrder = previous + added.Count + i + 1;
+                }
+
+                if (later.Count > 0 && !await surveyTemplateRepository.UpdateRangeAsync(later, ct).ConfigureAwait(false))
+                {
+                    return Result<IReadOnlyList<SurveyQuestionDto>>.Conflict("The survey's questions changed. Reload and try again.");
+                }
+
                 await surveyTemplateRepository.AddRangeAsync(added, ct).ConfigureAwait(false);
                 logger.LogInformation("Survey {SurveyId} got {Count} questions", surveyId, added.Count);
 

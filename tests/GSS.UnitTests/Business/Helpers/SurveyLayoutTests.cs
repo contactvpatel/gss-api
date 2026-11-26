@@ -78,6 +78,31 @@ public class SurveyLayoutTests
     }
 
     [Fact]
+    public void Check_AStoredSplitSection_CanBeSavedBack_OrJoined()
+    {
+        // The legacy app orders questions without regard to sections.
+        SurveyTemplate[] current = [T(1, 1, section: 1), T(2, 2, section: 2), T(3, 3, section: 1)];
+        HashSet<int> sections = [1, 2];
+
+        SurveyLayout.Check(Layout((1, [1]), (2, [2]), (1, [3])), current, sections).Should().BeNull();
+        SurveyLayout.Check(Layout((1, [3]), (2, [2]), (1, [1])), current, sections).Should().BeNull();
+        SurveyLayout.Check(Layout((1, [1]), (1, [3]), (2, [2])), current, sections).Should().BeNull();
+    }
+
+    [Fact]
+    public void Check_SplittingASectionFurtherThanStored_IsInvalid()
+    {
+        SurveyTemplate[] current =
+            [T(1, 1, section: 1), T(2, 2, section: 1), T(3, 3, section: 2), T(4, 4, section: 1), T(5, 5, section: 3)];
+
+        var violation = SurveyLayout.Check(
+            Layout((1, [1]), (2, [3]), (1, [2]), (3, [5]), (1, [4])), current, new HashSet<int> { 1, 2, 3 });
+
+        violation.Should().NotBeNull();
+        violation!.IsConflict.Should().BeFalse();
+    }
+
+    [Fact]
     public void Check_NoSection_IsAllowed()
     {
         SurveyLayout.Check(Layout((null, [1])), [T(1, 1, section: 1)], new HashSet<int> { 1 }).Should().BeNull();

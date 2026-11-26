@@ -15,8 +15,8 @@ public interface ISurveyQuestionService
     Task<Result<IReadOnlyList<SurveyQuestionDto>>> GetAsync(int surveyId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Appends questions of the survey's department, optional and one per row; returns the added ones. Conflict when one
-    /// is already on the survey.
+    /// Adds questions of the survey's department, optional and one per row, after the section's last question (at the
+    /// end when it has none); returns the added ones. Conflict when one is already on the survey.
     /// </summary>
     Task<Result<IReadOnlyList<SurveyQuestionDto>>> AddAsync(int surveyId, AddSurveyQuestionsDto dto, CancellationToken cancellationToken = default);
 

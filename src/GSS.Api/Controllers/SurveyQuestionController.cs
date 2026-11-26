@@ -70,7 +70,8 @@ public class SurveyQuestionController(
     }
 
     /// <summary>
-    /// Adds questions from the question bank to the end of the survey, optional and one per row.
+    /// Adds questions from the question bank, optional and one per row, after the last question of the chosen section,
+    /// or at the end of the survey when the section has no question yet.
     /// </summary>
     /// <param name="id">Survey ID.</param>
     /// <param name="addDto">Questions to add and the section to add them under.</param>

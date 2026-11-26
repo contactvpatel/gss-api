@@ -187,6 +187,38 @@ public class SurveyQuestionServiceTests
         result.Value.Select(q => (q.SurveyTemplateId, q.QuestionId, q.Row)).Should().Equal((500, 9, 2));
     }
 
+    [Fact]
+    public async Task AddAsync_IntoASectionThatIsNotLast_KeepsTheSectionTogether()
+    {
+        AddStored(101, 8, order: 1).SectionId = 12;
+        AddStored(102, 10, order: 2).SectionId = 14;
+        _questions.AddRange([Question(8, "a"), Question(9, "b"), Question(10, "c")]);
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [9], SectionId = 12 });
+
+        result.Value.Select(q => (q.QuestionId, q.Row)).Should().Equal((9, 2));
+        _templates.Verify(r => r.AddRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplate>>(added => added.Single().QuestionOrder == 2), It.IsAny<CancellationToken>()), Times.Once);
+        _templates.Verify(r => r.UpdateRangeAsync(
+            It.Is<IReadOnlyList<SurveyTemplate>>(moved => moved.Single().Id == 102 && moved.Single().QuestionOrder == 3),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddAsync_WhenALaterQuestionWasRemovedMeanwhile_IsAConflict()
+    {
+        AddStored(101, 8, order: 1).SectionId = 12;
+        AddStored(102, 10, order: 2).SectionId = 14;
+        _questions.Add(Question(9, "b"));
+        _templates.Setup(r => r.UpdateRangeAsync(It.IsAny<IReadOnlyList<SurveyTemplate>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var result = await _service.AddAsync(SurveyId, new AddSurveyQuestionsDto { QuestionIds = [9], SectionId = 12 });
+
+        result.IsConflict.Should().BeTrue();
+        VerifyNothingAdded();
+    }
+
     [Theory]
     [InlineData(999, false, Department)]
     [InlineData(9, true, Department)]
