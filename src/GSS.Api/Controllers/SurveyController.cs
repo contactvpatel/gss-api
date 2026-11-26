@@ -18,7 +18,10 @@ namespace GSS.Api.Controllers;
 [ApiVersion("1")]
 [Route("api/v{version:apiVersion}/surveys")]
 [Produces("application/json")]
-public class SurveyController(ISurveyService surveyService, IDepartmentAccessScopeProvider scopeProvider) : ApiControllerBase
+public class SurveyController(
+    ISurveyService surveyService,
+    ISurveyCloneService surveyCloneService,
+    IDepartmentAccessScopeProvider scopeProvider) : ApiControllerBase
 {
     private const string EntityName = "Survey";
 
@@ -108,6 +111,40 @@ public class SurveyController(ISurveyService surveyService, IDepartmentAccessSco
             nameof(GetById),
             r => new { id = r.SurveyId },
             "Survey created successfully",
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Copies a survey with its questions, rules, schedule, owners and coverage into a new inactive survey.
+    /// Assignments and responses are not copied.
+    /// </summary>
+    /// <param name="id">Survey ID to copy.</param>
+    /// <param name="cloneDto">Name of the new survey.</param>
+    /// <returns>201 with the new survey, 400, or 404 if the survey does not exist or is not in the caller's departments.</returns>
+    [HttpPost("{id:int:min(1)}/clone")]
+    [Idempotent]
+    [AsmAuthorize(ModuleCode.CloneSurvey, AccessType.Access)]
+    [ProducesResponseType(typeof(Response<SurveyDto>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Response<SurveyDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Response<SurveyDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<SurveyDto>>> Clone(
+        [FromRoute] int id, [FromBody] CloneSurveyDto cloneDto, CancellationToken cancellationToken)
+    {
+        if (await GetScopeAsync(cancellationToken) is not { } scope)
+        {
+            return AccessDenied<SurveyDto>();
+        }
+
+        if (!await surveyService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<SurveyDto>(EntityName, "ID", id);
+        }
+
+        return await CreateResourceOrErrorAsync(
+            ct => surveyCloneService.CloneAsync(id, cloneDto, ct),
+            nameof(GetById),
+            r => new { id = r.SurveyId },
+            "Survey cloned successfully",
             cancellationToken);
     }
 

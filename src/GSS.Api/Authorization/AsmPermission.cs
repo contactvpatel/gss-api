@@ -14,7 +14,8 @@ public enum ModuleCode
     [Description("QUE")] Questions,
     [Description("RES")] Responses,
     [Description("QUERES")] QuestionsResponses,
-    [Description("SUR")] Surveys
+    [Description("SUR")] Surveys,
+    [Description("SURCLON")] CloneSurvey
 }
 
 /// <summary>ASM access flags.</summary>

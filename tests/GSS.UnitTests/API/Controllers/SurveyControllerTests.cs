@@ -1,6 +1,8 @@
+using System.Reflection;
 using FluentAssertions;
 using GSS.Api.Authorization;
 using GSS.Api.Controllers;
+using GSS.Api.Filters;
 using GSS.Business.DTOs;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
@@ -20,12 +22,13 @@ public class SurveyControllerTests
     private static readonly int[] Granted = [40];
 
     private readonly Mock<ISurveyService> _service = new();
+    private readonly Mock<ISurveyCloneService> _cloneService = new();
     private readonly Mock<IDepartmentAccessScopeProvider> _scopeProvider = new();
     private readonly SurveyController _controller;
 
     public SurveyControllerTests()
     {
-        _controller = new SurveyController(_service.Object, _scopeProvider.Object)
+        _controller = new SurveyController(_service.Object, _cloneService.Object, _scopeProvider.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -117,6 +120,67 @@ public class SurveyControllerTests
         var result = await _controller.Delete(5, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
+    public async Task Clone_NoScope_Is403()
+    {
+        _scopeProvider.Setup(v => v.GetScopeAsync(It.IsAny<HttpContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DepartmentAccessScope?)null);
+
+        var result = await _controller.Clone(5, new CloneSurveyDto { Name = "Copy" }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        _service.VerifyNoOtherCalls();
+        _cloneService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Clone_OtherDepartment_Is404_WithoutCloning()
+    {
+        var result = await _controller.Clone(5, new CloneSurveyDto { Name = "Copy" }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<NotFoundObjectResult>();
+        _cloneService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Clone_Success_Is201_PointingToTheNewSurvey()
+    {
+        InScope(5);
+        CloneSurveyDto request = new() { Name = "Copy" };
+        _cloneService.Setup(s => s.CloneAsync(5, request, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyDto>.Success(new SurveyDto { SurveyId = 9 }));
+
+        var result = await _controller.Clone(5, request, CancellationToken.None);
+
+        var created = result.Result.Should().BeOfType<CreatedAtActionResult>().Subject;
+        created.ActionName.Should().Be(nameof(SurveyController.GetById));
+        created.RouteValues!["id"].Should().Be(9);
+    }
+
+    [Fact]
+    public async Task Clone_NotFoundResult_Is404()
+    {
+        InScope(5);
+        _cloneService.Setup(s => s.CloneAsync(5, It.IsAny<CloneSurveyDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyDto>.NotFound());
+
+        var result = await _controller.Clone(5, new CloneSurveyDto { Name = "Copy" }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<NotFoundObjectResult>();
+    }
+
+    [Fact]
+    public void Clone_RequiresCloneAccess_AndIsIdempotent()
+    {
+        var action = typeof(SurveyController).GetMethod(nameof(SurveyController.Clone))!;
+
+        var permission = action.GetCustomAttribute<AsmAuthorizeAttribute>()!;
+        permission.Module.ToAsmCode().Should().Be("SURCLON");
+        permission.GetRequirements().OfType<AsmPermissionRequirement>().Single().AnyOf
+            .Should().Equal(new AsmPermission(ModuleCode.CloneSurvey, AccessType.Access));
+        action.GetCustomAttribute<IdempotentAttribute>().Should().NotBeNull();
     }
 
     [Fact]
