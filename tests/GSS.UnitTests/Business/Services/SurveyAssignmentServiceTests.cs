@@ -425,6 +425,69 @@ public class SurveyAssignmentServiceTests
         VerifyNoWrite();
     }
 
+    [Fact]
+    public async Task PreviewAsync_AtTheDateLimit_Succeeds()
+    {
+        UsePrimaryPositions(50_000);
+
+        var result = await _service.PreviewAsync(SurveyId, Request("2026-01", "2026-02"));
+
+        result.Value.NewOccurrenceCount.Should().Be(100_000);
+    }
+
+    [Fact]
+    public async Task TooManyReportDates_FailBeforeAnyWrite()
+    {
+        UsePrimaryPositions(50_001);
+        const string message =
+            "The assignment holds 100002 report dates; the most in one request is 100000. Pick fewer periods.";
+
+        var preview = await _service.PreviewAsync(SurveyId, Request("2026-01", "2026-02"));
+        var assign = await _service.AssignAsync(SurveyId, Request("2026-01", "2026-02"));
+
+        (preview.IsFailure, preview.IsConflict, preview.ErrorMessage).Should().Be((true, false, message));
+        (assign.IsFailure, assign.IsConflict, assign.ErrorMessage).Should().Be((true, false, message));
+        _calls.Should().NotContain("lock");
+        VerifyNoWrite();
+    }
+
+    [Theory]
+    [InlineData(100_000, true)]
+    [InlineData(100_001, false)]
+    public async Task SecondaryOwners_AreLimitedToo(int owners, bool succeeds)
+    {
+        _positions.RemoveAt(1);
+        _positions.AddRange(Enumerable.Range(1, owners).Select(i => new MisOwnerPositionDto
+        {
+            PositionId = i + 1,
+            RoleId = 501,
+            PersonId = i,
+            HierarchyNames = ["/NA"]
+        }));
+
+        var result = await _service.PreviewAsync(SurveyId, Request("2026-01"));
+
+        result.IsSuccess.Should().Be(succeeds);
+        if (!succeeds)
+        {
+            result.ErrorMessage.Should().Be(
+                "The assignment holds 100001 secondary owners; the most in one request is 100000. "
+                + "Narrow the survey's coverage or secondary owner roles.");
+        }
+    }
+
+    private void UsePrimaryPositions(int count)
+    {
+        _positions.Clear();
+        _positions.AddRange(Enumerable.Range(1, count).Select(i => new MisOwnerPositionDto
+        {
+            PositionId = i,
+            RoleId = 500,
+            EntityId = 30,
+            PersonId = i
+        }));
+    }
+
     private void VerifyNoWrite()
     {
         _assignmentRepository.Verify(

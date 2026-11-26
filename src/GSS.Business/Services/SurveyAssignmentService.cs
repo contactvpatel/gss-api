@@ -30,6 +30,9 @@ public class SurveyAssignmentService(
     private const string FrequencyGroup = "SurveyFrequencyTypeId";
     private const int DaysToReport = 5;
 
+    // One request writes in one transaction under the survey lock, so its size is limited.
+    private const int MaxRowsPerRequest = 100_000;
+
     private const string NotReport = "Only a Karyakar Report survey can be assigned.";
     private const string NotPublished = "Publish the survey before assigning it.";
     private const string NoSchedule = "The survey needs a schedule.";
@@ -265,8 +268,31 @@ public class SurveyAssignmentService(
             .GetOwnerPositionsAsync([.. setup.SecondaryRoleIds.Prepend(setup.PrimaryRoleId).Distinct()], cancellationToken)
             .ConfigureAwait(false);
         var planned = SurveyOwnerMatching.Match(covered, setup.PrimaryRoleId, setup.SecondaryRoleIds, positions);
+        if (TooLarge(planned, dates.Length) is { } tooLarge)
+        {
+            return Result<SurveyAssignmentTarget>.Failure(tooLarge);
+        }
 
         return Result<SurveyAssignmentTarget>.Success(new SurveyAssignmentTarget(setup, dates, covered, names, plan.IgnoredRows, planned));
+    }
+
+    /// <summary>
+    /// Why the assignment is too large for one request, or null. Counted before comparing with the stored rows, so it
+    /// is the most the request could write.
+    /// </summary>
+    private static string? TooLarge(IReadOnlyList<SurveyPlannedAssignment> planned, int dateCount)
+    {
+        long dates = (long)planned.Count * dateCount;
+        if (dates > MaxRowsPerRequest)
+        {
+            return $"The assignment holds {dates} report dates; the most in one request is {MaxRowsPerRequest}. Pick fewer periods.";
+        }
+
+        long owners = planned.Sum(p => (long)p.Secondaries.Count);
+        return owners > MaxRowsPerRequest
+            ? $"The assignment holds {owners} secondary owners; the most in one request is {MaxRowsPerRequest}. "
+                + "Narrow the survey's coverage or secondary owner roles."
+            : null;
     }
 
     private async Task<IReadOnlyList<SurveyAssignmentChange>> CompareAsync(

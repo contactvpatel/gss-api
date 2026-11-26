@@ -227,7 +227,7 @@ A period is a month, `yyyy-MM`. `GET .../assignment/periods` lists each with its
 | `Weekly` | Months with a date | Every Sunday from start to end date |
 | `Bi Weekly` | Months with a date | The month's first and third Sunday, from start to end date |
 
-`preview` and the assignment take `periods` (1 to 1000, distinct, each listed; else 400). Both also need a division MIS knows (400) and a Region, center or zone schedule level (409).
+`preview` and the assignment take `periods` (1 to 1000, distinct, each listed; else 400). Both also need a division MIS knows (400) and a Region, center or zone schedule level (409). One request holds at most 100,000 report dates (matched assignments times chosen dates) and 100,000 secondary owners (400 otherwise).
 
 Covered entities are at the schedule's level:
 
@@ -375,6 +375,7 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 - **MIS response size**: `Entity?divId=` for the largest division, and the positions of 100 owner roles, must fit the 10 MB response limit; check before deploying.
 - **Secondary owner matching**: it is plain text containment, so "Zone 1" also matches "Zone 10".
 - **Nothing is unassigned**: assigning again never removes owners, assignments or dates that no longer apply.
+- **Assignment size**: the 100,000 limit counts stored dates too, so a large survey is assigned a few periods at a time. A request near the limit has not been timed against a production-sized database.
 - **Coverage is not re-checked**: rows at another level than the schedule's (legacy data) are listed as stored and count for the `coverage` step.
 - **Legacy division**: the legacy app took the division from the signed-in user; the API takes it from the survey's department.
 - **Legacy rules**: a rule on a question no longer on the survey blocks publishing until it is edited or deleted.
