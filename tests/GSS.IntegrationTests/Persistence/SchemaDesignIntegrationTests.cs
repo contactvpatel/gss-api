@@ -23,9 +23,6 @@ public class SchemaDesignIntegrationTests(WebAppFactory factory)
     /// <summary>Foreign keys of the copied schema that no index leads.</summary>
     private static readonly string[] LegacyUnindexedForeignKeys =
     [
-        "FK_SurveyAssignment_Survey",
-        "FK_SurveyAssignmentOwner_SurveyAssignment",
-        "FK_SurveyOccurrence_SurveyAssignment",
         "FK_SurveyResponse_SurveyOccurrence"
     ];
 

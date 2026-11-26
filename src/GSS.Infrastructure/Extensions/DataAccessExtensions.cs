@@ -70,6 +70,9 @@ public static class DataAccessExtensions
         services.AddScoped<ISurveyScheduleRepository, SurveyScheduleRepository>();
         services.AddScoped<ISurveyOwnerRepository, SurveyOwnerRepository>();
         services.AddScoped<ISurveyEntityRepository, SurveyEntityRepository>();
+        services.AddScoped<ISurveyAssignmentRepository, SurveyAssignmentRepository>();
+        services.AddScoped<ISurveyAssignmentOwnerRepository, SurveyAssignmentOwnerRepository>();
+        services.AddScoped<ISurveyOccurrenceRepository, SurveyOccurrenceRepository>();
 
         return services;
     }
