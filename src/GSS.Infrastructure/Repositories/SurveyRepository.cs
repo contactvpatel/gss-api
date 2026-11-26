@@ -49,6 +49,8 @@ public sealed class SurveyRepository(
         "AllowDeletedQuestionResponseInDataDump"
     ];
 
+    private static readonly string[] LanguageColumns = ["EnableMultiLanguage", "PrimaryLanguageId", "LanguageMetadata"];
+
     protected override string TableName => "Survey";
 
     protected override string SelectSql => Select;
@@ -98,6 +100,13 @@ public sealed class SurveyRepository(
     public override Task<bool> UpdateRangeAsync(IReadOnlyList<Survey> entities, CancellationToken cancellationToken = default)
     {
         return UpdateColumnsAsync(entities, BasicInfoColumns, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> UpdateLanguagesAsync(Survey survey, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(survey);
+        return UpdateColumnsAsync([survey], LanguageColumns, cancellationToken);
     }
 
     /// <inheritdoc />

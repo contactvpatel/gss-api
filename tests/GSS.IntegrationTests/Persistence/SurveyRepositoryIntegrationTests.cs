@@ -91,6 +91,29 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
+    public async Task UpdateLanguagesAsync_WritesOnlyTheLanguageColumns()
+    {
+        var seed = await ArrangeAsync();
+        Survey survey = NewSurvey(seed, "Draft", DepartmentA);
+        await seed.Repository.AddAsync(survey);
+        var changed = (await seed.Repository.GetByIdAsync(survey.Id))!;
+        changed.Name = "stale";
+        changed.IsActive = true;
+        changed.EnableMultiLanguage = true;
+        changed.PrimaryLanguageId = 65;
+        changed.LanguageMetadata = """{"gu":{"Name":"નિયમ","Description":"નોંધ"}}""";
+
+        (await seed.Repository.UpdateLanguagesAsync(changed)).Should().BeTrue();
+
+        var updated = (await seed.Repository.GetByIdAsync(survey.Id))!;
+        updated.EnableMultiLanguage.Should().BeTrue();
+        updated.PrimaryLanguageId.Should().Be(65);
+        updated.LanguageMetadata.Should().Be(changed.LanguageMetadata);
+        updated.Name.Should().Be("Draft");
+        updated.IsActive.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetByDepartmentsAsync_ReturnsActiveSurveysByName_WithJoinedNames()
     {
         var seed = await ArrangeAsync();

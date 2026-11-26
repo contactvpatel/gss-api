@@ -10,6 +10,12 @@ namespace GSS.Core.Interfaces;
 /// </summary>
 public interface ISurveyRepository : IRepository<Survey>
 {
+    /// <summary>
+    /// Writes <c>EnableMultiLanguage</c>, <c>PrimaryLanguageId</c> and <c>LanguageMetadata</c> only; false if the survey
+    /// is no longer active.
+    /// </summary>
+    Task<bool> UpdateLanguagesAsync(Survey survey, CancellationToken cancellationToken = default);
+
     /// <summary>Active surveys of the departments with their joined names, by name then ID.</summary>
     Task<IReadOnlyList<Survey>> GetByDepartmentsAsync(IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 
