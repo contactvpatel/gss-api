@@ -13,7 +13,8 @@ public enum ModuleCode
     [Description("REGX")] RegularExpressions,
     [Description("QUE")] Questions,
     [Description("RES")] Responses,
-    [Description("QUERES")] QuestionsResponses
+    [Description("QUERES")] QuestionsResponses,
+    [Description("SUR")] Surveys
 }
 
 /// <summary>ASM access flags.</summary>
