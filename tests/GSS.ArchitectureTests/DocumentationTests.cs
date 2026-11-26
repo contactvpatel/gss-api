@@ -34,6 +34,7 @@ public partial class DocumentationTests
         "features/sections-feature.md",
         "features/survey-sub-types-feature.md",
         "features/survey-types-feature.md",
+        "features/surveys-feature.md",
         "guides/dbup-migrations.md",
         "guides/docker-compose.md",
         "guides/httpclient-factory.md",
