@@ -25,11 +25,8 @@ public class SchemaDesignIntegrationTests(WebAppFactory factory)
     [
         "FK_SurveyAssignment_Survey",
         "FK_SurveyAssignmentOwner_SurveyAssignment",
-        "FK_SurveyEntity_Survey",
         "FK_SurveyOccurrence_SurveyAssignment",
-        "FK_SurveyOwner_Survey",
-        "FK_SurveyResponse_SurveyOccurrence",
-        "FK_SurveySchedule_Survey"
+        "FK_SurveyResponse_SurveyOccurrence"
     ];
 
     /// <summary>Tables of the copied schema whose audit columns are <c>datetime</c>.</summary>

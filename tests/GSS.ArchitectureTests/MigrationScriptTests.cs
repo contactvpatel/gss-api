@@ -32,6 +32,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261121-100200-GSS-004-Survey-Procedures.sql", "f18853379d9106a97b048caed1df4d58215916683dfa076daa9c969316eee6ec"),
         // Side-by-side question layout: one nullable column.
         ("Migrations.20261126-120000-GSS-006-SurveyTemplate-LayoutRow.sql", "d218ed01dc7b8372bdaec86534f426ccf8377d65a1e16d9ba867efddcc542ad1"),
+        // SurveyId indexes for the schedule, owner and coverage tables.
+        ("Migrations.20261126-150000-GSS-007-Survey-Report-Step-Indexes.sql", "e84650309792c1c4c6644a476adb38e56e679d73802d9c95c3e549fc33eea98d"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;
