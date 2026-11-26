@@ -80,7 +80,10 @@ public static class SurveyTranslations
         return root.ToJsonString(WriteOptions);
     }
 
-    /// <summary>The stored text as an object; null when it is blank, not JSON, or not an object.</summary>
+    /// <summary>
+    /// The stored text as an object; null when it is blank, not JSON, not an object, or holds text that is not valid
+    /// Unicode (half of a character pair, which <c>nvarchar</c> can store) and so could not be written back.
+    /// </summary>
     private static JsonObject? Read(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -90,29 +93,23 @@ public static class SurveyTranslations
 
         try
         {
-            return JsonNode.Parse(json, documentOptions: ReadOptions) as JsonObject;
+            var root = JsonNode.Parse(json, documentOptions: ReadOptions) as JsonObject;
+
+            // Parsing accepts an escaped half pair; only writing the text finds it, wherever it is.
+            _ = root?.ToJsonString(WriteOptions);
+            return root;
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
     }
 
-    /// <summary>The property's text; null when it is missing, not a string, or not valid Unicode.</summary>
+    /// <summary>The property's text; null when it is missing or not a string.</summary>
     private static string? Text(JsonObject entry, string property)
     {
-        if (entry[property] is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
-        {
-            return null;
-        }
-
-        try
-        {
-            return value.GetValue<string>();
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
+        return entry[property] is JsonValue value && value.GetValueKind() == JsonValueKind.String
+            ? value.GetValue<string>()
+            : null;
     }
 }

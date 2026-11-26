@@ -81,6 +81,28 @@ public class SurveyTranslationsTests
             .Should().Be("""{"gu":{"Name":"n","Description":"d"}}""");
     }
 
+    // Half of a character pair, which nvarchar can store (e.g. text cut in the middle of an emoji). Built at run time:
+    // an attribute argument can't carry it.
+    public static TheoryData<int> BrokenText => [0, 1, 2, 3];
+
+    [Theory]
+    [MemberData(nameof(BrokenText))]
+    public void BrokenUnicodeAnywhere_ReadsAsEmpty_AndIsReplacedOnSave(int variant)
+    {
+        char half = (char)0xD800;
+        string stored = variant switch
+        {
+            0 => $$$"""{"gu":{"Name":"{{{half}}}"}}""",
+            1 => $$$"""{"gu":{"Name":"n"},"hi":{"Name":"{{{half}}}"}}""",
+            2 => """{"gu":{"Name":"n"},"hi":{"Name":"\ud800"}}""",
+            _ => """{"gu":{"Name":"n","Extra":"\ud800"}}"""
+        };
+
+        SurveyTranslations.Parse(stored).Should().BeEmpty();
+        SurveyTranslations.Serialize(stored, Gujarati("n", "d"))
+            .Should().Be("""{"gu":{"Name":"n","Description":"d"}}""");
+    }
+
     private static Dictionary<string, SurveyTranslationDto> Gujarati(string name, string description)
     {
         return new() { ["gu"] = new SurveyTranslationDto { Name = name, Description = description } };
