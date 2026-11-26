@@ -216,7 +216,7 @@ Assignments, occurrences and responses are not copied. Stored values are copied 
 
 Only a published `Karyakar Report` survey with a schedule (known frequency), a primary owner and coverage can be assigned; otherwise all three routes answer 409 naming what is missing (400 when the owner type codes are missing). The steps are checked directly, because surveys published by the legacy app may lack them.
 
-A period is a month, `yyyy-MM`. `GET .../assignment/periods` lists each with its `dates` and `assignedDates`, without calling MIS. At most 600 months from the schedule's start month are listed.
+A period is a month, `yyyy-MM`. `GET .../assignment/periods` lists each with its `dates` and `assignedDates`, without calling MIS. At most 600 months from the schedule's start month are listed. As in the legacy app, a term schedule's whole terms are counted in calendar months, so the last term listed may end after the schedule's end date.
 
 | Frequency (code name) | Months offered | Dates in a month |
 | --- | --- | --- |
