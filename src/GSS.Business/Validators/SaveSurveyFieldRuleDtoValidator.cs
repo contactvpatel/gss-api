@@ -1,0 +1,89 @@
+using FluentValidation;
+using GSS.Business.DTOs;
+using GSS.Business.Helpers;
+using GSS.Core.Helpers;
+
+namespace GSS.Business.Validators;
+
+/// <summary>
+/// Validates <see cref="SaveSurveyFieldRuleDto"/>. Lengths match the <c>dbo.SurveyFieldRule</c> and
+/// <c>dbo.SurveyFieldRuleCondition</c> columns.
+/// </summary>
+public class SaveSurveyFieldRuleDtoValidator : AbstractValidator<SaveSurveyFieldRuleDto>
+{
+    /// <summary>Longest name (the column's size).</summary>
+    public const int NameMaxLength = 50;
+
+    /// <summary>Longest response value (the column's size).</summary>
+    public const int ResponseValueMaxLength = 500;
+
+    /// <summary>Defines the rules.</summary>
+    public SaveSurveyFieldRuleDtoValidator()
+    {
+        RuleFor(x => x.Name)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithMessage("Name is required.")
+            .MaximumLength(NameMaxLength)
+            .WithMessage($"Name must be at most {NameMaxLength} characters.")
+            .Must(VarcharText.IsStorable)
+            .WithMessage("Name can use only English and Western European characters.");
+
+        RuleFor(x => x.LogicalOperatorId)
+            .GreaterThan(0)
+            .WithMessage("Logical operator is required.");
+
+        RuleFor(x => x.Conditions)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithMessage("At least one condition is required.")
+            .Must(rows => rows.Count <= BatchLimits.MaxBatchSize)
+            .WithMessage($"A rule can have at most {BatchLimits.MaxBatchSize} conditions.")
+            .Must(rows => rows.All(row => row is not null))
+            .WithMessage("Conditions cannot contain null.");
+
+        RuleFor(x => x.Actions)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithMessage("At least one action is required.")
+            .Must(rows => rows.Count <= BatchLimits.MaxBatchSize)
+            .WithMessage($"A rule can have at most {BatchLimits.MaxBatchSize} actions.")
+            .Must(rows => rows.All(row => row is not null))
+            .WithMessage("Actions cannot contain null.");
+
+        RuleForEach(x => x.Conditions)
+            .ChildRules(row =>
+            {
+                row.RuleFor(c => c.QuestionId)
+                    .GreaterThan(0)
+                    .WithMessage("Question is required.");
+
+                row.RuleFor(c => c.ComparisonOperatorId)
+                    .GreaterThan(0)
+                    .WithMessage("Comparison operator is required.");
+
+                row.RuleFor(c => c.ResponseId)
+                    .GreaterThan(0)
+                    .WithMessage("Response must be a valid ID.")
+                    .When(c => c.ResponseId != null);
+
+                row.RuleFor(c => c.ResponseValue)
+                    .MaximumLength(ResponseValueMaxLength)
+                    .WithMessage($"Response value must be at most {ResponseValueMaxLength} characters.")
+                    .Must(VarcharText.IsStorable)
+                    .WithMessage("Response value can use only English and Western European characters.");
+            });
+
+        RuleForEach(x => x.Actions)
+            .ChildRules(row =>
+            {
+                row.RuleFor(a => a.QuestionId)
+                    .GreaterThan(0)
+                    .WithMessage("Question is required.");
+
+                row.RuleFor(a => a.ActionId)
+                    .GreaterThan(0)
+                    .WithMessage("Action is required.");
+            });
+    }
+}

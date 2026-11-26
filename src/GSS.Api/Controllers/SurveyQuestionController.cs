@@ -20,9 +20,8 @@ namespace GSS.Api.Controllers;
 public class SurveyQuestionController(
     ISurveyService surveyService,
     ISurveyQuestionService surveyQuestionService,
-    IDepartmentAccessScopeProvider scopeProvider) : ApiControllerBase
+    IDepartmentAccessScopeProvider scopeProvider) : SurveyScopedControllerBase(surveyService, scopeProvider)
 {
-    private const string SurveyEntityName = "Survey";
     private const string QuestionEntityName = "Survey question";
 
     /// <summary>
@@ -179,21 +178,5 @@ public class SurveyQuestionController(
             (surveyId, ct) => surveyQuestionService.SaveLayoutAsync(surveyId, layoutDto, ct),
             SurveyEntityName,
             cancellationToken);
-    }
-
-    /// <summary>
-    /// 403 when the caller is not allowed (generic text: the reason is logged, never returned), 404 when the survey is
-    /// not one of the caller's departments' surveys, else null.
-    /// </summary>
-    private async Task<ObjectResult?> RejectSurveyAsync<T>(int surveyId, CancellationToken cancellationToken)
-    {
-        if (await scopeProvider.GetScopeAsync(HttpContext, cancellationToken) is not { } scope)
-        {
-            return ForbiddenResponse<T>("Access denied");
-        }
-
-        return await surveyService.IsInDepartmentsAsync(surveyId, scope.ManageableDepartmentIds, cancellationToken)
-            ? null
-            : HandleNotFound<T>(SurveyEntityName, "ID", surveyId);
     }
 }
