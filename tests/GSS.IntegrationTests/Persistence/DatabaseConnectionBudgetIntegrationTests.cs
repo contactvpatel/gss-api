@@ -129,7 +129,10 @@ public class DatabaseConnectionBudgetIntegrationTests
                 DatabaseName = name,
                 UserId = test.UserId,
                 Password = test.Password,
-                SslMode = test.SslMode
+                SslMode = test.SslMode,
+                // With a minimum, SqlClient opens connections in the background; one arriving after ClearAllPools takes
+                // the single-user slot in DisposeAsync, and the drop fails because the database is in use.
+                MinPoolSize = 0
             };
         }
 
