@@ -117,6 +117,27 @@ public sealed class QuestionRepository(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<QuestionSurveyUsage>> GetSurveyUsagesAsync(
+        IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(questionIds);
+        if (questionIds.Count == 0)
+        {
+            return [];
+        }
+
+        // DISTINCT: legacy data may hold a question twice on one survey.
+        const string sql = @"
+            SELECT DISTINCT t.[QuestionId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
+            FROM [dbo].[SurveyTemplate] t
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE t.[QuestionId] IN @Ids AND t.[IsDeleted] = 0
+            ORDER BY s.[Name], s.[SurveyId]";
+
+        return await QueryAsync<QuestionSurveyUsage>(sql, new { Ids = questionIds }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> IsInDepartmentsAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(departmentIds);

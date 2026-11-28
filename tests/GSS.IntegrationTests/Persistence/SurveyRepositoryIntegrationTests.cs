@@ -293,6 +293,36 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
+    public async Task QuestionSurveyUsages_NameEachLiveSurveyOnce_ByName()
+    {
+        var seed = await ArrangeAsync();
+        Survey second = NewSurvey(seed, "Beta", DepartmentB);
+        Survey first = NewSurvey(seed, "Alpha", DepartmentA);
+        first.IsActive = true;
+        Survey removed = NewSurvey(seed, "Removed", DepartmentA);
+        Survey emptied = NewSurvey(seed, "Emptied", DepartmentA);
+        await seed.Repository.AddRangeAsync([second, first, removed, emptied]);
+        int question = await ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Question] ([Name], [QuestionTypeId], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N'used', 1, {DepartmentA}, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+        await InsertTemplateAsync(second.Id, question, isDeleted: false);
+        await InsertTemplateAsync(first.Id, question, isDeleted: false);
+        await InsertTemplateAsync(first.Id, question, isDeleted: false);
+        await InsertTemplateAsync(removed.Id, question, isDeleted: false);
+        await InsertTemplateAsync(emptied.Id, question, isDeleted: true);
+        await seed.Repository.DeleteAsync(removed);
+        var questions = fixture.CreateRepository<QuestionRepository>();
+
+        var usages = await questions.GetSurveyUsagesAsync([question]);
+
+        usages.Select(u => (u.QuestionId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+            (question, first.Id, "Alpha", DepartmentA, true),
+            (question, second.Id, "Beta", DepartmentB, false));
+        (await questions.GetSurveyUsagesAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task LockAsync_SecondTransactionWaits()
     {
         var seed = await ArrangeAsync();

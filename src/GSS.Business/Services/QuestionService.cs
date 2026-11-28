@@ -40,18 +40,31 @@ public class QuestionService(
     }
 
     /// <inheritdoc />
-    protected override Task<RuleViolation?> ValidateUpdateAsync(
+    protected override async Task<RuleViolation?> ValidateUpdateAsync(
         IReadOnlyList<(Question Current, UpdateQuestionDto UpdateDto)> updates,
         CancellationToken cancellationToken)
     {
+        // A survey's settings, rules and answers fit the type a question had when they were made.
+        int[] retyped =
+        [
+            .. updates
+                .Where(u => u.UpdateDto.QuestionTypeId is { } type && type != u.Current.QuestionTypeId)
+                .Select(u => u.Current.Id)
+        ];
+        if (retyped.Length > 0
+            && (await questionRepository.GetSurveyUsagesAsync(retyped, cancellationToken).ConfigureAwait(false)).Count > 0)
+        {
+            return RuleViolation.Conflict("The type of a Question used by surveys can't be changed.");
+        }
+
         // A null field keeps the current value, so the rules run on the values the row will have.
-        return ValidateAsync(
+        return await ValidateAsync(
             [.. updates.Select(u => (
                 u.UpdateDto.DepartmentId ?? u.Current.DepartmentId,
                 u.UpdateDto.QuestionTypeId ?? u.Current.QuestionTypeId,
                 u.UpdateDto.Name ?? u.Current.Name,
                 ExcludeId: u.Current.Id))],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>A question used by an active survey template can't be deleted (409). One query.</summary>
@@ -72,6 +85,21 @@ public class QuestionService(
     public Task<bool> IsInDepartmentsAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
     {
         return questionRepository.IsInDepartmentsAsync(questionId, departmentIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<QuestionSurveysDto> GetSurveysAsync(
+        int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(departmentIds);
+
+        var usages = await questionRepository.GetSurveyUsagesAsync([questionId], cancellationToken).ConfigureAwait(false);
+        var named = usages.Where(u => departmentIds.Contains(u.DepartmentId)).ToList();
+        return new QuestionSurveysDto
+        {
+            Surveys = [.. named.Select(u => new QuestionSurveyDto { SurveyId = u.SurveyId, Name = u.SurveyName, IsActive = u.IsActive })],
+            OtherSurveyCount = usages.Count - named.Count
+        };
     }
 
     /// <inheritdoc />

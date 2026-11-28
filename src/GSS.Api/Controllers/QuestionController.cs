@@ -80,6 +80,32 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
     }
 
     /// <summary>
+    /// Lists the surveys that use a question, to warn before changing it.
+    /// </summary>
+    /// <param name="id">Question ID.</param>
+    /// <returns>The surveys, or 404 if the question does not exist or is not in the caller's departments.</returns>
+    [HttpGet("{id:int:min(1)}/surveys")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.Questions, AccessType.View)]
+    [ProducesResponseType(typeof(Response<QuestionSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<QuestionSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<QuestionSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        if (await GetScopeAsync(cancellationToken) is not { } scope)
+        {
+            return AccessDenied<QuestionSurveysDto>();
+        }
+
+        if (!await questionService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<QuestionSurveysDto>(EntityName, "ID", id);
+        }
+
+        var surveys = await questionService.GetSurveysAsync(id, scope.ManageableDepartmentIds, cancellationToken);
+        return OkResponse(surveys, "Question surveys retrieved successfully");
+    }
+
+    /// <summary>
     /// Creates a question. A single-checkbox question also gets its "Checked" and "Unchecked" options.
     /// </summary>
     /// <param name="createDto">question data.</param>
@@ -116,7 +142,7 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
     /// </summary>
     /// <param name="id">Question ID.</param>
     /// <param name="updateDto">Update data.</param>
-    /// <returns>204, 400, 404 if the question or the new department is not in the caller's departments, or 409 for a duplicate question.</returns>
+    /// <returns>204, 400, 404 if the question or the new department is not in the caller's departments, or 409 for a duplicate question or a new type for a question used by surveys.</returns>
     [HttpPut("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Questions, AccessType.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

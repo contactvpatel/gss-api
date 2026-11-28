@@ -42,6 +42,7 @@ All routes are versioned (`api/v{version}/questions`) and return the `Response<T
 | `GET /questions/{id}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /questions` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
 | `PUT /questions/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
+| `GET /questions/{id}/surveys` | View | 200 `{ surveys: [{ surveyId, name, isActive }], otherSurveyCount }`; `[ClientCache]` | 403, 404 |
 | `DELETE /questions/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 
 Not exposed: PATCH, batch create/update/delete and paging.
@@ -53,9 +54,11 @@ Enforced in `QuestionService` through the `EntityServiceBase` hooks, so every wr
 - **Question type exists** (create, update): the type ID must be an active code of the `QuestionTypeId` group, else 400.
 - **Unique text** (create, update): no other active question of the same department **and** question type has the text, else 409. On update the rule runs on the values the row will have and ignores the row itself.
 - **Delete guard**: a question used by a non-deleted `dbo.SurveyTemplate` row cannot be deleted, else 409.
+- **Type of a used question** (update): a question on a survey that is not deleted keeps its type, else 409, because the survey's settings, rules and answers fit that type. Its text, translations and department can still change; the surveys show the new values at once.
+- **Surveys using a question**: `GET /questions/{id}/surveys` names, by survey name, the surveys of the caller's manageable departments that use it and only counts those of other departments. A client calls it to warn before a change. The API itself does not ask for confirmation.
 - **Validation**: `Name` required up to 512 characters, `QuestionTypeId > 0`, `DepartmentId > 0`; on update each field is checked only when present.
 - **Translations** (`translations` on create, update and read): a map of language code to `{ name }`. Only `gu` is supported, `name` is required up to 512 characters. The API stores the legacy JSON shape, so the legacy app still reads it. On update, omitted or null keeps the stored translations and `{}` removes them. Unreadable stored JSON reads as no translations.
-- **Single-checkbox options**: `POST` goes through `CreateWithOptionsAsync`. For the `Single Checkbox` type it creates the department's `Checked` and `Unchecked` responses (reusing an existing active response of that name) and links them to the question with display order 1 and 2, in the same transaction as the question. Updating the type later does not add or remove options.
+- **Single-checkbox options**: `POST` goes through `CreateWithOptionsAsync`. For the `Single Checkbox` type it creates the department's `Checked` and `Unchecked` responses (reusing an existing active response of that name) and links them to the question with display order 1 and 2, in the same transaction as the question. Updating the type later (possible while no survey uses the question) does not add or remove options.
 
 ## Authorization and Department Scoping
 
@@ -85,12 +88,12 @@ The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm
 
 - Unit: `QuestionServiceTests` (rules, single-checkbox options) and `QuestionControllerTests` (department scoping and result mapping); `MapsterConfigurationTests` compiles the strict mappings.
 - Architecture: `RepositorySqlTests` checks the repositories build SQL from constants.
-- There is no repository integration test for questions yet.
+- Integration (needs SQL Server): `SurveyRepositoryIntegrationTests` covers the surveys-of-a-question query; the other repository members have no integration test yet.
 
 ## Known Limits
 
 - **No database uniqueness**: the unique-text rule is checked in the service; two concurrent creates can both pass.
-- **The delete guard is not atomic**: a survey template created between the check and the delete is not caught.
+- **The delete and type guards are not atomic**: a survey template created between the check and the write is not caught.
 - **Question responses are not managed here**: the response texts are the [responses](responses-feature.md) slice (a response linked to an active question cannot be deleted there), but linking and ordering a question's options after creation is not exposed (legacy `QuestionResponse`).
 
 ## References

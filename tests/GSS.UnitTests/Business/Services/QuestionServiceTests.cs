@@ -24,6 +24,9 @@ public class QuestionServiceTests
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly QuestionService _service;
 
+    /// <summary>The surveys the questions are on; tests add to it.</summary>
+    private readonly List<QuestionSurveyUsage> _usages = [];
+
     public QuestionServiceTests()
     {
         _service = new QuestionService(
@@ -36,6 +39,10 @@ public class QuestionServiceTests
         _repository.Setup(r => r.ExistsAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _repository.Setup(r => r.UpdateAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _repository.Setup(r => r.GetByIdAsync(7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Question { QuestionId = 7, Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
+        _repository.Setup(r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _usages.Where(u => ids.Contains(u.QuestionId)).ToList());
         _repository.Setup(r => r.AddAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()))
             .Callback<Question, CancellationToken>((e, _) => e.QuestionId = 7)
             .ReturnsAsync((Question e, CancellationToken _) => e);
@@ -51,6 +58,64 @@ public class QuestionServiceTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(new QuestionDto { QuestionId = 7, Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewTypeForAQuestionOnASurvey_IsAConflict()
+    {
+        _usages.Add(Usage(surveyId: 5, "Pulse", department: 30));
+
+        var result = await _service.UpdateAsync(7, new UpdateQuestionDto { QuestionTypeId = SingleCheckBoxType });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The type of a Question used by surveys can't be changed.");
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewTypeForAQuestionOnNoSurvey_Succeeds()
+    {
+        var result = await _service.UpdateAsync(7, new UpdateQuestionDto { QuestionTypeId = SingleCheckBoxType });
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TextBoxType)]
+    public async Task UpdateAsync_NewTextForAQuestionOnASurvey_KeepingItsType_Succeeds(int? sentType)
+    {
+        _usages.Add(Usage(surveyId: 5, "Pulse", department: 30));
+
+        var result = await _service.UpdateAsync(7, new UpdateQuestionDto { Name = "How old are you?", QuestionTypeId = sentType });
+
+        result.IsSuccess.Should().BeTrue();
+        _repository.Verify(r => r.UpdateAsync(It.Is<Question>(q => q.Name == "How old are you?"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSurveysAsync_NamesTheSurveysOfTheDepartments_AndCountsTheRest()
+    {
+        _usages.AddRange(
+        [
+            Usage(surveyId: 5, "Pulse", department: 30, isActive: true),
+            Usage(surveyId: 6, "Elsewhere", department: 99),
+            Usage(surveyId: 8, "Safety", department: 31)
+        ]);
+
+        var result = await _service.GetSurveysAsync(7, [30, 31]);
+
+        result.Surveys.Select(s => (s.SurveyId, s.Name, s.IsActive)).Should().Equal((5, "Pulse", true), (8, "Safety", false));
+        result.OtherSurveyCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetSurveysAsync_OnNoSurvey_IsEmpty()
+    {
+        var result = await _service.GetSurveysAsync(7, [30]);
+
+        result.Surveys.Should().BeEmpty();
+        result.OtherSurveyCount.Should().Be(0);
     }
 
     [Fact]
@@ -190,5 +255,17 @@ public class QuestionServiceTests
         result.IsConflict.Should().BeTrue();
         _unitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Once);
         _questionResponses.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static QuestionSurveyUsage Usage(int surveyId, string name, int department, bool isActive = false)
+    {
+        return new QuestionSurveyUsage
+        {
+            QuestionId = 7,
+            SurveyId = surveyId,
+            SurveyName = name,
+            DepartmentId = department,
+            IsActive = isActive
+        };
     }
 }

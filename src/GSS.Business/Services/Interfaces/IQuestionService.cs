@@ -14,6 +14,11 @@ public interface IQuestionService : IEntityService<QuestionDto, CreateQuestionDt
     /// <summary>True if the active question is owned by one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The surveys that use the question: those of the departments by name, the rest only counted.
+    /// </summary>
+    Task<QuestionSurveysDto> GetSurveysAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
     /// <summary>Gets the question types for the type picker.</summary>
     Task<IReadOnlyList<QuestionTypeDto>> GetQuestionTypesAsync(CancellationToken cancellationToken = default);
 
