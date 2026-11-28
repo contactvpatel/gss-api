@@ -36,7 +36,7 @@ The feature uses the existing `dbo.Response` table (migration `GSS-002`); it add
 
 `Response` maps `Id => ResponseId`. The batch column for `LanguageMetadata` declares `NVARCHAR(MAX)`, the one for `Name` `NVARCHAR(512)`.
 
-`dbo.QuestionResponse` links a response to a question; this feature only reads it, for the delete guard.
+`dbo.QuestionResponse` links a response to a question; this feature only reads it, with `dbo.SurveyTemplate`, `dbo.Survey` and the collected answers, to find which surveys use a response.
 
 ## Endpoints
 
@@ -47,6 +47,7 @@ All routes are versioned (`api/v{version}/responses`) and return the `Response<T
 | `GET /responses` | View | 200, list ordered by ID (`[]` if none); `[ClientCache]` | 403 |
 | `GET /responses/{id}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /responses` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
+| `GET /responses/{id}/surveys` | View | 200 with `surveys` (`surveyId`, `name`, `isActive`) and `otherSurveyCount`; `[ClientCache]` | 403, 404 |
 | `PUT /responses/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
 | `DELETE /responses/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 
@@ -57,7 +58,12 @@ Not exposed: PATCH, batch create/update/delete and paging; `IResponseService` st
 Enforced in `ResponseService` through the `EntityServiceBase` hooks, so every write path runs them:
 
 - **Unique name** (create, update): no other active response of the same department has the text, else 409. On update the rule runs on the values the row will have (a null field keeps the current value) and ignores the row itself.
-- **Delete guard**: a response linked to an active question (a non-deleted `dbo.QuestionResponse` row whose `dbo.Question` is not deleted) cannot be deleted, else 409. One query covers a batch.
+- **Used by surveys**: collected answers store a response's ID, and the legacy exports read `dbo.Response.Name` by that ID, so a new text would rewrite what was already answered. A non-deleted survey uses a response when
+  - one of its survey questions (not deleted) offers the response now, or
+  - it has collected answers to a question that offered the response, even if the link or the survey question has since been removed. Answers are matched by question, not by response, because a multiple-choice answer stores its response IDs as text; the rule can therefore also hold a response that no answer picked.
+- **Name and department of a used response** (update): neither can change (409). The comparison is exact, so a change of case or spacing counts. Sending the stored value is not a change. Translations can still be added, changed or removed: the legacy exports do not read them.
+- **Delete guard**: a response linked to an active question (a non-deleted `dbo.QuestionResponse` row whose `dbo.Question` is not deleted) cannot be deleted, else 409, and neither can one that surveys use (the exports show the ID of a deleted response instead of its text). One query each covers a batch.
+- **Surveys listing**: `GET /responses/{id}/surveys` names the surveys of the caller's manageable departments and only counts the others. Callers use it to show why a response is locked.
 - **Validation** (`CreateResponseDtoValidator`, `UpdateResponseDtoValidator`): `Name` required up to 512 characters, `DepartmentId > 0`. On update each field is checked only when present.
 - **Translations** (`translations` on create, update and read): a map of language code to `{ name }`. Only `gu` is supported, `name` is required up to 512 characters. The API stores the legacy JSON shape, so the legacy app still reads it. On update, omitted or null keeps the stored translations and `{}` removes them. Unreadable stored JSON reads as no translations.
 
@@ -114,16 +120,18 @@ Service registration is in `Business/DependencyInjection.cs`; validators and map
 
 ## Testing
 
-- Unit: `ResponseServiceTests` (rules, delete guard), `ResponseTranslationsTests` (JSON shape and validator) and `ResponseControllerTests` (department scoping and result mapping); `MapsterConfigurationTests` compiles the strict mappings.
+- Unit: `ResponseServiceTests` (rules, survey lock, delete guard), `ResponseTranslationsTests` (JSON shape and validator) and `ResponseControllerTests` (department scoping and result mapping); `MapsterConfigurationTests` compiles the strict mappings.
 - Architecture: `RepositorySqlTests` checks that the repository builds its SQL from constants.
-- There is no repository integration test for responses yet.
+- Integration: `ResponseSurveyUsages_CoverOfferedResponses_AndOnesWithCollectedAnswers` in `SurveyRepositoryIntegrationTests` covers the usage query; the other reads have no integration test.
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 
 ## Known Limits
 
 - **No database uniqueness**: the unique-name rule is checked in the service; two concurrent creates can both pass.
-- **The delete guard is not atomic**: a question linked between the check and the delete is not caught.
+- **The guards are not atomic**: a question linked, or put on a survey, between the check and the write is not caught.
+- **The legacy app has no such lock**: it can still rename a response that surveys use.
+- **Unlinking is not guarded**: a response can still be taken off a question that surveys use (the question-responses slice); the response stays locked once that question has answers.
 - **`dbo.Response` has no index on `DepartmentId`** (legacy table); add one with a migration if the table grows (see [database-indexing-guidelines.md](../standards/database-indexing-guidelines.md)).
 - **Single-checkbox options are created by the question slice**: creating a `Single Checkbox` question adds `Checked` and `Unchecked` responses through the repository, not through this service, so the unique-name rule is applied there by reusing an existing active response of that name.
 

@@ -2,6 +2,7 @@ using Dapper;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 using GSS.Infrastructure.Interfaces;
 using GSS.Infrastructure.Repositories.Base;
 using Microsoft.Extensions.Logging;
@@ -115,6 +116,35 @@ public sealed class ResponseRepository(
               WHERE qr.[ResponseId] IN @Ids AND qr.[IsDeleted] = 0",
             new { Ids = responseIds },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(
+        IReadOnlyList<int> responseIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(responseIds);
+        if (responseIds.Count == 0)
+        {
+            return [];
+        }
+
+        // A removed link or survey question still counts while the survey has answers to that question: they may hold
+        // the response (a multiple-choice answer lists its IDs as text, so the answers are matched by question).
+        // DISTINCT: a response can reach a survey through several questions.
+        const string sql = @"
+            SELECT DISTINCT qr.[ResponseId] AS [UsedId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
+            FROM [dbo].[QuestionResponse] qr
+            INNER JOIN [dbo].[SurveyTemplate] t ON t.[QuestionId] = qr.[QuestionId]
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE qr.[ResponseId] IN @Ids
+              AND ((qr.[IsDeleted] = 0 AND t.[IsDeleted] = 0)
+                   OR EXISTS (
+                       SELECT 1 FROM [dbo].[SurveyResponseAnswer] a
+                       INNER JOIN [dbo].[SurveyResponse] r ON r.[SurveyResponseId] = a.[SurveyResponseId] AND r.[IsDeleted] = 0
+                       WHERE a.[QuestionId] = qr.[QuestionId] AND r.[SurveyId] = s.[SurveyId] AND a.[IsDeleted] = 0))
+            ORDER BY s.[Name], s.[SurveyId]";
+
+        return await QueryAsync<SurveyUsage>(sql, new { Ids = responseIds }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -316,10 +316,53 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
 
         var usages = await questions.GetSurveyUsagesAsync([question]);
 
-        usages.Select(u => (u.QuestionId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+        usages.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
             (question, first.Id, "Alpha", DepartmentA, true),
             (question, second.Id, "Beta", DepartmentB, false));
         (await questions.GetSurveyUsagesAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ResponseSurveyUsages_CoverOfferedResponses_AndOnesWithCollectedAnswers()
+    {
+        var seed = await ArrangeAsync();
+        Survey offering = NewSurvey(seed, "Offering", DepartmentA);
+        offering.IsActive = true;
+        Survey answered = NewSurvey(seed, "Answered", DepartmentB);
+        Survey untouched = NewSurvey(seed, "Untouched", DepartmentA);
+        Survey removed = NewSurvey(seed, "Removed", DepartmentA);
+        await seed.Repository.AddRangeAsync([offering, answered, untouched, removed]);
+        int offered = await InsertQuestionAsync("offered", DepartmentA);
+        int dropped = await InsertQuestionAsync("dropped", DepartmentA);
+        int yes = await InsertResponseAsync("Yes", DepartmentA);
+        int unused = await InsertResponseAsync("Unused", DepartmentA);
+
+        // Offered now, on a survey that holds the question twice.
+        await InsertQuestionResponseAsync(offered, yes, isDeleted: false);
+        await InsertTemplateAsync(offering.Id, offered, isDeleted: false);
+        await InsertTemplateAsync(offering.Id, offered, isDeleted: false);
+        await InsertTemplateAsync(removed.Id, offered, isDeleted: false);
+        await InsertAnswerAsync(removed.Id, offered, yes);
+
+        // Taken off the question and the question off the survey, after answers came in.
+        await InsertQuestionResponseAsync(dropped, yes, isDeleted: true);
+        await InsertTemplateAsync(answered.Id, dropped, isDeleted: true);
+        await InsertAnswerAsync(answered.Id, dropped, yes);
+
+        // Taken off with nothing collected, or with only a deleted answer.
+        await InsertTemplateAsync(untouched.Id, dropped, isDeleted: false);
+        await InsertAnswerAsync(untouched.Id, dropped, yes, isDeleted: true);
+        await InsertQuestionResponseAsync(offered, unused, isDeleted: true);
+        await seed.Repository.DeleteAsync(removed);
+        var responses = fixture.CreateRepository<ResponseRepository>();
+
+        var usages = await responses.GetSurveyUsagesAsync([yes]);
+
+        usages.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+            (yes, answered.Id, "Answered", DepartmentB, false),
+            (yes, offering.Id, "Offering", DepartmentA, true));
+        (await responses.GetSurveyUsagesAsync([unused])).Should().BeEmpty("no collected answer can hold it");
+        (await responses.GetSurveyUsagesAsync([])).Should().BeEmpty();
     }
 
     [Fact]
@@ -398,6 +441,41 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         return ScalarAsync<int>($@"
             INSERT INTO [dbo].[Code] ([Name], [CodeGroupId], [DisplayOrder], [IsDeleted], [CreatedBy], [LastUpdatedBy])
             VALUES ('{name}', {codeGroupId}, {displayOrder}, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertQuestionAsync(string name, int departmentId)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Question] ([Name], [QuestionTypeId], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N'{name}', 1, {departmentId}, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertResponseAsync(string name, int departmentId)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Response] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N'{name}', {departmentId}, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertQuestionResponseAsync(int questionId, int responseId, bool isDeleted)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[QuestionResponse] ([QuestionId], [ResponseId], [DisplayOrder], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({questionId}, {responseId}, 1, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    /// <summary>One collected submission of the survey with one answer.</summary>
+    private static Task<int> InsertAnswerAsync(int surveyId, int questionId, int responseId, bool isDeleted = false)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyResponse] ([SurveyId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({surveyId}, 0, 1, 1);
+            INSERT INTO [dbo].[SurveyResponseAnswer] ([SurveyResponseId], [QuestionId], [ResponseId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (CAST(SCOPE_IDENTITY() AS int), {questionId}, {responseId}, {(isDeleted ? 1 : 0)}, 1, 1);
             SELECT CAST(SCOPE_IDENTITY() AS int)");
     }
 

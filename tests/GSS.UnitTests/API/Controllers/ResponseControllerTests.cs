@@ -61,6 +61,29 @@ public class ResponseControllerTests
     }
 
     [Fact]
+    public async Task GetSurveys_ScopesTheNamesToTheCallersDepartments()
+    {
+        UsingSurveysDto usage = new() { OtherSurveyCount = 2 };
+        _service.Setup(s => s.GetSurveysAsync(7, Departments, It.IsAny<CancellationToken>())).ReturnsAsync(usage);
+
+        var result = await _controller.GetSurveys(7, CancellationToken.None);
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        ok.Value.Should().BeOfType<Response<UsingSurveysDto>>().Which.Data.Should().BeSameAs(usage);
+    }
+
+    [Fact]
+    public async Task GetSurveys_OfAResponseNotTheCallers_Is404()
+    {
+        _service.Setup(s => s.IsInDepartmentsAsync(7, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var result = await _controller.GetSurveys(7, CancellationToken.None);
+
+        result.Result.Should().BeOfType<NotFoundObjectResult>();
+        _service.Verify(s => s.GetSurveysAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task GetById_OtherDepartment_Is404()
     {
         _service.Setup(s => s.IsInDepartmentsAsync(9, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);

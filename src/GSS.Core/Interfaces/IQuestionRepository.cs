@@ -19,7 +19,7 @@ public interface IQuestionRepository : IRepository<Question>
     Task<IReadOnlyList<int>> FindIdsWithActiveSurveyTemplatesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
 
     /// <summary>The surveys the given questions are on, by survey name then ID.</summary>
-    Task<IReadOnlyList<QuestionSurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
 
     /// <summary>True if the active question belongs to one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);

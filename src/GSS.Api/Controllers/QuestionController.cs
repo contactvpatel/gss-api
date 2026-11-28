@@ -87,18 +87,18 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
     [HttpGet("{id:int:min(1)}/surveys")]
     [ClientCache]
     [AsmAuthorize(ModuleCode.Questions, AccessType.View)]
-    [ProducesResponseType(typeof(Response<QuestionSurveysDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(Response<QuestionSurveysDto>), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<Response<QuestionSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<UsingSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
     {
         if (await GetScopeAsync(cancellationToken) is not { } scope)
         {
-            return AccessDenied<QuestionSurveysDto>();
+            return AccessDenied<UsingSurveysDto>();
         }
 
         if (!await questionService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
         {
-            return HandleNotFound<QuestionSurveysDto>(EntityName, "ID", id);
+            return HandleNotFound<UsingSurveysDto>(EntityName, "ID", id);
         }
 
         var surveys = await questionService.GetSurveysAsync(id, scope.ManageableDepartmentIds, cancellationToken);

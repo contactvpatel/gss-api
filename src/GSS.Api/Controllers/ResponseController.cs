@@ -66,6 +66,32 @@ public class ResponseController(IResponseService responseService, IDepartmentAcc
     }
 
     /// <summary>
+    /// Lists the surveys that use a response. While any do, its text and department can't be changed.
+    /// </summary>
+    /// <param name="id">Response ID.</param>
+    /// <returns>The surveys, or 404 if the response does not exist or is not in the caller's departments.</returns>
+    [HttpGet("{id:int:min(1)}/surveys")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.Responses, AccessType.View)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<UsingSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        if (await GetScopeAsync(cancellationToken) is not { } scope)
+        {
+            return AccessDenied<UsingSurveysDto>();
+        }
+
+        if (!await responseService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<UsingSurveysDto>(EntityName, "ID", id);
+        }
+
+        var surveys = await responseService.GetSurveysAsync(id, scope.ManageableDepartmentIds, cancellationToken);
+        return OkResponse(surveys, "Response surveys retrieved successfully");
+    }
+
+    /// <summary>
     /// Creates a response.
     /// </summary>
     /// <param name="createDto">Response data.</param>
@@ -102,7 +128,7 @@ public class ResponseController(IResponseService responseService, IDepartmentAcc
     /// </summary>
     /// <param name="id">Response ID.</param>
     /// <param name="updateDto">Update data.</param>
-    /// <returns>204, 400, 404 if the response or the new department is not in the caller's departments, or 409 for a duplicate name.</returns>
+    /// <returns>204, 400, 404 if the response or the new department is not in the caller's departments, or 409 for a duplicate name or a new name or department for a response that surveys use.</returns>
     [HttpPut("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Responses, AccessType.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -137,7 +163,7 @@ public class ResponseController(IResponseService responseService, IDepartmentAcc
     /// Soft-deletes a response.
     /// </summary>
     /// <param name="id">Response ID.</param>
-    /// <returns>204 (also when already deleted), 404 if it is not in the caller's departments, or 409 if an active question uses the response.</returns>
+    /// <returns>204 (also when already deleted), 404 if it is not in the caller's departments, or 409 if an active question or a survey uses the response.</returns>
     [HttpDelete("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Responses, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

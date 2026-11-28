@@ -51,13 +51,13 @@ public class QuestionControllerTests
     [Fact]
     public async Task GetSurveys_ScopesTheNamesToTheCallersDepartments()
     {
-        QuestionSurveysDto usage = new() { OtherSurveyCount = 2 };
+        UsingSurveysDto usage = new() { OtherSurveyCount = 2 };
         _service.Setup(s => s.GetSurveysAsync(7, Departments, It.IsAny<CancellationToken>())).ReturnsAsync(usage);
 
         var result = await _controller.GetSurveys(7, CancellationToken.None);
 
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-        ok.Value.Should().BeOfType<Response<QuestionSurveysDto>>().Which.Data.Should().BeSameAs(usage);
+        ok.Value.Should().BeOfType<Response<UsingSurveysDto>>().Which.Data.Should().BeSameAs(usage);
     }
 
     [Fact]

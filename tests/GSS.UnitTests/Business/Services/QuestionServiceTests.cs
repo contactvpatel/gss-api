@@ -25,7 +25,7 @@ public class QuestionServiceTests
     private readonly QuestionService _service;
 
     /// <summary>The surveys the questions are on; tests add to it.</summary>
-    private readonly List<QuestionSurveyUsage> _usages = [];
+    private readonly List<SurveyUsage> _usages = [];
 
     public QuestionServiceTests()
     {
@@ -42,7 +42,7 @@ public class QuestionServiceTests
         _repository.Setup(r => r.GetByIdAsync(7, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new Question { QuestionId = 7, Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
         _repository.Setup(r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _usages.Where(u => ids.Contains(u.QuestionId)).ToList());
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _usages.Where(u => ids.Contains(u.UsedId)).ToList());
         _repository.Setup(r => r.AddAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()))
             .Callback<Question, CancellationToken>((e, _) => e.QuestionId = 7)
             .ReturnsAsync((Question e, CancellationToken _) => e);
@@ -257,11 +257,11 @@ public class QuestionServiceTests
         _questionResponses.Verify(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private static QuestionSurveyUsage Usage(int surveyId, string name, int department, bool isActive = false)
+    private static SurveyUsage Usage(int surveyId, string name, int department, bool isActive = false)
     {
-        return new QuestionSurveyUsage
+        return new SurveyUsage
         {
-            QuestionId = 7,
+            UsedId = 7,
             SurveyId = surveyId,
             SurveyName = name,
             DepartmentId = department,

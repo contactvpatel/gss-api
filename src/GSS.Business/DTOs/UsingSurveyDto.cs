@@ -1,9 +1,9 @@
 namespace GSS.Business.DTOs;
 
 /// <summary>
-/// A survey that uses a question.
+/// A survey that uses a question or a response.
 /// </summary>
-public sealed record QuestionSurveyDto
+public sealed record UsingSurveyDto
 {
     /// <summary>Survey ID.</summary>
     public int SurveyId { get; init; }

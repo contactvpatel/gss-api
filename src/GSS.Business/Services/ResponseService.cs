@@ -1,4 +1,5 @@
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Base;
 using GSS.Business.Services.Interfaces;
@@ -10,7 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace GSS.Business.Services;
 
 /// <summary>
-/// Response business rules: a name is unique within its department, and a response linked to an active question can't be deleted.
+/// Response business rules: a name is unique within its department, a response linked to an active question can't be
+/// deleted, and one that surveys use keeps its name and department.
 /// </summary>
 public class ResponseService(
     IResponseRepository responseRepository,
@@ -28,21 +30,56 @@ public class ResponseService(
     }
 
     /// <inheritdoc />
-    protected override Task<RuleViolation?> ValidateUpdateAsync(
+    protected override async Task<RuleViolation?> ValidateUpdateAsync(
         IReadOnlyList<(Response Current, UpdateResponseDto UpdateDto)> updates,
         CancellationToken cancellationToken)
     {
+        // Collected answers hold a response's ID, so they read as whatever its text says now; in another department it
+        // drops off its questions. Translations stay open: exports read the text only.
+        int[] changed =
+        [
+            .. updates
+                .Where(u => (u.UpdateDto.Name is { } name && !string.Equals(name, u.Current.Name, StringComparison.Ordinal))
+                    || (u.UpdateDto.DepartmentId is { } department && department != u.Current.DepartmentId))
+                .Select(u => u.Current.Id)
+        ];
+        if (changed.Length > 0
+            && (await responseRepository.GetSurveyUsagesAsync(changed, cancellationToken).ConfigureAwait(false)).Count > 0)
+        {
+            return RuleViolation.Conflict("The name and Department of a Response used by Surveys can't be changed.");
+        }
+
         // A null field keeps the current value, so the rules run on the values the row will have.
-        return ValidateAsync(
+        return await ValidateAsync(
             [.. updates.Select(u => (u.UpdateDto.DepartmentId ?? u.Current.DepartmentId, u.UpdateDto.Name ?? u.Current.Name, ExcludeId: u.Current.Id))],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>A response linked to an active question can't be deleted (409). One query.</summary>
+    /// <summary>
+    /// A response linked to an active question can't be deleted (409), nor one that surveys use: exports show a deleted
+    /// response's ID in place of its text. One query each.
+    /// </summary>
     protected override async Task<RuleViolation?> ValidateDeleteAsync(IReadOnlyList<Response> entities, CancellationToken cancellationToken)
     {
-        var used = await responseRepository.FindIdsWithActiveQuestionsAsync([.. entities.Select(e => e.Id)], cancellationToken).ConfigureAwait(false);
-        return RuleViolation.ConflictIfAny(used, "Responses used by active Questions can't be deleted.");
+        int[] ids = [.. entities.Select(e => e.Id)];
+        var linked = await responseRepository.FindIdsWithActiveQuestionsAsync(ids, cancellationToken).ConfigureAwait(false);
+        if (RuleViolation.ConflictIfAny(linked, "Responses used by active Questions can't be deleted.") is { } conflict)
+        {
+            return conflict;
+        }
+
+        var usages = await responseRepository.GetSurveyUsagesAsync(ids, cancellationToken).ConfigureAwait(false);
+        return RuleViolation.ConflictIfAny([.. usages.Select(u => u.UsedId).Distinct()], "Responses used by Surveys can't be deleted.");
+    }
+
+    /// <inheritdoc />
+    public async Task<UsingSurveysDto> GetSurveysAsync(
+        int responseId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(departmentIds);
+
+        var usages = await responseRepository.GetSurveyUsagesAsync([responseId], cancellationToken).ConfigureAwait(false);
+        return SurveyUsages.ForCaller(usages, departmentIds);
     }
 
     /// <inheritdoc />

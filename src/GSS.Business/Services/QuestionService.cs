@@ -88,18 +88,13 @@ public class QuestionService(
     }
 
     /// <inheritdoc />
-    public async Task<QuestionSurveysDto> GetSurveysAsync(
+    public async Task<UsingSurveysDto> GetSurveysAsync(
         int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(departmentIds);
 
         var usages = await questionRepository.GetSurveyUsagesAsync([questionId], cancellationToken).ConfigureAwait(false);
-        var named = usages.Where(u => departmentIds.Contains(u.DepartmentId)).ToList();
-        return new QuestionSurveysDto
-        {
-            Surveys = [.. named.Select(u => new QuestionSurveyDto { SurveyId = u.SurveyId, Name = u.SurveyName, IsActive = u.IsActive })],
-            OtherSurveyCount = usages.Count - named.Count
-        };
+        return SurveyUsages.ForCaller(usages, departmentIds);
     }
 
     /// <inheritdoc />

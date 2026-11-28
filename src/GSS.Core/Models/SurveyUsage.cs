@@ -1,10 +1,10 @@
 namespace GSS.Core.Models;
 
-/// <summary>A survey a question is on: neither the survey nor its survey question is deleted.</summary>
-public sealed class QuestionSurveyUsage
+/// <summary>A live survey that uses a record other surveys can share: a question or a response.</summary>
+public sealed class SurveyUsage
 {
-    /// <summary>The question.</summary>
-    public int QuestionId { get; init; }
+    /// <summary>The ID of the question or response.</summary>
+    public int UsedId { get; init; }
 
     /// <summary>The survey.</summary>
     public int SurveyId { get; init; }

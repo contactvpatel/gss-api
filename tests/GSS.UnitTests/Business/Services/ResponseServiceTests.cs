@@ -3,6 +3,7 @@ using GSS.Business.DTOs;
 using GSS.Business.Services;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
+using GSS.Core.Models;
 using GSS.UnitTests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -16,11 +17,20 @@ public class ResponseServiceTests
     private readonly Mock<IResponseRepository> _repository = new();
     private readonly ResponseService _service;
 
+    /// <summary>The surveys that use the responses; tests add to it.</summary>
+    private readonly List<SurveyUsage> _usages = [];
+
     public ResponseServiceTests()
     {
         _service = new ResponseService(_repository.Object, NullLogger<ResponseService>.Instance);
         _repository.Setup(r => r.NameExistsAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
+        _repository.Setup(r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _usages.Where(u => ids.Contains(u.UsedId)).ToList());
+        _repository.Setup(r => r.FindIdsWithActiveQuestionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Response { ResponseId = 5, DepartmentId = 30, Name = "Pulse" });
         _repository.Setup(r => r.UpdateAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _repository.Setup(r => r.AddAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()))
             .Callback<Response, CancellationToken>((e, _) => e.ResponseId = 7)
@@ -88,6 +98,76 @@ public class ResponseServiceTests
         _repository.Verify(r => r.DeleteAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("Pulse rate", null)]
+    [InlineData("PULSE", null)]
+    [InlineData("Pulse ", null)]
+    [InlineData(null, 31)]
+    public async Task UpdateAsync_NewTextOrDepartmentForAResponseSurveysUse_IsAConflict(string? name, int? departmentId)
+    {
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateResponseDto { Name = name, DepartmentId = departmentId });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The name and Department of a Response used by Surveys can't be changed.");
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Pulse", 30)]
+    [InlineData(null, null)]
+    public async Task UpdateAsync_TranslationsOfAResponseSurveysUse_AreSaved(string? name, int? departmentId)
+    {
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateResponseDto
+        {
+            Name = name,
+            DepartmentId = departmentId,
+            Translations = new Dictionary<string, ResponseTranslationDto> { ["gu"] = new() { Name = "નાડી" } }
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        _repository.Verify(r => r.UpdateAsync(
+            It.Is<Response>(e => e.Name == "Pulse" && e.LanguageMetadata != null), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewTextForAResponseNoSurveyUses_IsSaved()
+    {
+        var result = await _service.UpdateAsync(5, new UpdateResponseDto { Name = "Pulse rate" });
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ResponseSurveysUse_IsAConflict_EvenWhenNoQuestionOffersIt()
+    {
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.DeleteAsync(5);
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("Responses used by Surveys can't be deleted.");
+        _repository.Verify(r => r.DeleteAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetSurveysAsync_NamesTheSurveysOfTheDepartments_AndCountsTheRest()
+    {
+        _usages.AddRange(
+        [
+            Usage(surveyId: 1, "Health", department: 30, isActive: true),
+            Usage(surveyId: 2, "Elsewhere", department: 99)
+        ]);
+
+        var result = await _service.GetSurveysAsync(5, [30]);
+
+        result.Surveys.Select(s => (s.SurveyId, s.Name, s.IsActive)).Should().Equal((1, "Health", true));
+        result.OtherSurveyCount.Should().Be(1);
+    }
+
     [Fact]
     public async Task GetByDepartmentsAsync_MapsTheRepositoryRows()
     {
@@ -97,5 +177,17 @@ public class ResponseServiceTests
         var result = await _service.GetByDepartmentsAsync([30]);
 
         result.Should().ContainSingle().Which.Should().Be(new ResponseDto { ResponseId = 5, DepartmentId = 30, Name = "Pulse" });
+    }
+
+    private static SurveyUsage Usage(int surveyId, string name, int department, bool isActive = false)
+    {
+        return new SurveyUsage
+        {
+            UsedId = 5,
+            SurveyId = surveyId,
+            SurveyName = name,
+            DepartmentId = department,
+            IsActive = isActive
+        };
     }
 }
