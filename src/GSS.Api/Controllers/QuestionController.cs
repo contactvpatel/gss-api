@@ -177,7 +177,7 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
     /// Soft-deletes a question.
     /// </summary>
     /// <param name="id">Question ID.</param>
-    /// <returns>204 (also when already deleted), 404, or 409 if the question has active survey templates.</returns>
+    /// <returns>204 (also when already deleted), 404, or 409 if the question has active survey templates or collected answers.</returns>
     [HttpDelete("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Questions, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

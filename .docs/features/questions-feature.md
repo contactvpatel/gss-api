@@ -53,7 +53,7 @@ Enforced in `QuestionService` through the `EntityServiceBase` hooks, so every wr
 
 - **Question type exists** (create, update): the type ID must be an active code of the `QuestionTypeId` group, else 400.
 - **Unique text** (create, update): no other active question of the same department **and** question type has the text, else 409. On update the rule runs on the values the row will have and ignores the row itself.
-- **Delete guard**: a question used by a non-deleted `dbo.SurveyTemplate` row cannot be deleted, else 409.
+- **Delete guard**: a question used by a non-deleted `dbo.SurveyTemplate` row cannot be deleted, else 409. Neither can a question that a non-deleted survey has collected answers to, even after it was removed from that survey (409): the legacy exports leave out the answers to a deleted question.
 - **Used by surveys**: a non-deleted survey uses a question when the question is on it, or when it has collected answers to the question (even after the survey question was removed).
 - **Type and department of a used question** (update): neither can change, else 409. The survey's settings, rules and answers fit the type, and in another department the question would lose its responses. Sending the stored value is not a change. Text and translations can still change; the surveys show the new values at once.
 - **Surveys using a question**: `GET /questions/{id}/surveys` names, by survey name, the surveys of the caller's manageable departments that use it and only counts those of other departments. A client calls it to warn before a change. The API itself does not ask for confirmation.
@@ -81,7 +81,7 @@ The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm
 | `Index` | `GET /questions`, scoped by the caller's departments; the question type name comes from `GET /questions/types` |
 | `Editor(id)` GET (form, type and department dropdowns) | `GET /questions/{id}` plus `GET /questions/types`; departments come from MIS |
 | `Editor` POST (create when id is 0, else update) | Separate `POST` and `PUT`; the audit user is the authenticated user |
-| `Delete` returning `ok` / `error` text | `DELETE` with 204, 404 or 409; refuses a question used by active survey templates |
+| `Delete` returning `ok` / `error` text | `DELETE` with 204, 404 or 409; refuses a question used by active survey templates or with collected answers |
 | `Validate` returning `ok` / `error` text | Duplicate check runs inside create and update (409) |
 | Create needed both Create and Update rights | Each action needs only its own permission |
 
@@ -95,7 +95,7 @@ The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm
 
 - **No database uniqueness**: the unique-text rule is checked in the service; two concurrent creates can both pass.
 - **The delete, type and department guards are not atomic**: a survey template created between the check and the write is not caught.
-- **The delete guard looks at survey questions only**: a question that was removed from every survey can be deleted although answers to it were collected.
+- **Answers of deleted surveys do not count**: a question whose only answers belong to deleted surveys can be deleted once no survey template uses it.
 - **Question responses are not managed here**: the response texts are the [responses](responses-feature.md) slice (a response linked to an active question cannot be deleted there), but linking and ordering a question's options after creation is not exposed (legacy `QuestionResponse`).
 
 ## References

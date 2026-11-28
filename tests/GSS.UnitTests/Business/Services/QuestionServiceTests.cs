@@ -43,6 +43,8 @@ public class QuestionServiceTests
             .ReturnsAsync(() => new Question { QuestionId = 7, Name = "Age?", QuestionTypeId = TextBoxType, DepartmentId = 30 });
         _repository.Setup(r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _usages.Where(u => ids.Contains(u.UsedId)).ToList());
+        _repository.Setup(r => r.FindIdsWithActiveSurveyTemplatesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _repository.Setup(r => r.AddAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()))
             .Callback<Question, CancellationToken>((e, _) => e.QuestionId = 7)
             .ReturnsAsync((Question e, CancellationToken _) => e);
@@ -212,7 +214,29 @@ public class QuestionServiceTests
         var result = await _service.DeleteAsync(5);
 
         result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().StartWith("Questions used by active Survey Templates can't be deleted.");
         _repository.Verify(r => r.DeleteAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_OffEverySurvey_ButWithCollectedAnswers_IsAConflict()
+    {
+        _usages.Add(Usage(surveyId: 5, "Pulse", department: 30));
+
+        var result = await _service.DeleteAsync(7);
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().StartWith("Questions with collected answers can't be deleted.");
+        _repository.Verify(r => r.DeleteAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_NoSurveyUses_Deletes()
+    {
+        var result = await _service.DeleteAsync(7);
+
+        result.IsSuccess.Should().BeTrue();
+        _repository.Verify(r => r.DeleteAsync(It.Is<Question>(q => q.QuestionId == 7), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

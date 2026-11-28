@@ -12,8 +12,9 @@ using Microsoft.Extensions.Logging;
 namespace GSS.Business.Services;
 
 /// <summary>
-/// Question business rules: the question type exists, a text is unique within its department and type, and a
-/// question used by an active survey template can't be deleted. A single-checkbox question gets fixed options.
+/// Question business rules: the question type exists, a text is unique within its department and type, a question
+/// surveys use keeps its type and department, and one used by an active survey template, or with collected answers,
+/// can't be deleted. A single-checkbox question gets fixed options.
 /// </summary>
 public class QuestionService(
     IQuestionRepository questionRepository,
@@ -79,11 +80,23 @@ public class QuestionService(
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>A question used by an active survey template can't be deleted (409). One query.</summary>
+    /// <summary>
+    /// A question used by an active survey template can't be deleted (409), nor one with collected answers: the exports
+    /// leave out the answers to a deleted question. One query each.
+    /// </summary>
     protected override async Task<RuleViolation?> ValidateDeleteAsync(IReadOnlyList<Question> entities, CancellationToken cancellationToken)
     {
-        var used = await questionRepository.FindIdsWithActiveSurveyTemplatesAsync([.. entities.Select(e => e.Id)], cancellationToken).ConfigureAwait(false);
-        return RuleViolation.ConflictIfAny(used, "Questions used by active Survey Templates can't be deleted.");
+        int[] ids = [.. entities.Select(e => e.Id)];
+        var onTemplates = await questionRepository.FindIdsWithActiveSurveyTemplatesAsync(ids, cancellationToken).ConfigureAwait(false);
+        if (RuleViolation.ConflictIfAny(onTemplates, "Questions used by active Survey Templates can't be deleted.") is { } conflict)
+        {
+            return conflict;
+        }
+
+        // None is on a survey now, so any use left is collected answers.
+        var usages = await questionRepository.GetSurveyUsagesAsync(ids, cancellationToken).ConfigureAwait(false);
+        return RuleViolation.ConflictIfAny(
+            [.. usages.Select(u => u.UsedId).Distinct()], "Questions with collected answers can't be deleted.");
     }
 
     /// <inheritdoc />
