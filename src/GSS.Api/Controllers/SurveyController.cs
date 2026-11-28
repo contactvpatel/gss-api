@@ -153,7 +153,7 @@ public class SurveyController(
     /// </summary>
     /// <param name="id">Survey ID.</param>
     /// <param name="updateDto">Update data.</param>
-    /// <returns>204, 400, 404 if the survey or the new department is not one of the caller's, or 409 when a survey with questions would change department.</returns>
+    /// <returns>204, 400, 404 if the survey or the new department is not one of the caller's, or 409 when a survey with questions or coverage would change department.</returns>
     [HttpPut("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Surveys, AccessType.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -179,7 +179,7 @@ public class SurveyController(
 
         return await UpdateOrNotFoundAsync(
             id,
-            (identifier, ct) => surveyService.UpdateAsync(identifier, updateDto, ct),
+            (identifier, ct) => surveyService.UpdateBasicInfoAsync(identifier, updateDto, ct),
             EntityName,
             cancellationToken);
     }

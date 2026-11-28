@@ -1,9 +1,11 @@
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Base;
 using GSS.Business.Services.Interfaces;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Base;
 using Mapster;
 using Microsoft.Extensions.Logging;
 
@@ -11,11 +13,12 @@ namespace GSS.Business.Services;
 
 /// <summary>
 /// Survey basic information rules: the sub-type belongs to the survey's department, the codes exist, and a survey with
-/// questions keeps its department. A referenced value is checked only when it is new or changed, so a legacy survey
-/// whose values were retired stays editable.
+/// questions or coverage keeps its department. A referenced value is checked only when it is new or changed, so a
+/// legacy survey whose values were retired stays editable.
 /// </summary>
 public class SurveyService(
     ISurveyRepository surveyRepository,
+    IUnitOfWork unitOfWork,
     ILogger<SurveyService> logger)
     : EntityServiceBase<Survey, SurveyDto, CreateSurveyDto, UpdateSurveyDto>(surveyRepository, logger),
         ISurveyService
@@ -78,6 +81,13 @@ public class SurveyService(
             {
                 return conflict;
             }
+
+            // Coverage rows name places of the department's division.
+            var covered = await surveyRepository.FindIdsWithCoverageAsync(moved, cancellationToken).ConfigureAwait(false);
+            if (RuleViolation.ConflictIfAny(covered, "Remove the survey's coverage before changing the Department.") is { } blocked)
+            {
+                return blocked;
+            }
         }
 
         return await CheckReferencesAsync(subTypes, assignmentTypes, anonymousTypes, cancellationToken).ConfigureAwait(false);
@@ -89,6 +99,19 @@ public class SurveyService(
         entity.IsActive = false;
         entity.EnableMultiLanguage = false;
         entity.PrimaryLanguageId = null;
+    }
+
+    /// <inheritdoc />
+    public Task<Result<SurveyDto>> UpdateBasicInfoAsync(
+        int surveyId, UpdateSurveyDto updateDto, CancellationToken cancellationToken = default)
+    {
+        // The checks read the survey's questions and coverage, which others add under the same lock.
+        return unitOfWork.ExecuteInTransactionAsync(
+            async ct => await surveyRepository.LockAsync(surveyId, ct).ConfigureAwait(false)
+                ? await UpdateAsync(surveyId, updateDto, ct).ConfigureAwait(false)
+                : Result<SurveyDto>.NotFound(),
+            Logger,
+            cancellationToken);
     }
 
     /// <inheritdoc />

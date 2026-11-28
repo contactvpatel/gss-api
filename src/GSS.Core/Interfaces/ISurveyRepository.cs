@@ -45,4 +45,7 @@ public interface ISurveyRepository : IRepository<Survey>
 
     /// <summary>The given survey IDs with at least one question.</summary>
     Task<IReadOnlyList<int>> FindIdsWithActiveQuestionsAsync(IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The given survey IDs with at least one coverage row.</summary>
+    Task<IReadOnlyList<int>> FindIdsWithCoverageAsync(IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default);
 }

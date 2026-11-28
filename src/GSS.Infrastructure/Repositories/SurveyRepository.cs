@@ -239,4 +239,20 @@ public sealed class SurveyRepository(
             new { Ids = surveyIds },
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> FindIdsWithCoverageAsync(
+        IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(surveyIds);
+        if (surveyIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await QueryAsync<int>(
+            "SELECT DISTINCT [SurveyId] FROM [dbo].[SurveyEntity] WHERE [SurveyId] IN @Ids AND [IsDeleted] = 0",
+            new { Ids = surveyIds },
+            cancellationToken).ConfigureAwait(false);
+    }
 }

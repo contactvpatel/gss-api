@@ -103,7 +103,7 @@ Basic information (`SurveyService`):
 - Assignment type and anonymity are active codes of `SurveyAssignmentTypeId` and `SurveyAnonymousTypeId`, else 400.
 - A referenced value is checked only when it is new or changed, so a legacy survey with retired values stays editable.
 - Names are not unique.
-- A survey with questions cannot change department (409).
+- A survey with questions or coverage rows cannot change department (409): questions belong to a department and coverage names places of its division. `PUT` locks the survey before these checks.
 - A new survey is inactive and single-language. Basic-information requests never change `IsActive` or the language columns.
 - Delete soft-deletes the survey row only.
 
@@ -112,7 +112,7 @@ Survey questions (`SurveyQuestionService`):
 - Added questions must be active questions of the survey's department (400) and not already on it (409). They are placed in the given order, optional, one per row, after the last question of the chosen section (at the end when it has none), and the questions below move down. A section must be an active section of the department (400).
 - `remarks` accepts only characters of code page 1252 (English and Western European), because the column is `varchar` (400 otherwise).
 - A survey takes at most 1000 questions.
-- A settings update replaces `isMandatory`, `remarks` and the validations. `isMandatory` and `validations` must be sent (an empty list removes all validations). A newly used regular expression must be active; an existing link to a deleted one can stay.
+- A settings update replaces `isMandatory`, `remarks` and the validations. `isMandatory` and `validations` must be sent (an empty list removes all validations). A newly used regular expression must be active, and only a `Text Box` or `Text Area (Multiline Text Box)` question takes a new one; an existing link to a deleted expression, or on another type, can stay.
 - A question used by a field rule of the survey cannot be removed (409 naming the rules).
 
 Each write changes only its own columns (plus the audit columns), so it never puts back an older value of the rest, including a change the legacy app made meanwhile:
@@ -171,7 +171,7 @@ Schedule, owners and coverage apply to a `Karyakar Report` survey only: a write 
 
 `PUT` sends `geoLevelId`, `startDate`, `endDate`, `surveyFrequencyTypeId` and `allowOnDemandSurveyCreation`.
 
-- `startDate` is before `endDate`.
+- `startDate` is before `endDate`, and not before 1900-01-01, which catches a year typed short.
 - The frequency (an active `SurveyFrequencyTypeId` code) and geo level are checked only when new or changed, so a legacy schedule stays editable.
 - A selectable geo level is one the department's division names `Region`, `Center`, `Center/Hari Mandir`, `Zone` or `Parasabha`.
 - The geo level cannot change while the survey has coverage rows (409), because they were built for that level.
@@ -273,8 +273,8 @@ The division is that of the survey's department. Settings are under `MisService:
 | Step | Applies | Issue when | Blocks publishing |
 | --- | --- | --- | --- |
 | `basicInfo` | Always | The sub-type is no longer active in the survey's department | Yes |
-| `questions` | Always | No questions | Yes |
-| `rules` | Always (optional) | A rule lacks a condition or action, or uses a question not on the survey | Yes |
+| `questions` | Always | No questions, or a question answered by choosing (the types that take responses) has no active response | Yes |
+| `rules` | Always (optional) | A rule lacks a condition or action, uses a question not on the survey, or uses a response its question no longer offers | Yes |
 | `languages` | Always (optional) | Multi-language is on without a primary language | Yes |
 | `schedule` | Karyakar Report | No schedule | Yes |
 | `owners` | Karyakar Report | Not exactly one primary owner | Yes |
@@ -381,7 +381,8 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 - **Legacy rules**: a rule on a question no longer on the survey blocks publishing until it is edited or deleted.
 - **Basic information on a published survey**: edits apply at once and are not re-checked.
 - **No database uniqueness**: "a question once per survey" is enforced under the survey lock by this API only.
-- **Department change**: the "no questions" check is not under the survey lock, so a question added at the same moment can slip through.
+- **Department change**: owners and the schedule stay as they were; save both again after a move, because progress does not compare them with the new department. Coverage rows left by a change of assignment type block the move until the type is changed back and they are removed.
+- **Question bank edits**: changing a question's department or type, or its responses, is not refused while surveys use it; `progress` reports the choices that went missing.
 - **Legacy writes**: the legacy app does not take the survey lock, so assigning from both apps at once can duplicate assignment rows.
 
 ## References

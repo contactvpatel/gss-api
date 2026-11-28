@@ -25,6 +25,8 @@ public class SurveyQuestionService(
     ILogger<SurveyQuestionService> logger)
     : ISurveyQuestionService
 {
+    private static readonly string[] TypedAnswerTypes = ["Text Box", "Text Area (Multiline Text Box)"];
+
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<AvailableQuestionDto>>> GetAvailableAsync(int surveyId, CancellationToken cancellationToken = default)
     {
@@ -166,7 +168,7 @@ public class SurveyQuestionService(
                     return Result<int>.NotFound();
                 }
 
-                if (await ReplaceValidationsAsync(surveyTemplateId, dto.Validations!, ct).ConfigureAwait(false) is { } rejection)
+                if (await ReplaceValidationsAsync(template, dto.Validations!, ct).ConfigureAwait(false) is { } rejection)
                 {
                     return rejection;
                 }
@@ -278,18 +280,29 @@ public class SurveyQuestionService(
     }
 
     /// <summary>
-    /// Makes the question's validations the requested ones, keeping one link per expression. Only a newly used
-    /// expression must be active, so a link to one deleted since stays editable. Returns the rejection, or null.
+    /// Makes the question's validations the requested ones, keeping one link per expression. A newly used expression
+    /// must be active and the question typed, so a link made before either changed stays editable. Returns the
+    /// rejection, or null.
     /// </summary>
     private async Task<Result<int>?> ReplaceValidationsAsync(
-        int surveyTemplateId, IReadOnlyList<SurveyQuestionValidationInputDto> requested, CancellationToken cancellationToken)
+        SurveyTemplate template, IReadOnlyList<SurveyQuestionValidationInputDto> requested, CancellationToken cancellationToken)
     {
+        int surveyTemplateId = template.Id;
         var existing = await validationRepository.GetByTemplatesAsync([surveyTemplateId], cancellationToken).ConfigureAwait(false);
         var kept = existing.GroupBy(v => v.RegularExpressionId).ToDictionary(g => g.Key, g => g.First());
 
         int[] newIds = [.. requested.Select(r => r.RegularExpressionId).Where(id => !kept.ContainsKey(id))];
         if (newIds.Length > 0)
         {
+            // Only typed answers are checked against a regular expression.
+            var questions = await surveyTemplateRepository
+                .GetQuestionInfosAsync([template.QuestionId], cancellationToken)
+                .ConfigureAwait(false);
+            if (!questions.Any(q => TypedAnswerTypes.Contains(q.QuestionTypeName, StringComparer.OrdinalIgnoreCase)))
+            {
+                return Result<int>.Failure("Only a text question takes validations.");
+            }
+
             var active = await regularExpressionRepository.FindByIdsAsync(newIds, cancellationToken).ConfigureAwait(false);
             int[] missing = [.. newIds.Except(active.Select(e => e.Id))];
             if (missing.Length > 0)

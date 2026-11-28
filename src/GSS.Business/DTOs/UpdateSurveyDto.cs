@@ -11,7 +11,7 @@ public sealed record UpdateSurveyDto
     /// <summary>Description (at most 512 characters).</summary>
     public string? Description { get; init; }
 
-    /// <summary>Department to move the survey to; only a survey without questions can move.</summary>
+    /// <summary>Department to move the survey to; only a survey without questions or coverage can move.</summary>
     public int? DepartmentId { get; init; }
 
     /// <summary>Survey sub-type; it must belong to a survey type of the survey's department.</summary>

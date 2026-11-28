@@ -4,6 +4,7 @@ using GSS.Business.Services;
 using GSS.Business.Validators;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Base;
 using GSS.Core.Models;
 using GSS.UnitTests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,10 +25,17 @@ public class SurveyServiceTests
 
     private readonly Mock<ISurveyRepository> _repository = new();
     private readonly SurveyService _service;
+    private readonly List<string> _calls = [];
 
     public SurveyServiceTests()
     {
-        _service = new SurveyService(_repository.Object, NullLogger<SurveyService>.Instance);
+        Mock<IUnitOfWork> unitOfWork = new();
+        unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
+        _service = new SurveyService(_repository.Object, unitOfWork.Object, NullLogger<SurveyService>.Instance);
+        _repository.Setup(r => r.LockAsync(5, It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("lock")).ReturnsAsync(true);
+        _repository.Setup(r => r.FindIdsWithCoverageAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         SurveySubTypeOwner[] owners =
         [
             new() { SurveySubTypeId = SubType, DepartmentId = Department },
@@ -155,6 +163,43 @@ public class SurveyServiceTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.DepartmentId.Should().Be(OtherDepartment);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DepartmentChangeWithCoverage_IsAConflict()
+    {
+        SetupCurrent();
+        _repository.Setup(r => r.FindIdsWithCoverageAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([5]);
+
+        var result = await _service.UpdateAsync(5, new UpdateSurveyDto { DepartmentId = OtherDepartment, SurveySubTypeId = OtherSubType });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().StartWith("Remove the survey's coverage before changing the Department.");
+        VerifyNothingUpdated();
+    }
+
+    [Fact]
+    public async Task UpdateBasicInfoAsync_LocksTheSurveyBeforeChecking()
+    {
+        SetupCurrent();
+        _repository.Setup(r => r.FindIdsWithActiveQuestionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("check")).ReturnsAsync([]);
+
+        var result = await _service.UpdateBasicInfoAsync(
+            5, new UpdateSurveyDto { DepartmentId = OtherDepartment, SurveySubTypeId = OtherSubType });
+
+        result.IsSuccess.Should().BeTrue();
+        _calls.Should().Equal("lock", "check");
+    }
+
+    [Fact]
+    public async Task UpdateBasicInfoAsync_SurveyGone_IsNotFound_WithoutWriting()
+    {
+        var result = await _service.UpdateBasicInfoAsync(404, new UpdateSurveyDto { Name = "n" });
+
+        result.IsNotFound.Should().BeTrue();
+        VerifyNothingUpdated();
     }
 
     [Fact]

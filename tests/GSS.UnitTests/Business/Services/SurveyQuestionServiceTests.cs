@@ -329,6 +329,7 @@ public class SurveyQuestionServiceTests
     public async Task UpdateAsync_AddsChangesAndRemovesValidations()
     {
         AddStored(101, 8, order: 1);
+        _questions.Add(Question(8, "Name", typeName: "Text Box"));
         _storedLinks.AddRange([Link(201, 101, 71, "old"), Link(202, 101, 72, "same"), Link(203, 101, 73, "dropped")]);
         _activeExpressions.Add(new RegularExpression { RegularExpressionId = 74 });
 
@@ -347,10 +348,50 @@ public class SurveyQuestionServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData("Drop Down")]
+    [InlineData("Date")]
+    public async Task UpdateAsync_NewValidationOnAQuestionThatIsNotTyped_FailsWithoutWriting(string type)
+    {
+        AddStored(101, 8, order: 1);
+        _questions.Add(Question(8, "Colour", typeName: type));
+        _activeExpressions.Add(new RegularExpression { RegularExpressionId = 74 });
+
+        var result = await _service.UpdateAsync(SurveyId, 101, Settings((74, "added")));
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Be("Only a text question takes validations.");
+        VerifyNoTemplateUpdate();
+        VerifyNoLinkWrites();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_KeepsAnExistingValidationOfAQuestionThatIsNotTyped()
+    {
+        AddStored(101, 8, order: 1);
+        _questions.Add(Question(8, "Colour"));
+        _storedLinks.Add(Link(201, 101, 71, "old"));
+
+        var result = await _service.UpdateAsync(SurveyId, 101, Settings((71, "new")));
+
+        result.IsSuccess.Should().BeTrue("old data stays editable");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewValidationOnATextArea_IsSaved()
+    {
+        AddStored(101, 8, order: 1);
+        _questions.Add(Question(8, "Notes", typeName: "Text Area (Multiline Text Box)"));
+        _activeExpressions.Add(new RegularExpression { RegularExpressionId = 74 });
+
+        (await _service.UpdateAsync(SurveyId, 101, Settings((74, "added")))).IsSuccess.Should().BeTrue();
+    }
+
     [Fact]
     public async Task UpdateAsync_NewInactiveExpression_FailsWithoutWriting()
     {
         AddStored(101, 8, order: 1);
+        _questions.Add(Question(8, "Name", typeName: "Text Box"));
         _storedLinks.Add(Link(201, 101, 71, "old"));
 
         var result = await _service.UpdateAsync(SurveyId, 101, Settings((75, "new")));
@@ -598,14 +639,15 @@ public class SurveyQuestionServiceTests
         return template;
     }
 
-    private static SurveyQuestionInfo Question(int id, string name, int departmentId = Department, bool isDeleted = false)
+    private static SurveyQuestionInfo Question(
+        int id, string name, int departmentId = Department, bool isDeleted = false, string typeName = "Drop Down")
     {
         return new SurveyQuestionInfo
         {
             QuestionId = id,
             Name = name,
             QuestionTypeId = 40,
-            QuestionTypeName = "Drop Down",
+            QuestionTypeName = typeName,
             DepartmentId = departmentId,
             IsDeleted = isDeleted
         };

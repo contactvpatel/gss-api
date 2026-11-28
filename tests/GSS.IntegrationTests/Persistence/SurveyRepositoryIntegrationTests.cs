@@ -277,6 +277,22 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
+    public async Task FindIdsWithCoverageAsync_IgnoresDeletedRows()
+    {
+        var seed = await ArrangeAsync();
+        Survey covered = NewSurvey(seed, "Covered", DepartmentA);
+        Survey cleared = NewSurvey(seed, "Cleared", DepartmentA);
+        await seed.Repository.AddRangeAsync([covered, cleared]);
+        await ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyEntity] ([SurveyId], [GeoLevelId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({covered.Id}, 1, 0, 1, 1), ({covered.Id}, 2, 0, 1, 1), ({cleared.Id}, 1, 1, 1, 1);
+            SELECT 1");
+
+        (await seed.Repository.FindIdsWithCoverageAsync([covered.Id, cleared.Id])).Should().Equal(covered.Id);
+        (await seed.Repository.FindIdsWithCoverageAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task LockAsync_SecondTransactionWaits()
     {
         var seed = await ArrangeAsync();

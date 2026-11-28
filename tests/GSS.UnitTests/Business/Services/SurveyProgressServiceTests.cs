@@ -42,6 +42,9 @@ public class SurveyProgressServiceTests
     private readonly List<SurveyFieldRule> _storedRules = [];
     private readonly List<SurveyFieldRuleCondition> _storedConditions = [];
     private readonly List<SurveyFieldRuleAction> _storedActions = [];
+    private readonly List<SurveyQuestionInfo> _questions =
+        [new() { QuestionId = 8, Name = "Colour", QuestionTypeName = "Text Box" }];
+    private readonly List<QuestionOption> _options = [];
 
     public SurveyProgressServiceTests()
     {
@@ -57,6 +60,10 @@ public class SurveyProgressServiceTests
         ]);
         _surveys.Setup(r => r.GetStepCountsAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(new SurveyStepCounts());
         _templates.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _stored);
+        _templates.Setup(r => r.GetQuestionInfosAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _questions);
+        _templates.Setup(r => r.GetQuestionOptionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _options);
         _rules.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _storedRules);
         _conditions.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _storedConditions);
@@ -114,6 +121,63 @@ public class SurveyProgressServiceTests
         _stored.Clear();
 
         await AssertBlockedAsync("questions", "The survey has no questions.");
+    }
+
+    [Theory]
+    [InlineData("Drop Down")]
+    [InlineData("Multiple CheckBox")]
+    [InlineData("Multiple Radio Button")]
+    [InlineData("Single Checkbox")]
+    [InlineData("Rating Options")]
+    [InlineData("Rating Slider")]
+    [InlineData("Reorder Response Options")]
+    public async Task ChoiceQuestionWithoutResponses_Blocks(string type)
+    {
+        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = type };
+
+        await AssertBlockedAsync("questions", "Question 'Colour' has no responses.");
+    }
+
+    [Fact]
+    public async Task ChoiceQuestionWithAResponse_IsComplete()
+    {
+        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = "Drop Down" };
+        _options.Add(new QuestionOption { QuestionId = 8, ResponseId = 6 });
+
+        (await StepAsync("questions")).Status.Should().Be("complete");
+    }
+
+    [Theory]
+    [InlineData("Text Box")]
+    [InlineData("Region Drop Down")]
+    [InlineData("Rating Star")]
+    public async Task QuestionThatTakesNoResponses_IsComplete(string type)
+    {
+        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = type };
+
+        (await StepAsync("questions")).Status.Should().Be("complete");
+    }
+
+    [Fact]
+    public async Task RuleUsingAResponseTheQuestionNoLongerOffers_Blocks()
+    {
+        _options.Add(new QuestionOption { QuestionId = 8, ResponseId = 6 });
+        AddRule(70, "a");
+        AddCondition(70, 8, responseId: 5);
+        AddAction(70, 8);
+
+        await AssertBlockedAsync("rules", "Rule 'a' uses a response that its question no longer offers.");
+    }
+
+    [Fact]
+    public async Task RuleUsingAnOfferedResponse_IsComplete()
+    {
+        _options.Add(new QuestionOption { QuestionId = 8, ResponseId = 6 });
+        AddRule(70, "a");
+        AddCondition(70, 8, responseId: 6);
+        AddAction(70, 8);
+
+        (await StepAsync("rules")).Status.Should().Be("complete");
     }
 
     [Fact]
@@ -315,9 +379,14 @@ public class SurveyProgressServiceTests
         _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = id, SurveyId = SurveyId, Name = name });
     }
 
-    private void AddCondition(int ruleId, int questionId)
+    private void AddCondition(int ruleId, int questionId, int? responseId = null)
     {
-        _storedConditions.Add(new SurveyFieldRuleCondition { SurveyFieldRuleId = ruleId, QuestionId = questionId });
+        _storedConditions.Add(new SurveyFieldRuleCondition
+        {
+            SurveyFieldRuleId = ruleId,
+            QuestionId = questionId,
+            ResponseId = responseId
+        });
     }
 
     private void AddAction(int ruleId, int questionId)

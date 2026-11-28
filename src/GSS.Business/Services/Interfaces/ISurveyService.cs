@@ -8,6 +8,11 @@ namespace GSS.Business.Services.Interfaces;
 /// </summary>
 public interface ISurveyService : IEntityService<SurveyDto, CreateSurveyDto, UpdateSurveyDto>
 {
+    /// <summary>
+    /// Updates the basic information with the survey locked, so that the checks still hold when the change is written.
+    /// </summary>
+    Task<Result<SurveyDto>> UpdateBasicInfoAsync(int surveyId, UpdateSurveyDto updateDto, CancellationToken cancellationToken = default);
+
     /// <summary>Gets the surveys of the departments, by name.</summary>
     Task<IReadOnlyList<SurveyDto>> GetByDepartmentsAsync(IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 

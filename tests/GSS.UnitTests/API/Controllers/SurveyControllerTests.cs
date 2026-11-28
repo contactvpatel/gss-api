@@ -112,6 +112,19 @@ public class SurveyControllerTests
     }
 
     [Fact]
+    public async Task Update_InScope_SavesUnderTheSurveyLock_AndIs204()
+    {
+        InScope(5);
+        UpdateSurveyDto request = new() { Name = "n" };
+        _service.Setup(s => s.UpdateBasicInfoAsync(5, request, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyDto>.Success(new SurveyDto { SurveyId = 5 }));
+
+        var result = await _controller.Update(5, request, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
     public async Task Delete_InScope_Is204()
     {
         InScope(5);
@@ -210,6 +223,7 @@ public class SurveyControllerTests
 
     private void VerifyNoUpdate()
     {
-        _service.Verify(s => s.UpdateAsync(It.IsAny<int>(), It.IsAny<UpdateSurveyDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(
+            s => s.UpdateBasicInfoAsync(It.IsAny<int>(), It.IsAny<UpdateSurveyDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

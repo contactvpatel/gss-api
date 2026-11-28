@@ -97,8 +97,12 @@ public class SurveyProgressService(
         bool subTypeActive = owners.Any(o => o.SurveySubTypeId == survey.SurveySubTypeId && o.DepartmentId == survey.DepartmentId);
 
         var templates = await surveyTemplateRepository.GetBySurveyAsync(survey.Id, cancellationToken).ConfigureAwait(false);
+        int[] questionIds = [.. templates.Select(t => t.QuestionId).Distinct()];
+        var options = (await surveyTemplateRepository.GetQuestionOptionsAsync(questionIds, cancellationToken).ConfigureAwait(false))
+            .ToLookup(o => o.QuestionId, o => o.ResponseId);
+        var questionIssues = await CheckQuestionsAsync(templates, options, cancellationToken).ConfigureAwait(false);
         var rules = await ruleRepository.GetBySurveyAsync(survey.Id, cancellationToken).ConfigureAwait(false);
-        var ruleIssues = await CheckRulesAsync(rules, templates, cancellationToken).ConfigureAwait(false);
+        var ruleIssues = await CheckRulesAsync(rules, templates, options, cancellationToken).ConfigureAwait(false);
 
         var codes = await surveyRepository.GetCodesAsync(cancellationToken).ConfigureAwait(false);
         SurveyStepCounts? counts = SurveyReport.IsKaryakar(survey, codes)
@@ -108,7 +112,7 @@ public class SurveyProgressService(
         SurveyStepDto[] steps =
         [
             Step("basicInfo", Issue(!subTypeActive, "The survey sub-type is no longer active in the survey's department.")),
-            Step("questions", Issue(templates.Count == 0, "The survey has no questions.")),
+            Step("questions", questionIssues),
             Step("rules", ruleIssues, nothingToDo: rules.Count == 0),
             Step(
                 "languages",
@@ -127,9 +131,38 @@ public class SurveyProgressService(
         };
     }
 
-    /// <summary>Per rule: a missing condition or action, and a row on a question that is not on the survey.</summary>
+    /// <summary>There is a question, and each one answered by choosing has something to choose.</summary>
+    private async Task<IReadOnlyList<string>> CheckQuestionsAsync(
+        IReadOnlyList<SurveyTemplate> templates, ILookup<int, int> options, CancellationToken cancellationToken)
+    {
+        if (templates.Count == 0)
+        {
+            return ["The survey has no questions."];
+        }
+
+        int[] questionIds = [.. templates.OrderBy(t => t.QuestionOrder).ThenBy(t => t.Id).Select(t => t.QuestionId).Distinct()];
+        var questions = (await surveyTemplateRepository.GetQuestionInfosAsync(questionIds, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(q => q.QuestionId);
+
+        return
+        [
+            .. questionIds
+                .Where(id => !options[id].Any()
+                    && questions.TryGetValue(id, out var question)
+                    && QuestionResponseService.OptionTypeNames.Contains(question.QuestionTypeName, StringComparer.OrdinalIgnoreCase))
+                .Select(id => $"Question '{questions[id].Name}' has no responses.")
+        ];
+    }
+
+    /// <summary>
+    /// Per rule: a missing condition or action, a row on a question that is not on the survey, and a condition on a
+    /// response its question no longer offers.
+    /// </summary>
     private async Task<IReadOnlyList<string>> CheckRulesAsync(
-        IReadOnlyList<SurveyFieldRule> rules, IReadOnlyList<SurveyTemplate> templates, CancellationToken cancellationToken)
+        IReadOnlyList<SurveyFieldRule> rules,
+        IReadOnlyList<SurveyTemplate> templates,
+        ILookup<int, int> options,
+        CancellationToken cancellationToken)
     {
         if (rules.Count == 0)
         {
@@ -138,7 +171,7 @@ public class SurveyProgressService(
 
         int[] ruleIds = [.. rules.Select(r => r.Id)];
         var conditions = (await conditionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false))
-            .ToLookup(c => c.SurveyFieldRuleId, c => c.QuestionId);
+            .ToLookup(c => c.SurveyFieldRuleId);
         var actions = (await actionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false))
             .ToLookup(a => a.SurveyFieldRuleId, a => a.QuestionId);
         var onSurvey = templates.Select(t => t.QuestionId).ToHashSet();
@@ -156,9 +189,15 @@ public class SurveyProgressService(
                 issues.Add($"Rule '{rule.Name}' has no action.");
             }
 
-            if (conditions[rule.Id].Concat(actions[rule.Id]).Any(questionId => !onSurvey.Contains(questionId)))
+            if (conditions[rule.Id].Select(c => c.QuestionId).Concat(actions[rule.Id]).Any(questionId => !onSurvey.Contains(questionId)))
             {
                 issues.Add($"Rule '{rule.Name}' uses a question that is not on the survey.");
+            }
+
+            if (conditions[rule.Id].Any(c => c.ResponseId is { } responseId
+                    && onSurvey.Contains(c.QuestionId) && !options[c.QuestionId].Contains(responseId)))
+            {
+                issues.Add($"Rule '{rule.Name}' uses a response that its question no longer offers.");
             }
         }
 
