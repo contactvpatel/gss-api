@@ -155,8 +155,9 @@ public class SurveyProgressService(
     }
 
     /// <summary>
-    /// Per rule: a missing condition or action, a row on a question that is not on the survey, and a condition on a
-    /// response its question no longer offers.
+    /// Per rule that is switched on: a missing condition or action, a row on a question that is not on the survey, and a
+    /// condition on a response its question no longer offers. A rule switched off shows or hides nothing, so it blocks
+    /// nothing.
     /// </summary>
     private async Task<IReadOnlyList<string>> CheckRulesAsync(
         IReadOnlyList<SurveyFieldRule> rules,
@@ -164,6 +165,7 @@ public class SurveyProgressService(
         ILookup<int, int> options,
         CancellationToken cancellationToken)
     {
+        rules = [.. rules.Where(r => r.IsActive)];
         if (rules.Count == 0)
         {
             return [];

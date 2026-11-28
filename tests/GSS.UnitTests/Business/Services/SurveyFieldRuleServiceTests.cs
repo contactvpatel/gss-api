@@ -91,6 +91,9 @@ public class SurveyFieldRuleServiceTests
             .Callback(() => _writes.Add("update rule")).ReturnsAsync(true);
         _rules.Setup(r => r.DeleteAsync(It.IsAny<SurveyFieldRule>(), It.IsAny<CancellationToken>()))
             .Callback(() => _writes.Add("delete rule")).Returns(Task.CompletedTask);
+        _rules.Setup(r => r.UpdateActiveAsync(It.IsAny<SurveyFieldRule>(), It.IsAny<CancellationToken>()))
+            .Callback((SurveyFieldRule rule, CancellationToken _) => _writes.Add(rule.IsActive ? "enable rule" : "disable rule"))
+            .ReturnsAsync(true);
         _conditions.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<SurveyFieldRuleCondition>>(), It.IsAny<CancellationToken>()))
             .Callback(() => _writes.Add("add conditions")).Returns(Task.CompletedTask);
         _conditions.Setup(r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<SurveyFieldRuleCondition>>(), It.IsAny<CancellationToken>()))
@@ -114,6 +117,7 @@ public class SurveyFieldRuleServiceTests
         (await _service.CreateAsync(404, Request())).IsNotFound.Should().BeTrue();
         (await _service.UpdateAsync(404, 70, Request())).IsNotFound.Should().BeTrue();
         (await _service.DeleteAsync(404, 70)).IsNotFound.Should().BeTrue();
+        (await _service.SetActiveAsync(404, 70, active: false)).IsNotFound.Should().BeTrue();
         _writes.Should().BeEmpty();
     }
 
@@ -138,8 +142,9 @@ public class SurveyFieldRuleServiceTests
         result.IsSuccess.Should().BeTrue();
         _writes.Should().Equal("add rule", "add conditions", "add actions");
         _rules.Verify(r => r.AddAsync(
-            It.Is<SurveyFieldRule>(x => x.SurveyId == SurveyId && x.Name == "rule" && x.LogicalOperatorId == MatchAny),
+            It.Is<SurveyFieldRule>(x => x.SurveyId == SurveyId && x.Name == "rule" && x.LogicalOperatorId == MatchAny && x.IsActive),
             It.IsAny<CancellationToken>()), Times.Once);
+        result.Value.IsActive.Should().BeTrue();
         _conditions.Verify(r => r.AddRangeAsync(
             It.Is<IReadOnlyList<SurveyFieldRuleCondition>>(c => c.Single().SurveyFieldRuleId == 70 && c.Single().ResponseId == 1),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -280,6 +285,78 @@ public class SurveyFieldRuleServiceTests
     }
 
     [Fact]
+    public async Task UpdateAsync_DisabledRule_StaysDisabled()
+    {
+        AddStoredRule().IsActive = false;
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredAction(2, Target, Show);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request(actions: [Action(Target, Hide)]));
+
+        result.IsSuccess.Should().BeTrue();
+        _writes.Should().NotContain(["enable rule", "disable rule"]);
+        _rules.Verify(r => r.UpdateAsync(It.Is<SurveyFieldRule>(x => !x.IsActive), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true, false, "disable rule")]
+    [InlineData(false, true, "enable rule")]
+    public async Task SetActiveAsync_Switch_WritesOnlyTheFlag(bool stored, bool requested, string write)
+    {
+        AddStoredRule().IsActive = stored;
+
+        var result = await _service.SetActiveAsync(SurveyId, 70, requested);
+
+        result.Value.Should().Be(70);
+        _writes.Should().Equal(write);
+        _rules.Verify(r => r.UpdateActiveAsync(
+            It.Is<SurveyFieldRule>(x => x.Id == 70 && x.IsActive == requested), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetActiveAsync_AlreadyInThatState_WritesNothing(bool active)
+    {
+        AddStoredRule().IsActive = active;
+
+        (await _service.SetActiveAsync(SurveyId, 70, active)).IsSuccess.Should().BeTrue();
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SetActiveAsync_LocksBeforeReadingTheRule()
+    {
+        List<string> calls = [];
+        _surveys.Setup(r => r.LockAsync(SurveyId, It.IsAny<CancellationToken>())).Callback(() => calls.Add("lock")).ReturnsAsync(true);
+        _rules.Setup(r => r.GetByIdAsync(70, It.IsAny<CancellationToken>())).Callback(() => calls.Add("read"))
+            .ReturnsAsync(new SurveyFieldRule { SurveyFieldRuleId = 70, SurveyId = SurveyId });
+
+        await _service.SetActiveAsync(SurveyId, 70, active: false);
+
+        calls.Should().StartWith(["lock", "read"]);
+    }
+
+    [Fact]
+    public async Task SetActiveAsync_OtherSurveyOrUnknown_IsNotFound()
+    {
+        AddStoredRule().SurveyId = 6;
+
+        (await _service.SetActiveAsync(SurveyId, 70, active: false)).IsNotFound.Should().BeTrue();
+        (await _service.SetActiveAsync(SurveyId, 999, active: false)).IsNotFound.Should().BeTrue();
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SetActiveAsync_RuleDeletedMeanwhile_IsNotFound()
+    {
+        AddStoredRule();
+        _rules.Setup(r => r.UpdateActiveAsync(It.IsAny<SurveyFieldRule>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        (await _service.SetActiveAsync(SurveyId, 70, active: false)).IsNotFound.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task DeleteAsync_RemovesRowsThenRule()
     {
         AddStoredRule();
@@ -329,7 +406,7 @@ public class SurveyFieldRuleServiceTests
     public async Task GetAsync_ReturnsEachRuleWithItsRows_AndEmptyNamesForGoneResponses()
     {
         AddStoredRule();
-        _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = 71, SurveyId = SurveyId, Name = "second" });
+        _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = 71, SurveyId = SurveyId, Name = "second", IsActive = false });
         AddStoredCondition(1, Source, Equal, responseId: 777);
         AddStoredAction(2, Target, Show);
         _storedActions.Add(new SurveyFieldRuleAction { SurveyFieldRuleActionId = 3, SurveyFieldRuleId = 71, QuestionId = Source, ActionId = Hide });
@@ -337,6 +414,7 @@ public class SurveyFieldRuleServiceTests
         var rules = (await _service.GetAsync(SurveyId)).Value;
 
         rules.Select(r => r.SurveyFieldRuleId).Should().Equal(70, 71);
+        rules.Select(r => r.IsActive).Should().Equal(true, false);
         rules[0].Conditions.Single().Should().BeEquivalentTo(new SurveyFieldRuleConditionDto
         {
             SurveyFieldRuleConditionId = 1,

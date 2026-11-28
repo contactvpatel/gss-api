@@ -21,9 +21,17 @@ public sealed class SurveyFieldRuleRepository(
 {
     /// <summary>Every read starts here: the table's columns, named like the entity's properties.</summary>
     private const string Select = @"
-        SELECT [SurveyFieldRuleId], [SurveyId], [Name], [LogicalOperatorId],
+        SELECT [SurveyFieldRuleId], [SurveyId], [Name], [LogicalOperatorId], [IsActive],
                [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
         FROM [dbo].[SurveyFieldRule]";
+
+    /// <summary>
+    /// What an update writes. <c>IsActive</c> is left out: switching a rule on or off owns it, and a save of the rule
+    /// does not change it.
+    /// </summary>
+    private static readonly string[] RuleColumns = ["SurveyId", "Name", "LogicalOperatorId"];
+
+    private static readonly string[] ActiveColumns = ["IsActive"];
 
     protected override string TableName => "SurveyFieldRule";
 
@@ -34,17 +42,18 @@ public sealed class SurveyFieldRuleRepository(
     [
         Column("SurveyId", e => e.SurveyId),
         Column("Name", e => e.Name, "VARCHAR(50)"),
-        Column("LogicalOperatorId", e => e.LogicalOperatorId)
+        Column("LogicalOperatorId", e => e.LogicalOperatorId),
+        Column("IsActive", e => e.IsActive)
     ];
 
     protected override string BuildInsertSql()
     {
         return @"
             INSERT INTO [dbo].[SurveyFieldRule]
-                ([SurveyId], [Name], [LogicalOperatorId],
+                ([SurveyId], [Name], [LogicalOperatorId], [IsActive],
                  [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
             VALUES
-                (@SurveyId, @Name, @LogicalOperatorId,
+                (@SurveyId, @Name, @LogicalOperatorId, @IsActive,
                  @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
             SELECT CAST(SCOPE_IDENTITY() AS int)";
     }
@@ -56,6 +65,19 @@ public sealed class SurveyFieldRuleRepository(
             SET [SurveyId] = @SurveyId, [Name] = @Name, [LogicalOperatorId] = @LogicalOperatorId,
                 [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [SurveyFieldRuleId] = @SurveyFieldRuleId AND [IsDeleted] = 0";
+    }
+
+    /// <inheritdoc />
+    public override Task<bool> UpdateRangeAsync(IReadOnlyList<SurveyFieldRule> entities, CancellationToken cancellationToken = default)
+    {
+        return UpdateColumnsAsync(entities, RuleColumns, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> UpdateActiveAsync(SurveyFieldRule rule, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return UpdateColumnsAsync([rule], ActiveColumns, cancellationToken);
     }
 
     /// <inheritdoc />

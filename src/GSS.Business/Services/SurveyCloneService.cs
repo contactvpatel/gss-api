@@ -107,7 +107,8 @@ public class SurveyCloneService(
         {
             SurveyId = cloneId,
             Name = r.Name,
-            LogicalOperatorId = r.LogicalOperatorId
+            LogicalOperatorId = r.LogicalOperatorId,
+            IsActive = r.IsActive
         });
         await ruleRepository.AddInChunksAsync([.. copies.Values], cancellationToken).ConfigureAwait(false);
 

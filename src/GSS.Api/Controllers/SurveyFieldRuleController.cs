@@ -74,7 +74,7 @@ public class SurveyFieldRuleController(
     }
 
     /// <summary>
-    /// Replaces a field rule. Conditions and actions sent unchanged are kept as they are.
+    /// Replaces a field rule. Conditions and actions sent unchanged are kept as they are, and a rule switched off stays off.
     /// </summary>
     /// <param name="id">Survey ID.</param>
     /// <param name="ruleId">ID of the rule on this survey.</param>
@@ -104,6 +104,36 @@ public class SurveyFieldRuleController(
     }
 
     /// <summary>
+    /// Switches a field rule on, so it shows or hides its questions again.
+    /// </summary>
+    /// <param name="id">Survey ID.</param>
+    /// <param name="ruleId">ID of the rule on this survey.</param>
+    /// <returns>204 (also when already on) or 404.</returns>
+    [HttpPost("{ruleId:int:min(1)}/enable")]
+    [AsmAuthorize(ModuleCode.Surveys, AccessType.Update)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> EnableRule([FromRoute] int id, [FromRoute] int ruleId, CancellationToken cancellationToken)
+    {
+        return SetActiveAsync(id, ruleId, active: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Switches a field rule off without deleting it: it is kept, but shows or hides nothing.
+    /// </summary>
+    /// <param name="id">Survey ID.</param>
+    /// <param name="ruleId">ID of the rule on this survey.</param>
+    /// <returns>204 (also when already off) or 404.</returns>
+    [HttpPost("{ruleId:int:min(1)}/disable")]
+    [AsmAuthorize(ModuleCode.Surveys, AccessType.Update)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DisableRule([FromRoute] int id, [FromRoute] int ruleId, CancellationToken cancellationToken)
+    {
+        return SetActiveAsync(id, ruleId, active: false, cancellationToken);
+    }
+
+    /// <summary>
     /// Deletes a field rule with its conditions and actions.
     /// </summary>
     /// <param name="id">Survey ID.</param>
@@ -124,6 +154,20 @@ public class SurveyFieldRuleController(
         return await DeleteOrNotFoundAsync(
             ruleId,
             (surveyFieldRuleId, ct) => surveyFieldRuleService.DeleteAsync(id, surveyFieldRuleId, ct),
+            RuleEntityName,
+            cancellationToken);
+    }
+
+    private async Task<IActionResult> SetActiveAsync(int id, int ruleId, bool active, CancellationToken cancellationToken)
+    {
+        if (await RejectSurveyAsync<object>(id, cancellationToken) is { } rejection)
+        {
+            return rejection;
+        }
+
+        return await UpdateOrNotFoundAsync(
+            ruleId,
+            (surveyFieldRuleId, ct) => surveyFieldRuleService.SetActiveAsync(id, surveyFieldRuleId, active, ct),
             RuleEntityName,
             cancellationToken);
     }

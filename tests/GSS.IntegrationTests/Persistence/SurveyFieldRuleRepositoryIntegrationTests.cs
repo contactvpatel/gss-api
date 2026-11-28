@@ -91,6 +91,58 @@ public class SurveyFieldRuleRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
+    public async Task UpdateActiveAsync_WritesOnlyTheFlag_AndUpdateAsyncKeepsIt()
+    {
+        var seed = await ArrangeAsync();
+        SurveyFieldRule rule = NewRule(seed.Survey, "a");
+        await seed.Rules.AddAsync(rule);
+        (await seed.Rules.GetByIdAsync(rule.Id))!.IsActive.Should().BeTrue();
+
+        SurveyFieldRule stale = (await seed.Rules.GetByIdAsync(rule.Id))!;
+        rule.Name = "not written";
+        rule.IsActive = false;
+        (await seed.Rules.UpdateActiveAsync(rule)).Should().BeTrue();
+
+        var disabled = (await seed.Rules.GetByIdAsync(rule.Id))!;
+        disabled.IsActive.Should().BeFalse();
+        disabled.Name.Should().Be("a");
+
+        // A save holding the rule as it was before the switch leaves the flag alone.
+        stale.Name = "renamed";
+        (await seed.Rules.UpdateAsync(stale)).Should().BeTrue();
+        var renamed = (await seed.Rules.GetByIdAsync(rule.Id))!;
+        (renamed.Name, renamed.IsActive).Should().Be(("renamed", false));
+    }
+
+    [Fact]
+    public async Task UpdateActiveAsync_DeletedRule_IsFalse()
+    {
+        var seed = await ArrangeAsync();
+        SurveyFieldRule rule = NewRule(seed.Survey, "a");
+        await seed.Rules.AddAsync(rule);
+        await seed.Rules.DeleteAsync(rule);
+
+        rule.IsActive = false;
+        (await seed.Rules.UpdateActiveAsync(rule)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LegacyInsertWithoutTheFlag_IsActive_AndBatchInsertKeepsIt()
+    {
+        var seed = await ArrangeAsync();
+        int legacy = await InsertAsync($@"
+            INSERT INTO [dbo].[SurveyFieldRule] ([SurveyId], [Name], [LogicalOperatorId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({seed.Survey}, 'legacy', 32, 0, 1, 1)");
+        SurveyFieldRule off = NewRule(seed.Survey, "off");
+        off.IsActive = false;
+        await seed.Rules.AddRangeAsync([off]);
+
+        var rules = await seed.Rules.GetBySurveyAsync(seed.Survey);
+
+        rules.Select(r => (r.Id, r.IsActive)).Should().Equal((legacy, true), (off.Id, false));
+    }
+
+    [Fact]
     public async Task GetBySurveyAsync_OrdersByName_SkipsDeletedAndOtherSurveys()
     {
         var seed = await ArrangeAsync();

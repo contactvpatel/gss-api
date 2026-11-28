@@ -39,6 +39,8 @@ public class SurveyFieldRuleControllerTests
     [InlineData("create")]
     [InlineData("update")]
     [InlineData("delete")]
+    [InlineData("enable")]
+    [InlineData("disable")]
     public async Task EveryAction_SurveyOfAnotherDepartment_Is404WithoutCallingTheService(string action)
     {
         var result = await CallAsync(action);
@@ -53,6 +55,8 @@ public class SurveyFieldRuleControllerTests
     [InlineData("create")]
     [InlineData("update")]
     [InlineData("delete")]
+    [InlineData("enable")]
+    [InlineData("disable")]
     public async Task EveryAction_WithoutAScope_Is403(string action)
     {
         _scopeProvider.Setup(v => v.GetScopeAsync(It.IsAny<HttpContext>(), It.IsAny<CancellationToken>()))
@@ -127,6 +131,30 @@ public class SurveyFieldRuleControllerTests
         (await CallAsync("delete")).Should().BeOfType<NoContentResult>();
     }
 
+    [Theory]
+    [InlineData("enable", true)]
+    [InlineData("disable", false)]
+    public async Task EnableAndDisable_PassBothIdsAndTheState_AndAre204(string action, bool active)
+    {
+        InScope();
+        _service.Setup(s => s.SetActiveAsync(5, 70, active, It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Success(70));
+
+        (await CallAsync(action)).Should().BeOfType<NoContentResult>();
+        _service.Verify(s => s.SetActiveAsync(5, 70, active, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("enable")]
+    [InlineData("disable")]
+    public async Task EnableAndDisable_UnknownRule_Are404(string action)
+    {
+        InScope();
+        _service.Setup(s => s.SetActiveAsync(5, 70, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<int>.NotFound());
+
+        (await CallAsync(action)).Should().BeOfType<NotFoundObjectResult>();
+    }
+
     private void InScope()
     {
         _surveys.Setup(s => s.IsInDepartmentsAsync(5, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
@@ -141,6 +169,8 @@ public class SurveyFieldRuleControllerTests
             "create" => (await _controller.CreateRule(5, new SaveSurveyFieldRuleDto(), CancellationToken.None)).Result,
             "update" => await _controller.UpdateRule(5, 70, new SaveSurveyFieldRuleDto(), CancellationToken.None),
             "delete" => await _controller.DeleteRule(5, 70, CancellationToken.None),
+            "enable" => await _controller.EnableRule(5, 70, CancellationToken.None),
+            "disable" => await _controller.DisableRule(5, 70, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
     }

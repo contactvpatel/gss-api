@@ -36,6 +36,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261126-150000-GSS-007-Survey-Report-Step-Indexes.sql", "e84650309792c1c4c6644a476adb38e56e679d73802d9c95c3e549fc33eea98d"),
         // Indexes for the assignment, assignment owner and occurrence tables.
         ("Migrations.20261126-180000-GSS-008-Survey-Assignment-Indexes.sql", "adc965bdd1ddd95bc5bc2b08bd667d7137941d15667f4f4b5320ad8d23b905d6"),
+        // A field rule can be switched off: SurveyFieldRule.IsActive, default 1.
+        ("Migrations.20261128-100000-GSS-009-SurveyFieldRule-IsActive.sql", "0ca1ccfa8f8f0438ef2539e079e6f0fe9bf53242c71c94b24eb5876e35e469ac"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

@@ -18,6 +18,9 @@ public interface ISurveyFieldRuleService
     Task<Result<int>> UpdateAsync(
         int surveyId, int surveyFieldRuleId, SaveSurveyFieldRuleDto dto, CancellationToken cancellationToken = default);
 
+    /// <summary>Switches a rule on or off without changing it; one already in that state succeeds.</summary>
+    Task<Result<int>> SetActiveAsync(int surveyId, int surveyFieldRuleId, bool active, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes a rule with its conditions and actions; one already deleted succeeds.</summary>
     Task<Result<int>> DeleteAsync(int surveyId, int surveyFieldRuleId, CancellationToken cancellationToken = default);
 }

@@ -209,6 +209,19 @@ public class SurveyProgressServiceTests
     }
 
     [Fact]
+    public async Task DisabledBrokenRule_DoesNotBlock()
+    {
+        AddRule(70, "off", active: false);
+        AddCondition(70, 99);
+        AddAction(70, 8);
+
+        var step = await StepAsync("rules");
+
+        step.Status.Should().Be("complete");
+        step.Issues.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task RuleWithAConditionOnAnotherQuestion_Blocks()
     {
         AddRule(70, "a");
@@ -374,9 +387,9 @@ public class SurveyProgressServiceTests
         _surveys.Verify(r => r.UpdateActiveAsync(It.IsAny<Survey>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private void AddRule(int id, string name)
+    private void AddRule(int id, string name, bool active = true)
     {
-        _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = id, SurveyId = SurveyId, Name = name });
+        _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = id, SurveyId = SurveyId, Name = name, IsActive = active });
     }
 
     private void AddCondition(int ruleId, int questionId, int? responseId = null)

@@ -147,6 +147,7 @@ public class SurveyCloneServiceTests
     public async Task CloneAsync_CopiesRules_OnNewRuleIds()
     {
         _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = 31, SurveyId = SourceId, Name = "Show", LogicalOperatorId = 4 });
+        _storedRules.Add(new SurveyFieldRule { SurveyFieldRuleId = 32, SurveyId = SourceId, Name = "Off", LogicalOperatorId = 4, IsActive = false });
         _storedConditions.Add(new SurveyFieldRuleCondition
         {
             SurveyFieldRuleConditionId = 41,
@@ -160,8 +161,9 @@ public class SurveyCloneServiceTests
 
         await CloneAsync();
 
-        var rule = _addedRules.Should().ContainSingle().Subject;
-        (rule.SurveyId, rule.Name, rule.LogicalOperatorId).Should().Be((CloneId, "Show", 4));
+        _addedRules.Select(r => (r.SurveyId, r.Name, r.LogicalOperatorId, r.IsActive))
+            .Should().Equal((CloneId, "Show", 4, true), (CloneId, "Off", 4, false));
+        var rule = _addedRules[0];
         rule.Id.Should().NotBe(31);
         var condition = _addedConditions.Should().ContainSingle().Subject;
         (condition.SurveyFieldRuleId, condition.QuestionId, condition.ComparisonOperatorId, condition.ResponseId, condition.ResponseValue)

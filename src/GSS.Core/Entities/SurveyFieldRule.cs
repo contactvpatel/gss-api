@@ -23,4 +23,7 @@ public class SurveyFieldRule : EntityBase
 
     /// <summary>Whether any or all conditions must match: a <c>dbo.Code</c> ID of the <c>LogicalOperatorId</c> code group.</summary>
     public int LogicalOperatorId { get; set; }
+
+    /// <summary>False when the rule is switched off: kept, but not applied.</summary>
+    public bool IsActive { get; set; } = true;
 }

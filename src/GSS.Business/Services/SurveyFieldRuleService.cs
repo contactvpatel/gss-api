@@ -14,7 +14,8 @@ namespace GSS.Business.Services;
 /// <summary>
 /// A survey's field rules. Reads use a fixed number of queries, whatever the number of rules. Each write runs in a
 /// transaction that first locks the survey. The rows of a rule are never updated in place: a save keeps the rows sent
-/// unchanged, deletes the others and inserts the new ones. <c>SurveyTemplate.IsConditional</c> is never written.
+/// unchanged, deletes the others and inserts the new ones, and never switches the rule on or off (only
+/// <see cref="SetActiveAsync"/> does). <c>SurveyTemplate.IsConditional</c> is never written.
 /// </summary>
 public class SurveyFieldRuleService(
     ISurveyRepository surveyRepository,
@@ -141,6 +142,43 @@ public class SurveyFieldRuleService(
                 }
 
                 logger.LogInformation("Survey {SurveyId} field rule {SurveyFieldRuleId} changed", surveyId, surveyFieldRuleId);
+                return Result<int>.Success(surveyFieldRuleId);
+            },
+            logger,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<int>> SetActiveAsync(
+        int surveyId, int surveyFieldRuleId, bool active, CancellationToken cancellationToken = default)
+    {
+        return await unitOfWork.ExecuteInTransactionAsync(
+            async ct =>
+            {
+                if (await surveyRepository.LockAndGetAsync(surveyId, ct).ConfigureAwait(false) is null)
+                {
+                    return Result<int>.NotFound();
+                }
+
+                var rule = await ruleRepository.GetByIdAsync(surveyFieldRuleId, ct).ConfigureAwait(false);
+                if (rule is null || rule.SurveyId != surveyId)
+                {
+                    return Result<int>.NotFound();
+                }
+
+                if (rule.IsActive == active)
+                {
+                    return Result<int>.Success(surveyFieldRuleId);
+                }
+
+                rule.IsActive = active;
+                if (!await ruleRepository.UpdateActiveAsync(rule, ct).ConfigureAwait(false))
+                {
+                    return Result<int>.NotFound();
+                }
+
+                logger.LogInformation(
+                    "Survey {SurveyId} field rule {SurveyFieldRuleId} switched {State}", surveyId, surveyFieldRuleId, active ? "on" : "off");
                 return Result<int>.Success(surveyFieldRuleId);
             },
             logger,
@@ -277,6 +315,7 @@ public class SurveyFieldRuleService(
             SurveyFieldRuleId = rule.Id,
             Name = rule.Name,
             LogicalOperatorId = rule.LogicalOperatorId,
+            IsActive = rule.IsActive,
             Conditions = [.. conditionsByRule[rule.Id].Select(c => new SurveyFieldRuleConditionDto
             {
                 SurveyFieldRuleConditionId = c.Id,

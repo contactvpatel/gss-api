@@ -14,6 +14,9 @@ public sealed record SurveyFieldRuleDto
     /// <summary>Whether any or all conditions must match.</summary>
     public int LogicalOperatorId { get; init; }
 
+    /// <summary>Whether the rule is applied; a switched-off rule is kept but shows or hides nothing.</summary>
+    public bool IsActive { get; init; }
+
     /// <summary>The conditions.</summary>
     public IReadOnlyList<SurveyFieldRuleConditionDto> Conditions { get; init; } = [];
 
