@@ -15,4 +15,7 @@ public interface ISurveySubTypeService : IEntityService<SurveySubTypeDto, Create
 
     /// <summary>True if the sub-type (even a deleted one) belongs to a survey type owned by one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int surveySubTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The surveys that use it: those of the departments by name, the rest only counted.</summary>
+    Task<UsingSurveysDto> GetSurveysAsync(int surveySubTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 }

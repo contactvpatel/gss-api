@@ -46,6 +46,9 @@ public interface ISurveyRepository : IRepository<Survey>
     /// <summary>The given survey IDs with at least one question.</summary>
     Task<IReadOnlyList<int>> FindIdsWithActiveQuestionsAsync(IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether each given live survey is assigned and has collected answers; surveys with neither are left out.</summary>
+    Task<IReadOnlyList<SurveyActivity>> GetActivityAsync(IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default);
+
     /// <summary>The given survey IDs with at least one coverage row.</summary>
     Task<IReadOnlyList<int>> FindIdsWithCoverageAsync(IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default);
 }

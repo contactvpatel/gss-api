@@ -1,4 +1,5 @@
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Base;
 using GSS.Business.Services.Interfaces;
@@ -10,8 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace GSS.Business.Services;
 
 /// <summary>
-/// Section business rules: a name is unique within its department, and a section with active survey templates
-/// can't be deleted.
+/// Section business rules: a name is unique within its department, a section surveys use stays in their department,
+/// and one with active survey templates can't be deleted.
 /// </summary>
 public class SectionService(
     ISectionRepository sectionRepository,
@@ -29,14 +30,25 @@ public class SectionService(
     }
 
     /// <inheritdoc />
-    protected override Task<RuleViolation?> ValidateUpdateAsync(
+    protected override async Task<RuleViolation?> ValidateUpdateAsync(
         IReadOnlyList<(Section Current, UpdateSectionDto UpdateDto)> updates,
         CancellationToken cancellationToken)
     {
+        (int, int)[] moves =
+        [
+            .. updates
+                .Where(u => u.UpdateDto.DepartmentId is { } department && department != u.Current.DepartmentId)
+                .Select(u => (u.Current.Id, u.UpdateDto.DepartmentId!.Value))
+        ];
+        if (await SurveyUsages.WouldLeaveBehindAsync(moves, sectionRepository.GetSurveyUsagesAsync, cancellationToken).ConfigureAwait(false))
+        {
+            return RuleViolation.Conflict("The Department of a Section that surveys use can't be changed.");
+        }
+
         // A null field keeps the current value, so the rules run on the values the row will have.
-        return ValidateAsync(
+        return await ValidateAsync(
             [.. updates.Select(u => (u.UpdateDto.DepartmentId ?? u.Current.DepartmentId, u.UpdateDto.Name ?? u.Current.Name, ExcludeId: u.Current.Id))],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>A section with active survey templates can't be deleted (409). One query.</summary>
@@ -57,6 +69,16 @@ public class SectionService(
     public Task<bool> IsInDepartmentsAsync(int sectionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
     {
         return sectionRepository.IsInDepartmentsAsync(sectionId, departmentIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<UsingSurveysDto> GetSurveysAsync(
+        int sectionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(departmentIds);
+
+        var usages = await sectionRepository.GetSurveyUsagesAsync([sectionId], cancellationToken).ConfigureAwait(false);
+        return SurveyUsages.ForCaller(usages, departmentIds);
     }
 
     /// <summary>

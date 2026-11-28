@@ -2,6 +2,7 @@ using Dapper;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 using GSS.Infrastructure.Interfaces;
 using GSS.Infrastructure.Repositories.Base;
 using Microsoft.Extensions.Logging;
@@ -180,4 +181,24 @@ public sealed class SurveySubTypeRepository(
         return await QueryFirstOrDefaultAsync<bool>(
             sql, new { SurveySubTypeId = surveySubTypeId, DepartmentIds = departmentIds }, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(
+        IReadOnlyList<int> surveySubTypeIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(surveySubTypeIds);
+        if (surveySubTypeIds.Count == 0)
+        {
+            return [];
+        }
+
+        const string sql = @"
+            SELECT s.[SurveySubTypeId] AS [UsedId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
+            FROM [dbo].[Survey] s
+            WHERE s.[SurveySubTypeId] IN @Ids AND s.[IsDeleted] = 0
+            ORDER BY s.[Name], s.[SurveyId]";
+
+        return await QueryAsync<SurveyUsage>(sql, new { Ids = surveySubTypeIds }, cancellationToken).ConfigureAwait(false);
+    }
+
 }

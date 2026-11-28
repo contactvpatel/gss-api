@@ -3,6 +3,7 @@ using GSS.Business.DTOs;
 using GSS.Business.Services;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
+using GSS.Core.Models;
 using GSS.UnitTests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -22,6 +23,8 @@ public class SectionServiceTests
         _repository.Setup(r => r.NameExistsAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _repository.Setup(r => r.UpdateAsync(It.IsAny<Section>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _repository.Setup(r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _repository.Setup(r => r.AddAsync(It.IsAny<Section>(), It.IsAny<CancellationToken>()))
             .Callback<Section, CancellationToken>((e, _) => e.SectionId = 7)
             .ReturnsAsync((Section e, CancellationToken _) => e);
@@ -97,5 +100,52 @@ public class SectionServiceTests
         var result = await _service.GetByDepartmentsAsync([30]);
 
         result.Should().ContainSingle().Which.Should().Be(new SectionDto { SectionId = 5, DepartmentId = 30, Name = "Pulse", Description = "d" });
+    }
+
+    [Fact]
+    public async Task UpdateAsync_MovingASectionSurveysUse_IsAConflict()
+    {
+        SetupUsedSection();
+
+        var result = await _service.UpdateAsync(5, new UpdateSectionDto { DepartmentId = 40 });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The Department of a Section that surveys use can't be changed.");
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Section>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RenamingAUsedSection_Succeeds_WithoutReadingSurveys()
+    {
+        SetupUsedSection();
+
+        var result = await _service.UpdateAsync(5, new UpdateSectionDto { Name = "Renamed", DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+        _repository.Verify(
+            r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetSurveysAsync_NamesTheCallersSurveys_AndCountsTheRest()
+    {
+        _repository.Setup(r => r.GetSurveyUsagesAsync(new[] { 5 }, It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new SurveyUsage { UsedId = 5, SurveyId = 1, SurveyName = "Pulse", DepartmentId = 30, IsActive = true },
+            new SurveyUsage { UsedId = 5, SurveyId = 2, SurveyName = "Other", DepartmentId = 99 }
+        ]);
+
+        var surveys = await _service.GetSurveysAsync(5, [30]);
+
+        surveys.Surveys.Should().Equal(new UsingSurveyDto { SurveyId = 1, Name = "Pulse", IsActive = true });
+        surveys.OtherSurveyCount.Should().Be(1);
+    }
+
+    private void SetupUsedSection()
+    {
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Section { SectionId = 5, Name = "Pulse", DepartmentId = 30 });
+        _repository.Setup(r => r.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SurveyUsage { UsedId = 5, SurveyId = 1, SurveyName = "Pulse", DepartmentId = 30 }]);
     }
 }

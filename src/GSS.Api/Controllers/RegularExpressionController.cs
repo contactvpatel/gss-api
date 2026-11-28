@@ -16,7 +16,7 @@ namespace GSS.Api.Controllers;
 [ApiVersion("1")]
 [Route("api/v{version:apiVersion}/regular-expressions")]
 [Produces("application/json")]
-public class RegularExpressionController(IRegularExpressionService regularExpressionService) : ApiControllerBase
+public class RegularExpressionController(IRegularExpressionService regularExpressionService, IDepartmentAccessScopeProvider scopeProvider) : ApiControllerBase
 {
     private const string EntityName = "Regular expression";
 
@@ -47,6 +47,33 @@ public class RegularExpressionController(IRegularExpressionService regularExpres
     public Task<ActionResult<Response<RegularExpressionDto>>> GetById([FromRoute] int id, CancellationToken cancellationToken)
     {
         return GetByIdOrNotFoundAsync(id, regularExpressionService.GetByIdAsync, EntityName, "Regular expression retrieved successfully", cancellationToken);
+    }
+
+    /// <summary>
+    /// Lists the surveys that use a regular expression.
+    /// </summary>
+    /// <param name="id">Regular expression ID.</param>
+    /// <returns>The surveys, or 404 if the regular expression does not exist. Surveys of departments the caller cannot manage are only counted.</returns>
+    [HttpGet("{id:int:min(1)}/surveys")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.RegularExpressions, AccessType.View)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<UsingSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        if (await scopeProvider.GetScopeAsync(HttpContext, cancellationToken) is not { } scope)
+        {
+            return ForbiddenResponse<UsingSurveysDto>("Access denied");
+        }
+
+        var expression = await regularExpressionService.GetByIdAsync(id, cancellationToken);
+        if (expression.IsNotFound)
+        {
+            return HandleNotFound<UsingSurveysDto>(EntityName, "ID", id);
+        }
+
+        var surveys = await regularExpressionService.GetSurveysAsync(id, scope.ManageableDepartmentIds, cancellationToken);
+        return OkResponse(surveys, "Regular expression surveys retrieved successfully");
     }
 
     /// <summary>

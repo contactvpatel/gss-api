@@ -2,6 +2,7 @@ using Dapper;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 using GSS.Infrastructure.Interfaces;
 using GSS.Infrastructure.Repositories.Base;
 using Microsoft.Extensions.Logging;
@@ -92,4 +93,27 @@ public sealed class RegularExpressionRepository(
             new { Ids = regularExpressionIds },
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(
+        IReadOnlyList<int> regularExpressionIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(regularExpressionIds);
+        if (regularExpressionIds.Count == 0)
+        {
+            return [];
+        }
+
+        // DISTINCT: a survey can validate several questions with one expression.
+        const string sql = @"
+            SELECT DISTINCT v.[RegularExpressionId] AS [UsedId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
+            FROM [dbo].[SurveyTemplateRegularExpression] v
+            INNER JOIN [dbo].[SurveyTemplate] t ON t.[SurveyTemplateId] = v.[SurveyTemplateId] AND t.[IsDeleted] = 0
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE v.[RegularExpressionId] IN @Ids AND v.[IsDeleted] = 0
+            ORDER BY s.[Name], s.[SurveyId]";
+
+        return await QueryAsync<SurveyUsage>(sql, new { Ids = regularExpressionIds }, cancellationToken).ConfigureAwait(false);
+    }
+
 }

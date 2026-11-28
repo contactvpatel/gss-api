@@ -12,4 +12,7 @@ public interface ISectionService : IEntityService<SectionDto, CreateSectionDto, 
 
     /// <summary>True if the active section is owned by one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int sectionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The surveys that use it: those of the departments by name, the rest only counted.</summary>
+    Task<UsingSurveysDto> GetSurveysAsync(int sectionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 }

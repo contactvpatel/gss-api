@@ -23,6 +23,12 @@ public interface IQuestionService : IEntityService<QuestionDto, CreateQuestionDt
     Task<IReadOnlyList<QuestionTypeDto>> GetQuestionTypesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Updates a question and, when its type changes, its responses to fit the new type, all in one transaction. Callers
+    /// use this, not the inherited <c>UpdateAsync</c>, which writes the question alone.
+    /// </summary>
+    Task<Result<QuestionDto>> UpdateWithOptionsAsync(int questionId, UpdateQuestionDto updateDto, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Creates a question. A single-checkbox question also gets its fixed "Checked" and "Unchecked" options, all in one
     /// transaction. Callers use this, not the inherited <c>CreateAsync</c>, which writes the question alone.
     /// </summary>

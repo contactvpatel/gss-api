@@ -84,6 +84,32 @@ public class SurveyController(
     }
 
     /// <summary>
+    /// Gets whether a survey is assigned and has collected answers, which limits how it can still change.
+    /// </summary>
+    /// <param name="id">Survey ID.</param>
+    /// <returns>The survey's activity, or 404 if it does not exist or is not in the caller's departments.</returns>
+    [HttpGet("{id:int:min(1)}/activity")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.Surveys, AccessType.View)]
+    [ProducesResponseType(typeof(Response<SurveyActivityDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<SurveyActivityDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<SurveyActivityDto>>> GetActivity([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        if (await GetScopeAsync(cancellationToken) is not { } scope)
+        {
+            return AccessDenied<SurveyActivityDto>();
+        }
+
+        if (!await surveyService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<SurveyActivityDto>(EntityName, "ID", id);
+        }
+
+        return await GetByIdOrNotFoundAsync(
+            id, surveyService.GetActivityAsync, EntityName, "Survey activity retrieved successfully", cancellationToken);
+    }
+
+    /// <summary>
     /// Creates an inactive survey.
     /// </summary>
     /// <param name="createDto">Basic information.</param>
@@ -153,7 +179,7 @@ public class SurveyController(
     /// </summary>
     /// <param name="id">Survey ID.</param>
     /// <param name="updateDto">Update data.</param>
-    /// <returns>204, 400, 404 if the survey or the new department is not one of the caller's, or 409 when a survey with questions or coverage would change department.</returns>
+    /// <returns>204, 400, 404 if the survey or the new department is not one of the caller's, or 409 when a survey with questions or coverage would change department, an assigned or answered one its assignment type, or an answered one its anonymity.</returns>
     [HttpPut("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Surveys, AccessType.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -188,11 +214,12 @@ public class SurveyController(
     /// Soft-deletes a survey.
     /// </summary>
     /// <param name="id">Survey ID.</param>
-    /// <returns>204 (also when already deleted) or 404.</returns>
+    /// <returns>204 (also when already deleted), 404, or 409 for a survey that is published, assigned or has collected answers.</returns>
     [HttpDelete("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Surveys, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Response<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete([FromRoute] int id, CancellationToken cancellationToken)
     {
         if (await GetScopeAsync(cancellationToken) is not { } scope)
@@ -205,7 +232,7 @@ public class SurveyController(
             return HandleNotFound<object>(EntityName, "ID", id);
         }
 
-        return await DeleteOrNotFoundAsync(id, surveyService.DeleteAsync, EntityName, cancellationToken);
+        return await DeleteOrNotFoundAsync(id, surveyService.DeleteUnderLockAsync, EntityName, cancellationToken);
     }
 
     /// <summary>The caller's own and ASM-granted departments (the caller is validated, and the scope cached for the request); null if not allowed.</summary>

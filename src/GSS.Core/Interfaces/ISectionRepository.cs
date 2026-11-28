@@ -1,5 +1,6 @@
 using GSS.Core.Entities;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 
 namespace GSS.Core.Interfaces;
 
@@ -19,4 +20,7 @@ public interface ISectionRepository : IRepository<Section>
 
     /// <summary>True if the active section belongs to one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int sectionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The live surveys with a question in one of the given sections, by survey name then ID.</summary>
+    Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> sectionIds, CancellationToken cancellationToken = default);
 }

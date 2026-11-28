@@ -1,9 +1,9 @@
 namespace GSS.Core.Models;
 
-/// <summary>A live survey that uses a record other surveys can share: a question or a response.</summary>
+/// <summary>A live survey that uses a record surveys can share, such as a question, a section or a survey type.</summary>
 public sealed class SurveyUsage
 {
-    /// <summary>The ID of the question or response.</summary>
+    /// <summary>The ID of the record used.</summary>
     public int UsedId { get; init; }
 
     /// <summary>The survey.</summary>

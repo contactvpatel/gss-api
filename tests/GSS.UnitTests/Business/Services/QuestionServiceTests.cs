@@ -17,6 +17,8 @@ public class QuestionServiceTests
 {
     private const int TextBoxType = 46;
     private const int SingleCheckBoxType = 66;
+    private const int DropDownType = 40;
+    private const int RadioType = 41;
 
     private readonly Mock<IQuestionRepository> _repository = new();
     private readonly Mock<IResponseRepository> _responses = new();
@@ -34,7 +36,9 @@ public class QuestionServiceTests
         _repository.Setup(r => r.GetQuestionTypesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new QuestionType { CodeId = TextBoxType, Name = "Text Box" },
-                new QuestionType { CodeId = SingleCheckBoxType, Name = "Single Checkbox" }
+                new QuestionType { CodeId = SingleCheckBoxType, Name = "Single Checkbox" },
+                new QuestionType { CodeId = DropDownType, Name = "Drop Down" },
+                new QuestionType { CodeId = RadioType, Name = "Multiple Radio Button" }
             ]);
         _repository.Setup(r => r.ExistsAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
@@ -51,6 +55,23 @@ public class QuestionServiceTests
         _responses.Setup(r => r.AddAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()))
             .Callback<Response, CancellationToken>((e, _) => e.ResponseId = e.Name == "Checked" ? 100 : 101)
             .ReturnsAsync((Response e, CancellationToken _) => e);
+    }
+
+    private IReadOnlyList<QuestionResponse> SetupLinked(int questionTypeId)
+    {
+        _repository.Setup(r => r.GetByIdAsync(7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Question { QuestionId = 7, Name = "Age?", QuestionTypeId = questionTypeId, DepartmentId = 30 });
+        IReadOnlyList<QuestionResponse> links = [new() { QuestionResponseId = 1, QuestionId = 7, ResponseId = 9, DisplayOrder = 1 }];
+        _questionResponses.Setup(r => r.GetByQuestionAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(links);
+        return links;
+    }
+
+    private void VerifyResponsesUntouched()
+    {
+        _questionResponses.Verify(
+            r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _questionResponses.Verify(
+            r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -237,6 +258,78 @@ public class QuestionServiceTests
 
         result.IsSuccess.Should().BeTrue();
         _repository.Verify(r => r.DeleteAsync(It.Is<Question>(q => q.QuestionId == 7), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(DropDownType, TextBoxType)]
+    [InlineData(SingleCheckBoxType, DropDownType)]
+    [InlineData(SingleCheckBoxType, TextBoxType)]
+    public async Task UpdateWithOptionsAsync_ResponsesThatDoNotFitTheNewType_AreRemoved(int from, int to)
+    {
+        var links = SetupLinked(from);
+
+        var result = await _service.UpdateWithOptionsAsync(7, new UpdateQuestionDto { QuestionTypeId = to });
+
+        result.IsSuccess.Should().BeTrue();
+        _questionResponses.Verify(r => r.DeleteRangeAsync(links, It.IsAny<CancellationToken>()), Times.Once);
+        _questionResponses.Verify(
+            r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _unitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(TextBoxType)]
+    [InlineData(DropDownType)]
+    public async Task UpdateWithOptionsAsync_ToSingleCheckBox_ReplacesTheResponsesWithTheFixedOptions(int from)
+    {
+        var links = SetupLinked(from);
+        IReadOnlyList<QuestionResponse>? added = null;
+        _questionResponses.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<QuestionResponse>, CancellationToken>((l, _) => added = l)
+            .Returns(Task.CompletedTask);
+
+        var result = await _service.UpdateWithOptionsAsync(
+            7, new UpdateQuestionDto { QuestionTypeId = SingleCheckBoxType, DepartmentId = 40 });
+
+        result.IsSuccess.Should().BeTrue();
+        _questionResponses.Verify(r => r.DeleteRangeAsync(links, It.IsAny<CancellationToken>()), Times.Once);
+        added!.Select(l => (l.QuestionId, l.ResponseId, l.DisplayOrder)).Should().Equal((7, 100, 1), (7, 101, 2));
+        _responses.Verify(r => r.FindByNameAsync("Checked", 40, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateWithOptionsAsync_BetweenListTypes_KeepsTheResponses()
+    {
+        SetupLinked(DropDownType);
+
+        var result = await _service.UpdateWithOptionsAsync(7, new UpdateQuestionDto { QuestionTypeId = RadioType });
+
+        result.IsSuccess.Should().BeTrue();
+        VerifyResponsesUntouched();
+    }
+
+    [Fact]
+    public async Task UpdateWithOptionsAsync_SameType_KeepsTheResponses()
+    {
+        SetupLinked(SingleCheckBoxType);
+
+        var result = await _service.UpdateWithOptionsAsync(
+            7, new UpdateQuestionDto { Name = "Agree now?", QuestionTypeId = SingleCheckBoxType });
+
+        result.IsSuccess.Should().BeTrue();
+        VerifyResponsesUntouched();
+    }
+
+    [Fact]
+    public async Task UpdateWithOptionsAsync_RefusedRetype_KeepsTheResponses()
+    {
+        SetupLinked(DropDownType);
+        _usages.Add(Usage(surveyId: 5, "Pulse", department: 30));
+
+        var result = await _service.UpdateWithOptionsAsync(7, new UpdateQuestionDto { QuestionTypeId = TextBoxType });
+
+        result.IsConflict.Should().BeTrue();
+        VerifyResponsesUntouched();
     }
 
     [Fact]

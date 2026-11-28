@@ -66,6 +66,32 @@ public class SectionController(ISectionService sectionService, IDepartmentAccess
     }
 
     /// <summary>
+    /// Lists the surveys that use a section.
+    /// </summary>
+    /// <param name="id">Section ID.</param>
+    /// <returns>The surveys, or 404 if the section does not exist or is not in the caller's departments. Surveys of departments the caller cannot manage are only counted.</returns>
+    [HttpGet("{id:int:min(1)}/surveys")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.Sections, AccessType.View)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<UsingSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        if (await scopeProvider.GetScopeAsync(HttpContext, cancellationToken) is not { } scope)
+        {
+            return ForbiddenResponse<UsingSurveysDto>("Access denied");
+        }
+
+        if (!await sectionService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<UsingSurveysDto>(EntityName, "ID", id);
+        }
+
+        var surveys = await sectionService.GetSurveysAsync(id, scope.ManageableDepartmentIds, cancellationToken);
+        return OkResponse(surveys, "Section surveys retrieved successfully");
+    }
+
+    /// <summary>
     /// Creates a section.
     /// </summary>
     /// <param name="createDto">Section data.</param>

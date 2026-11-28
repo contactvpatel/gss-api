@@ -12,4 +12,7 @@ public interface ISurveyTypeService : IEntityService<SurveyTypeDto, CreateSurvey
 
     /// <summary>True if the active survey type is owned by one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int surveyTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The surveys that use it: those of the departments by name, the rest only counted.</summary>
+    Task<UsingSurveysDto> GetSurveysAsync(int surveyTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 }

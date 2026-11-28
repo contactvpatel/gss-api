@@ -1,4 +1,5 @@
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Base;
 using GSS.Business.Services.Interfaces;
@@ -10,11 +11,12 @@ using Microsoft.Extensions.Logging;
 namespace GSS.Business.Services;
 
 /// <summary>
-/// Survey sub-type business rules: a name is unique within its survey type, the survey type exists, and a sub-type
-/// with an active survey can't be deleted.
+/// Survey sub-type business rules: a name is unique within its survey type, the survey type exists, a sub-type
+/// surveys use stays in their department, and one with an active survey can't be deleted.
 /// </summary>
 public class SurveySubTypeService(
     ISurveySubTypeRepository surveySubTypeRepository,
+    ISurveyTypeRepository surveyTypeRepository,
     ILogger<SurveySubTypeService> logger)
     : EntityServiceBase<SurveySubType, SurveySubTypeDto, CreateSurveySubTypeDto, UpdateSurveySubTypeDto>(surveySubTypeRepository, logger),
         ISurveySubTypeService
@@ -29,14 +31,34 @@ public class SurveySubTypeService(
     }
 
     /// <inheritdoc />
-    protected override Task<RuleViolation?> ValidateUpdateAsync(
+    protected override async Task<RuleViolation?> ValidateUpdateAsync(
         IReadOnlyList<(SurveySubType Current, UpdateSurveySubTypeDto UpdateDto)> updates,
         CancellationToken cancellationToken)
     {
         // A null field keeps the current value, so the rules run on the values the row will have.
-        return ValidateAsync(
+        var violation = await ValidateAsync(
             [.. updates.Select(u => (u.UpdateDto.SurveyTypeId ?? u.Current.SurveyTypeId, u.UpdateDto.Name ?? u.Current.Name, ExcludeId: u.Current.Id))],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (violation is not null)
+        {
+            return violation;
+        }
+
+        // A sub-type takes its department from its survey type. One query per moved row; single writes only.
+        List<(int, int)> moves = [];
+        foreach (var (current, dto) in updates)
+        {
+            if (dto.SurveyTypeId is { } typeId && typeId != current.SurveyTypeId
+                && await surveyTypeRepository.GetByIdAsync(typeId, cancellationToken).ConfigureAwait(false) is { } type)
+            {
+                moves.Add((current.Id, type.DepartmentId));
+            }
+        }
+
+        return await SurveyUsages.WouldLeaveBehindAsync(moves, surveySubTypeRepository.GetSurveyUsagesAsync, cancellationToken)
+            .ConfigureAwait(false)
+            ? RuleViolation.Conflict("A Survey Sub Type that surveys use can't move to another Department's Survey Type.")
+            : null;
     }
 
     /// <summary>A sub-type used by an active survey can't be deleted (409). One query.</summary>
@@ -64,6 +86,16 @@ public class SurveySubTypeService(
     public Task<bool> IsInDepartmentsAsync(int surveySubTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
     {
         return surveySubTypeRepository.IsInDepartmentsAsync(surveySubTypeId, departmentIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<UsingSurveysDto> GetSurveysAsync(
+        int surveySubTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(departmentIds);
+
+        var usages = await surveySubTypeRepository.GetSurveyUsagesAsync([surveySubTypeId], cancellationToken).ConfigureAwait(false);
+        return SurveyUsages.ForCaller(usages, departmentIds);
     }
 
     /// <summary>

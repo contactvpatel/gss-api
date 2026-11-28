@@ -1,5 +1,6 @@
 using GSS.Core.Entities;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 
 namespace GSS.Core.Interfaces;
 
@@ -13,4 +14,7 @@ public interface IRegularExpressionRepository : IRepository<RegularExpression>
 
     /// <summary>The given regular expression IDs used by at least one active survey template.</summary>
     Task<IReadOnlyList<int>> FindIdsInUseAsync(IReadOnlyList<int> regularExpressionIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The live surveys that validate a question with one of the given regular expressions, by survey name then ID.</summary>
+    Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> regularExpressionIds, CancellationToken cancellationToken = default);
 }

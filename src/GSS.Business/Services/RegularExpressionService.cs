@@ -1,4 +1,5 @@
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Base;
 using GSS.Business.Services.Interfaces;
@@ -41,6 +42,16 @@ public class RegularExpressionService(
     {
         var used = await regularExpressionRepository.FindIdsInUseAsync([.. entities.Select(e => e.Id)], cancellationToken).ConfigureAwait(false);
         return RuleViolation.ConflictIfAny(used, "Regular Expressions used by active Survey Templates can't be deleted.");
+    }
+
+    /// <inheritdoc />
+    public async Task<UsingSurveysDto> GetSurveysAsync(
+        int regularExpressionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(departmentIds);
+
+        var usages = await regularExpressionRepository.GetSurveyUsagesAsync([regularExpressionId], cancellationToken).ConfigureAwait(false);
+        return SurveyUsages.ForCaller(usages, departmentIds);
     }
 
     /// <summary>No name repeats in the request or matches another active regular expression (one query per distinct name).</summary>

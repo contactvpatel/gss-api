@@ -1,5 +1,6 @@
 using GSS.Core.Entities;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 
 namespace GSS.Core.Interfaces;
 
@@ -19,4 +20,7 @@ public interface ISurveyTypeRepository : IRepository<SurveyType>
 
     /// <summary>True if the active survey type belongs to one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int surveyTypeId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The live surveys under a sub-type of the given survey types, by survey name then ID.</summary>
+    Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> surveyTypeIds, CancellationToken cancellationToken = default);
 }

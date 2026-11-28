@@ -51,6 +51,7 @@ All routes are versioned (`api/v{version}/survey-sub-types`) and return the `Res
 | `GET /survey-sub-types/{id}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /survey-sub-types` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
 | `PUT /survey-sub-types/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
+| `GET /survey-sub-types/{id}/surveys` | View | 200 `{ surveys: [{ surveyId, name, isActive }], otherSurveyCount }`; `[ClientCache]` | 403, 404 |
 | `DELETE /survey-sub-types/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 
 Not exposed: PATCH, batch create/update/delete and paging. The legacy controller had none, and `ISurveySubTypeService` still inherits them from `IEntityService`, so a route can be added without a service change.
@@ -62,6 +63,7 @@ Enforced in `SurveySubTypeService` through the `EntityServiceBase` hooks, so eve
 - **Survey type exists** (create, update): the survey type must exist and not be deleted, else 400.
 - **Unique name** (create, update): no other active sub-type of the same survey type has the name, else 409. On update the rule runs on the values the row will have (a null field keeps the current value) and ignores the row itself.
 - **Delete guard**: a sub-type with a non-deleted `dbo.Survey` cannot be deleted, else 409 naming the IDs.
+- **Moving a used sub-type** (update): a sub-type with non-deleted surveys cannot move to a survey type of another department than theirs (409). Moves between survey types of one department are allowed. `GET /survey-sub-types/{id}/surveys` names, by survey name, those surveys of the caller's manageable departments and only counts the others.
 - **Validation** (`CreateSurveySubTypeDtoValidator`, `UpdateSurveySubTypeDtoValidator`): `SurveyTypeId > 0`, `Name` required up to 200 characters, `Description` required up to 500. On update each field is checked only when present.
 
 ## Authorization and Department Scoping
@@ -136,6 +138,7 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 
 - **No database uniqueness**: the unique-name rule is checked in the service. Two concurrent creates can both pass; a filtered unique index on `(SurveyTypeId, Name) WHERE IsDeleted = 0` needs a migration and a check for existing duplicates first.
 - **Survey types live in their own resource**: the UI fills the survey-type dropdown from `GET /survey-types` ([survey-types-feature.md](survey-types-feature.md)); this slice only reads `dbo.SurveyType` to check existence and department ownership.
+- **The move guard is not atomic**: a survey given the sub-type between the check and the write is not caught.
 - **"Active survey" means not deleted**: the delete guard looks at `Survey.IsDeleted`, not `Survey.IsActive`.
 - **Legacy indexing**: `dbo.SurveySubType` has no index on `SurveyTypeId`; add one with a migration if the table grows (see [database-indexing-guidelines.md](../standards/database-indexing-guidelines.md)).
 

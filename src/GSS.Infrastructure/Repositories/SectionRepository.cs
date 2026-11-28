@@ -1,6 +1,7 @@
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
+using GSS.Core.Models;
 using GSS.Infrastructure.Interfaces;
 using GSS.Infrastructure.Repositories.Base;
 using Microsoft.Extensions.Logging;
@@ -127,4 +128,26 @@ public sealed class SectionRepository(
         return await QueryFirstOrDefaultAsync<bool>(
             sql, new { SectionId = sectionId, DepartmentIds = departmentIds }, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(
+        IReadOnlyList<int> sectionIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sectionIds);
+        if (sectionIds.Count == 0)
+        {
+            return [];
+        }
+
+        // DISTINCT: a section holds several questions of a survey.
+        const string sql = @"
+            SELECT DISTINCT t.[SectionId] AS [UsedId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
+            FROM [dbo].[SurveyTemplate] t
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE t.[SectionId] IN @Ids AND t.[IsDeleted] = 0
+            ORDER BY s.[Name], s.[SurveyId]";
+
+        return await QueryAsync<SurveyUsage>(sql, new { Ids = sectionIds }, cancellationToken).ConfigureAwait(false);
+    }
+
 }

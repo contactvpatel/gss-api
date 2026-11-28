@@ -13,6 +13,14 @@ public interface ISurveyService : IEntityService<SurveyDto, CreateSurveyDto, Upd
     /// </summary>
     Task<Result<SurveyDto>> UpdateBasicInfoAsync(int surveyId, UpdateSurveyDto updateDto, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Soft-deletes the survey with its row locked, so that the checks still hold when it is deleted.
+    /// </summary>
+    Task<Result<int>> DeleteUnderLockAsync(int surveyId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets whether the survey is assigned and has answers; NotFound when it does not exist.</summary>
+    Task<Result<SurveyActivityDto>> GetActivityAsync(int surveyId, CancellationToken cancellationToken = default);
+
     /// <summary>Gets the surveys of the departments, by name.</summary>
     Task<IReadOnlyList<SurveyDto>> GetByDepartmentsAsync(IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);
 

@@ -46,6 +46,7 @@ All routes are versioned (`api/v{version}/survey-types`) and return the `Respons
 | `GET /survey-types/{id}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /survey-types` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
 | `PUT /survey-types/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
+| `GET /survey-types/{id}/surveys` | View | 200 `{ surveys: [{ surveyId, name, isActive }], otherSurveyCount }`; `[ClientCache]` | 403, 404 |
 | `DELETE /survey-types/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 
 Not exposed: PATCH, batch create/update/delete and paging; `ISurveyTypeService` still inherits them from `IEntityService`.
@@ -56,6 +57,7 @@ Enforced in `SurveyTypeService` through the `EntityServiceBase` hooks, so every 
 
 - **Unique name** (create, update): no other active survey type of the same department has the name, else 409. On update the rule runs on the values the row will have (a null field keeps the current value) and ignores the row itself.
 - **Delete guard**: a survey type with a non-deleted `dbo.SurveySubType` cannot be deleted, else 409 naming the IDs.
+- **Department of a used survey type** (update): a type with a non-deleted survey under one of its sub-types cannot move to a department other than the survey's (409): the survey would sit under another department's type. Moving legacy data to its surveys' department is allowed. `GET /survey-types/{id}/surveys` names, by survey name, those surveys of the caller's manageable departments and only counts the others.
 - **Validation** (`CreateSurveyTypeDtoValidator`, `UpdateSurveyTypeDtoValidator`): `Name` required up to 250 characters, `Description` up to 250, `DepartmentId > 0`. On update each field is checked only when present.
 
 The service does not check that the department exists: MIS owns departments, so the controller only accepts the caller's own departments (below).
@@ -129,6 +131,7 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 
 - **No database uniqueness**: the unique-name rule is checked in the service. Two concurrent creates can both pass; a filtered unique index on `(DepartmentId, Name) WHERE IsDeleted = 0` needs a migration and a check for existing duplicates first.
 - **The delete guard is not atomic**: a sub-type created between the check and the delete is not caught.
+- **The department guard is not atomic**: a survey that starts using the survey type between the check and the write is not caught.
 - **Legacy indexing**: `dbo.SurveyType` has no index on `DepartmentId`; add one with a migration if the table grows (see [database-indexing-guidelines.md](../standards/database-indexing-guidelines.md)).
 - **Legacy division-wide listing is not modeled**, as for sub-types.
 

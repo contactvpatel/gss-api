@@ -46,6 +46,7 @@ All routes are versioned (`api/v{version}/sections`) and return the `Response<T>
 | `GET /sections/{id}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /sections` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
 | `PUT /sections/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
+| `GET /sections/{id}/surveys` | View | 200 `{ surveys: [{ surveyId, name, isActive }], otherSurveyCount }`; `[ClientCache]` | 403, 404 |
 | `DELETE /sections/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 
 Not exposed: PATCH, batch create/update/delete and paging; `ISectionService` still inherits them from `IEntityService`.
@@ -56,6 +57,8 @@ Enforced in `SectionService` through the `EntityServiceBase` hooks, so every wri
 
 - **Unique name** (create, update): no other active section of the same department has the name, else 409. On update the rule runs on the values the row will have (a null field keeps the current value) and ignores the row itself.
 - **Delete guard**: a section with a non-deleted `dbo.SurveyTemplate` row cannot be deleted, else 409 naming the IDs.
+- **Department of a used section** (update): a section with a question on a non-deleted survey cannot move to a department other than the survey's (409). Name, description and translations can still change; the surveys show the new values at once.
+- **Surveys using a section**: `GET /sections/{id}/surveys` names, by survey name, those surveys of the caller's manageable departments and only counts the others. A client calls it to lock the department and to warn before a change. The API itself does not ask for confirmation.
 - **Validation** (`CreateSectionDtoValidator`, `UpdateSectionDtoValidator`): `Name` required up to 250 characters, `Description` up to 1000, `DepartmentId > 0`. On update each field is checked only when present.
 
 The service does not check that the department exists: MIS owns departments, so the controller only accepts the caller's own departments (below).
@@ -129,6 +132,7 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 
 - **No database uniqueness**: the unique-name rule is checked in the service. Two concurrent creates can both pass; a filtered unique index on `(DepartmentId, Name) WHERE IsDeleted = 0` needs a migration and a check for existing duplicates first.
 - **The delete guard is not atomic**: a survey template created between the check and the delete is not caught.
+- **The department guard is not atomic**: a survey that starts using the section between the check and the write is not caught.
 - **Legacy indexing**: `dbo.Section` has no index on `DepartmentId`; add one with a migration if the table grows (see [database-indexing-guidelines.md](../standards/database-indexing-guidelines.md)).
 - **Legacy division-wide listing is not modeled**.
 

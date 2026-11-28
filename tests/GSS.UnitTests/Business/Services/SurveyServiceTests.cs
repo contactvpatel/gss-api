@@ -22,10 +22,13 @@ public class SurveyServiceTests
     private const int OtherSubType = 4;
     private const int AssignmentCode = 1;
     private const int AnonymousCode = 62;
+    private const int OtherAssignmentCode = 2;
+    private const int OtherAnonymousCode = 63;
 
     private readonly Mock<ISurveyRepository> _repository = new();
     private readonly SurveyService _service;
     private readonly List<string> _calls = [];
+    private readonly List<SurveyActivity> _activity = [];
 
     public SurveyServiceTests()
     {
@@ -36,6 +39,9 @@ public class SurveyServiceTests
             .Callback(() => _calls.Add("lock")).ReturnsAsync(true);
         _repository.Setup(r => r.FindIdsWithCoverageAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _repository.Setup(r => r.GetActivityAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("activity"))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _activity.Where(a => ids.Contains(a.SurveyId)).ToList());
         SurveySubTypeOwner[] owners =
         [
             new() { SurveySubTypeId = SubType, DepartmentId = Department },
@@ -46,7 +52,9 @@ public class SurveyServiceTests
         _repository.Setup(r => r.GetCodesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             Code("SurveyAssignmentTypeId", AssignmentCode, "Event"),
-            Code("SurveyAnonymousTypeId", AnonymousCode, "No")
+            Code("SurveyAnonymousTypeId", AnonymousCode, "No"),
+            Code("SurveyAssignmentTypeId", OtherAssignmentCode, "Karyakar Report"),
+            Code("SurveyAnonymousTypeId", OtherAnonymousCode, "Yes")
         ]);
         _repository.Setup(r => r.FindIdsWithActiveQuestionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -230,6 +238,145 @@ public class SurveyServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task UpdateAsync_NewAssignmentTypeForAnAssignedOrAnsweredSurvey_IsAConflict(bool assigned, bool answered)
+    {
+        SetupCurrent();
+        SetActivity(assigned, answered);
+
+        var result = await _service.UpdateAsync(5, new UpdateSurveyDto { SurveyAssignmentTypeId = OtherAssignmentCode });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The assignment type of an assigned or answered Survey can't be changed.");
+        VerifyNothingUpdated();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewAnonymityForAnAnsweredSurvey_IsAConflict()
+    {
+        SetupCurrent();
+        SetActivity(assigned: false, answered: true);
+
+        var result = await _service.UpdateAsync(5, new UpdateSurveyDto { SurveyAnonymousTypeId = OtherAnonymousCode });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The anonymity of a Survey with collected answers can't be changed.");
+        VerifyNothingUpdated();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewAnonymityForAnAssignedSurveyWithoutAnswers_Succeeds()
+    {
+        SetupCurrent();
+        SetActivity(assigned: true, answered: false);
+
+        var result = await _service.UpdateAsync(5, new UpdateSurveyDto { SurveyAnonymousTypeId = OtherAnonymousCode });
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewAssignmentTypeAndAnonymityBeforeAnyActivity_Succeeds()
+    {
+        SetupCurrent();
+
+        var result = await _service.UpdateAsync(5, new UpdateSurveyDto
+        {
+            SurveyAssignmentTypeId = OtherAssignmentCode,
+            SurveyAnonymousTypeId = OtherAnonymousCode
+        });
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_KeepingBothTypes_LeavesTheRestOpen_WithoutReadingActivity()
+    {
+        SetupCurrent();
+        SetActivity(assigned: true, answered: true);
+
+        var result = await _service.UpdateAsync(5, new UpdateSurveyDto
+        {
+            Name = "Renamed",
+            SurveyAssignmentTypeId = AssignmentCode,
+            SurveyAnonymousTypeId = AnonymousCode
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        _calls.Should().NotContain("activity");
+    }
+
+    [Theory]
+    [InlineData(false, true, false, "Surveys with collected answers can't be deleted.")]
+    [InlineData(true, true, true, "Surveys with collected answers can't be deleted.")]
+    [InlineData(true, false, false, "Assigned Surveys can't be deleted.")]
+    [InlineData(false, false, true, "Unpublish the Survey before deleting it.")]
+    public async Task DeleteAsync_SurveyInUse_IsAConflict(bool assigned, bool answered, bool published, string message)
+    {
+        SetupCurrent().IsActive = published;
+        SetActivity(assigned, answered);
+
+        var result = await _service.DeleteAsync(5);
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be(message);
+        VerifyNothingDeleted();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_UnusedDraft_Deletes()
+    {
+        SetupCurrent();
+
+        var result = await _service.DeleteAsync(5);
+
+        result.IsSuccess.Should().BeTrue();
+        _repository.Verify(r => r.DeleteAsync(It.Is<Survey>(e => e.Id == 5), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteUnderLockAsync_LocksTheSurveyBeforeChecking()
+    {
+        SetupCurrent();
+
+        var result = await _service.DeleteUnderLockAsync(5);
+
+        result.IsSuccess.Should().BeTrue();
+        _calls.Should().Equal("lock", "activity");
+        _repository.Verify(r => r.DeleteAsync(It.IsAny<Survey>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteUnderLockAsync_AlreadyDeleted_Succeeds_AndNeverExisted_IsNotFound()
+    {
+        _repository.Setup(r => r.ExistsAsync(404, true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _repository.Setup(r => r.ExistsAsync(405, true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        (await _service.DeleteUnderLockAsync(404)).IsNotFound.Should().BeTrue();
+        (await _service.DeleteUnderLockAsync(405)).IsSuccess.Should().BeTrue();
+        VerifyNothingDeleted();
+    }
+
+    [Fact]
+    public async Task GetActivityAsync_ReportsWhatTheSurveyHas()
+    {
+        SetupCurrent();
+
+        (await _service.GetActivityAsync(5)).Value.Should().Be(new SurveyActivityDto());
+
+        SetActivity(assigned: true, answered: true);
+
+        (await _service.GetActivityAsync(5)).Value.Should().Be(new SurveyActivityDto { IsAssigned = true, HasAnswers = true });
+    }
+
+    [Fact]
+    public async Task GetActivityAsync_Missing_IsNotFound()
+    {
+        (await _service.GetActivityAsync(5)).IsNotFound.Should().BeTrue();
+    }
+
     [Fact]
     public async Task GetDetailAsync_Missing_IsNotFound()
     {
@@ -337,6 +484,16 @@ public class SurveyServiceTests
         };
         _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(current);
         return current;
+    }
+
+    private void SetActivity(bool assigned, bool answered)
+    {
+        _activity.Add(new SurveyActivity { SurveyId = 5, IsAssigned = assigned, IsAnswered = answered });
+    }
+
+    private void VerifyNothingDeleted()
+    {
+        _repository.Verify(r => r.DeleteAsync(It.IsAny<Survey>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private void VerifyNothingAdded()

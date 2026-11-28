@@ -64,7 +64,8 @@ All routes are under `api/v{version}/surveys` and return the `Response<T>` envel
 | `GET /surveys/{id}` | View | 200 with `surveyTypeId` and names; `[ClientCache]` | 403, 404 |
 | `POST /surveys` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404 |
 | `PUT /surveys/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
-| `DELETE /surveys/{id}` | Delete | 204 (also when already deleted) | 403, 404 |
+| `GET /surveys/{id}/activity` | View | 200 `{ isAssigned, hasAnswers }`; `[ClientCache]` | 403, 404 |
+| `DELETE /surveys/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 | `POST /surveys/{id}/clone` | `SURCLON` Access | 201, the new survey, with `Location`; `[Idempotent]` | 400, 403, 404 |
 | `GET /surveys/{id}/available-questions` | View | 200, question bank; `[ClientCache]` | 403, 404 |
 | `GET /surveys/{id}/questions` | View | 200, layout order with `row`; `[ClientCache]` | 403, 404 |
@@ -105,7 +106,11 @@ Basic information (`SurveyService`):
 - Names are not unique.
 - A survey with questions or coverage rows cannot change department (409): questions belong to a department and coverage names places of its division. `PUT` locks the survey before these checks.
 - A new survey is inactive and single-language. Basic-information requests never change `IsActive` or the language columns.
-- Delete soft-deletes the survey row only.
+- A survey that is assigned (a non-deleted `dbo.SurveyAssignment` row) or answered (a non-deleted `dbo.SurveyResponse` row) cannot change assignment type (409): assignments, schedule and owners follow it.
+- An answered survey cannot change anonymity (409): each collected answer was given named or anonymously under the setting of the time.
+- Sending the stored assignment type or anonymity is not a change.
+- Delete soft-deletes the survey row only. It is refused (409) for a survey with collected answers, an assigned one and a published one (unpublish it first): the data exports refuse a deleted survey, and deleting would free the questions and responses the survey keeps. `DELETE` locks the survey before these checks.
+- `GET /surveys/{id}/activity` tells a client whether the survey is assigned or answered, so it can lock what cannot change.
 
 Survey questions (`SurveyQuestionService`):
 
@@ -380,6 +385,7 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 - **Legacy division**: the legacy app took the division from the signed-in user; the API takes it from the survey's department.
 - **Legacy rules**: a rule on a question no longer on the survey blocks publishing until it is edited or deleted.
 - **Basic information on a published survey**: edits apply at once and are not re-checked.
+- **Assigned or answered stays so**: no endpoint removes assignments or collected answers, so such a survey can never be deleted here; unpublish it instead.
 - **No database uniqueness**: "a question once per survey" is enforced under the survey lock by this API only.
 - **Department change**: owners and the schedule stay as they were; save both again after a move, because progress does not compare them with the new department. Coverage rows left by a change of assignment type block the move until the type is changed back and they are removed.
 - **Question bank edits**: the type and department of a question a survey uses cannot change ([questions-feature.md](questions-feature.md)). Changing its text is not refused; the UI warns before a question change, and `progress` reports the choices that went missing. A question that surveys use keeps its responses ([question-responses-feature.md](question-responses-feature.md)). The text and department of a response that surveys use cannot change, nor can the response be deleted ([responses-feature.md](responses-feature.md)).

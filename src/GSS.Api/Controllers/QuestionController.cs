@@ -168,7 +168,7 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
 
         return await UpdateOrNotFoundAsync(
             id,
-            (identifier, ct) => questionService.UpdateAsync(identifier, updateDto, ct),
+            (identifier, ct) => questionService.UpdateWithOptionsAsync(identifier, updateDto, ct),
             EntityName,
             cancellationToken);
     }

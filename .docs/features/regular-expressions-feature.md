@@ -46,6 +46,7 @@ All routes are versioned (`api/v{version}/regular-expressions`) and return the `
 | `GET /regular-expressions/{id}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /regular-expressions` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 409 |
 | `PUT /regular-expressions/{id}` | Update | 204; null fields keep their value | 400, 403, 404, 409 |
+| `GET /regular-expressions/{id}/surveys` | View | 200 `{ surveys: [{ surveyId, name, isActive }], otherSurveyCount }`; `[ClientCache]` | 403, 404 |
 | `DELETE /regular-expressions/{id}` | Delete | 204 (also when already deleted) | 403, 404, 409 |
 
 ## Business Rules
@@ -54,11 +55,12 @@ Enforced in `RegularExpressionService` through the `EntityServiceBase` hooks:
 
 - **Unique name** (create, update): no other active regular expression has the name, else 409.
 - **Delete guard**: a regular expression used by a non-deleted `dbo.SurveyTemplateRegularExpression` row cannot be deleted, else 409 naming the IDs.
+- **Surveys using an expression**: `GET /regular-expressions/{id}/surveys` names, by survey name, the non-deleted surveys of the caller's manageable departments that validate a question with it, and only counts the others. A change of pattern or message applies to them at once, so a client calls it to warn first. The API itself does not refuse or ask for confirmation.
 - **Validation**: `Name` up to 100 characters, `Description` up to 500, `Pattern` and `ValidationMessage` required up to 500. The pattern must compile as a .NET regular expression (probed with a one-second timeout), else 400.
 
 ## Authorization
 
-The module code `REGX` (`ModuleCode.RegularExpressions`) is the legacy app code; confirm it in ASM before deploying. See [asm-authorization.md](../architecture/asm-authorization.md). There is no department scoping.
+The module code `REGX` (`ModuleCode.RegularExpressions`) is the legacy app code; confirm it in ASM before deploying. See [asm-authorization.md](../architecture/asm-authorization.md). There is no department scoping, except that the surveys listing names only surveys of the caller's manageable departments.
 
 ## Code Map
 

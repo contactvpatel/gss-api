@@ -241,6 +241,33 @@ public sealed class SurveyRepository(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<SurveyActivity>> GetActivityAsync(
+        IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(surveyIds);
+        if (surveyIds.Count == 0)
+        {
+            return [];
+        }
+
+        // A submission counts as collected answers; the legacy app writes them.
+        const string sql = @"
+            SELECT s.[SurveyId], x.[IsAssigned], x.[IsAnswered]
+            FROM [dbo].[Survey] s
+            CROSS APPLY (
+                SELECT
+                    CAST(CASE WHEN EXISTS (
+                        SELECT 1 FROM [dbo].[SurveyAssignment] WHERE [SurveyId] = s.[SurveyId] AND [IsDeleted] = 0
+                    ) THEN 1 ELSE 0 END AS BIT) AS [IsAssigned],
+                    CAST(CASE WHEN EXISTS (
+                        SELECT 1 FROM [dbo].[SurveyResponse] WHERE [SurveyId] = s.[SurveyId] AND [IsDeleted] = 0
+                    ) THEN 1 ELSE 0 END AS BIT) AS [IsAnswered]) x
+            WHERE s.[SurveyId] IN @Ids AND s.[IsDeleted] = 0 AND (x.[IsAssigned] = 1 OR x.[IsAnswered] = 1)";
+
+        return await QueryAsync<SurveyActivity>(sql, new { Ids = surveyIds }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> FindIdsWithCoverageAsync(
         IReadOnlyList<int> surveyIds, CancellationToken cancellationToken = default)
     {

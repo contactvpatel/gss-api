@@ -3,6 +3,7 @@ using FluentAssertions;
 using GSS.Api.Authorization;
 using GSS.Api.Controllers;
 using GSS.Api.Filters;
+using GSS.Api.Models;
 using GSS.Business.DTOs;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
@@ -125,14 +126,37 @@ public class SurveyControllerTests
     }
 
     [Fact]
-    public async Task Delete_InScope_Is204()
+    public async Task Delete_InScope_DeletesUnderTheSurveyLock_AndIs204()
     {
         InScope(5);
-        _service.Setup(s => s.DeleteAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Success(5));
+        _service.Setup(s => s.DeleteUnderLockAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Success(5));
 
         var result = await _controller.Delete(5, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
+    public async Task GetActivity_InScope_ReturnsIt()
+    {
+        InScope(5);
+        SurveyActivityDto activity = new() { IsAssigned = true };
+        _service.Setup(s => s.GetActivityAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyActivityDto>.Success(activity));
+
+        var result = await _controller.GetActivity(5, CancellationToken.None);
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        ok.Value.Should().BeOfType<Response<SurveyActivityDto>>().Which.Data.Should().BeSameAs(activity);
+    }
+
+    [Fact]
+    public async Task GetActivity_OfASurveyNotTheCallers_Is404WithoutReading()
+    {
+        var result = await _controller.GetActivity(5, CancellationToken.None);
+
+        result.Result.Should().BeOfType<NotFoundObjectResult>();
+        _service.Verify(s => s.GetActivityAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -208,7 +232,8 @@ public class SurveyControllerTests
             (await _controller.GetById(5, CancellationToken.None)).Result,
             (await _controller.Create(new CreateSurveyDto { DepartmentId = 30 }, CancellationToken.None)).Result,
             await _controller.Update(5, new UpdateSurveyDto(), CancellationToken.None),
-            await _controller.Delete(5, CancellationToken.None)
+            await _controller.Delete(5, CancellationToken.None),
+            (await _controller.GetActivity(5, CancellationToken.None)).Result
         ];
 
         results.Should().AllSatisfy(r => r.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden));

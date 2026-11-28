@@ -14,7 +14,8 @@ namespace GSS.Business.Services;
 /// <summary>
 /// Question business rules: the question type exists, a text is unique within its department and type, a question
 /// surveys use keeps its type and department, and one used by an active survey template, or with collected answers,
-/// can't be deleted. A single-checkbox question gets fixed options.
+/// can't be deleted. A single-checkbox question gets fixed options, and a type change removes responses that no longer
+/// fit.
 /// </summary>
 public class QuestionService(
     IQuestionRepository questionRepository,
@@ -127,6 +128,66 @@ public class QuestionService(
     {
         var types = await questionRepository.GetQuestionTypesAsync(cancellationToken).ConfigureAwait(false);
         return types.Adapt<IReadOnlyList<QuestionTypeDto>>();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<QuestionDto>> UpdateWithOptionsAsync(
+        int questionId, UpdateQuestionDto updateDto, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(updateDto);
+
+        if (updateDto.QuestionTypeId is null)
+        {
+            return await UpdateAsync(questionId, updateDto, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Lookup before the transaction: nothing is held while it reads.
+        var types = await questionRepository.GetQuestionTypesAsync(cancellationToken).ConfigureAwait(false);
+
+        return await unitOfWork.ExecuteInTransactionAsync(
+            async ct =>
+            {
+                int? previousType = (await questionRepository.GetByIdAsync(questionId, ct).ConfigureAwait(false))?.QuestionTypeId;
+                var updated = await UpdateAsync(questionId, updateDto, ct).ConfigureAwait(false);
+                if (updated.IsSuccess && updated.Value!.QuestionTypeId != previousType)
+                {
+                    string? TypeName(int? typeId) => types.FirstOrDefault(t => t.CodeId == typeId)?.Name;
+                    await FitResponsesAsync(
+                        updated.Value, TypeName(previousType), TypeName(updated.Value.QuestionTypeId), ct).ConfigureAwait(false);
+                }
+
+                return updated;
+            },
+            logger,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// After a type change: a list of responses carries over to another list type. Otherwise the responses are removed,
+    /// and a single-checkbox question gets its fixed options.
+    /// </summary>
+    private async Task FitResponsesAsync(
+        QuestionDto question, string? previousType, string? newType, CancellationToken cancellationToken)
+    {
+        static bool IsSingleCheckBox(string? type) => string.Equals(type, SingleCheckBoxTypeName, StringComparison.OrdinalIgnoreCase);
+
+        bool toSingleCheckBox = IsSingleCheckBox(newType);
+        if (!toSingleCheckBox && !IsSingleCheckBox(previousType)
+            && newType is not null && QuestionResponseService.OptionTypeNames.Contains(newType, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var links = await questionResponseRepository.GetByQuestionAsync(question.QuestionId, cancellationToken).ConfigureAwait(false);
+        if (links.Count > 0)
+        {
+            await questionResponseRepository.DeleteRangeAsync(links, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (toSingleCheckBox)
+        {
+            await AddSingleCheckBoxOptionsAsync(question.QuestionId, question.DepartmentId, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />

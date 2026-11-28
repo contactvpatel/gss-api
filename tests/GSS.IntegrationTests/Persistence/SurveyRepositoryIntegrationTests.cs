@@ -323,6 +323,103 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
+    public async Task Activity_ReportsAssignmentsAndCollectedAnswers_OfLiveRowsOnly()
+    {
+        var seed = await ArrangeAsync();
+        Survey assigned = NewSurvey(seed, "Assigned", DepartmentA);
+        Survey answered = NewSurvey(seed, "Answered", DepartmentA);
+        Survey both = NewSurvey(seed, "Both", DepartmentA);
+        Survey cleared = NewSurvey(seed, "Cleared", DepartmentA);
+        Survey untouched = NewSurvey(seed, "Untouched", DepartmentA);
+        await seed.Repository.AddRangeAsync([assigned, answered, both, cleared, untouched]);
+        await InsertAssignmentAsync(assigned.Id, isDeleted: false);
+        await InsertSubmissionAsync(answered.Id, isDeleted: false);
+        await InsertAssignmentAsync(both.Id, isDeleted: false);
+        await InsertAssignmentAsync(both.Id, isDeleted: false);
+        await InsertSubmissionAsync(both.Id, isDeleted: false);
+        await InsertAssignmentAsync(cleared.Id, isDeleted: true);
+        await InsertSubmissionAsync(cleared.Id, isDeleted: true);
+
+        var activity = await seed.Repository.GetActivityAsync(
+            [assigned.Id, answered.Id, both.Id, cleared.Id, untouched.Id]);
+
+        activity.Select(a => (a.SurveyId, a.IsAssigned, a.IsAnswered)).Should().BeEquivalentTo(
+        [
+            (assigned.Id, true, false),
+            (answered.Id, false, true),
+            (both.Id, true, true)
+        ]);
+        (await seed.Repository.GetActivityAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SurveyTypeAndSubTypeUsages_CoverLiveSurveys()
+    {
+        var seed = await ArrangeAsync();
+        Survey beta = NewSurvey(seed, "Beta", DepartmentA);
+        beta.IsActive = true;
+        Survey alpha = NewSurvey(seed, "Alpha", DepartmentB);
+        Survey elsewhere = NewSurvey(seed, "Elsewhere", DepartmentB, seed.SubTypeB);
+        Survey removed = NewSurvey(seed, "Removed", DepartmentA);
+        await seed.Repository.AddRangeAsync([beta, alpha, elsewhere, removed]);
+        await seed.Repository.DeleteAsync(removed);
+        var types = fixture.CreateRepository<SurveyTypeRepository>();
+        var subTypes = fixture.CreateRepository<SurveySubTypeRepository>();
+
+        var byType = await types.GetSurveyUsagesAsync([seed.TypeA]);
+        var bySubType = await subTypes.GetSurveyUsagesAsync([seed.SubTypeA]);
+
+        byType.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+            (seed.TypeA, alpha.Id, "Alpha", DepartmentB, false),
+            (seed.TypeA, beta.Id, "Beta", DepartmentA, true));
+        bySubType.Select(u => (u.UsedId, u.SurveyId)).Should().Equal((seed.SubTypeA, alpha.Id), (seed.SubTypeA, beta.Id));
+        (await types.GetSurveyUsagesAsync([])).Should().BeEmpty();
+        (await subTypes.GetSurveyUsagesAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SectionAndRegularExpressionUsages_CoverQuestionsOnLiveSurveysOnly()
+    {
+        var seed = await ArrangeAsync();
+        Survey asking = NewSurvey(seed, "Asking", DepartmentA);
+        asking.IsActive = true;
+        Survey dropped = NewSurvey(seed, "Dropped", DepartmentA);
+        Survey removed = NewSurvey(seed, "Removed", DepartmentA);
+        await seed.Repository.AddRangeAsync([asking, dropped, removed]);
+        int question = await InsertQuestionAsync("asked", DepartmentA);
+        int section = await InsertSectionAsync("Basics");
+        int expression = await InsertRegularExpressionAsync("Digits");
+
+        // Held twice by one survey.
+        int first = await InsertTemplateAsync(asking.Id, question, isDeleted: false);
+        int second = await InsertTemplateAsync(asking.Id, question, isDeleted: false);
+        int gone = await InsertTemplateAsync(dropped.Id, question, isDeleted: true);
+        int onRemoved = await InsertTemplateAsync(removed.Id, question, isDeleted: false);
+        foreach (int template in new[] { first, second, gone, onRemoved })
+        {
+            await PlaceInSectionAsync(template, section);
+            await InsertValidationAsync(template, expression, isDeleted: false);
+        }
+
+        // A validation taken off a question that stays.
+        int unvalidated = await InsertTemplateAsync(dropped.Id, question, isDeleted: false);
+        await InsertValidationAsync(unvalidated, expression, isDeleted: true);
+        await seed.Repository.DeleteAsync(removed);
+        var sections = fixture.CreateRepository<SectionRepository>();
+        var expressions = fixture.CreateRepository<RegularExpressionRepository>();
+
+        var bySection = await sections.GetSurveyUsagesAsync([section]);
+        var byExpression = await expressions.GetSurveyUsagesAsync([expression]);
+
+        bySection.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+            (section, asking.Id, "Asking", DepartmentA, true));
+        byExpression.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+            (expression, asking.Id, "Asking", DepartmentA, true));
+        (await sections.GetSurveyUsagesAsync([])).Should().BeEmpty();
+        (await expressions.GetSurveyUsagesAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ResponseSurveyUsages_CoverOfferedResponses_AndOnesWithCollectedAnswers()
     {
         var seed = await ArrangeAsync();
@@ -519,6 +616,55 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
             INSERT INTO [dbo].[SurveyTemplate]
                 ([SurveyId], [QuestionId], [IsMandatory], [IsConditional], [QuestionOrder], [IsDeleted], [CreatedBy], [LastUpdatedBy])
             VALUES ({surveyId}, {questionId}, 0, 0, 1, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertAssignmentAsync(int surveyId, bool isDeleted)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyAssignment]
+                ([SurveyId], [GeoLevelId], [EntityId], [SurveyOwnerTypeId], [PositionId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({surveyId}, 1, 1, 1, 1, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertSubmissionAsync(int surveyId, bool isDeleted)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyResponse] ([SurveyId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({surveyId}, {(isDeleted ? 1 : 0)}, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertSectionAsync(string name)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Section] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N'{name}', {DepartmentA}, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> InsertRegularExpressionAsync(string name)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[RegularExpression] ([Name], [Pattern], [ValidationMessage], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ('{name}', 'x', N'm', 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+    }
+
+    private static Task<int> PlaceInSectionAsync(int surveyTemplateId, int sectionId)
+    {
+        return ScalarAsync<int>($@"
+            UPDATE [dbo].[SurveyTemplate] SET [SectionId] = {sectionId} WHERE [SurveyTemplateId] = {surveyTemplateId};
+            SELECT @@ROWCOUNT");
+    }
+
+    private static Task<int> InsertValidationAsync(int surveyTemplateId, int regularExpressionId, bool isDeleted)
+    {
+        return ScalarAsync<int>($@"
+            INSERT INTO [dbo].[SurveyTemplateRegularExpression]
+                ([SurveyTemplateId], [RegularExpressionId], [ValidationMessage], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES ({surveyTemplateId}, {regularExpressionId}, N'm', {(isDeleted ? 1 : 0)}, 1, 1);
             SELECT CAST(SCOPE_IDENTITY() AS int)");
     }
 

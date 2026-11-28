@@ -121,7 +121,21 @@ public class QuestionControllerTests
         var result = await _controller.Update(1, new UpdateQuestionDto { DepartmentId = 99 }, CancellationToken.None);
 
         result.Should().BeOfType<NotFoundObjectResult>();
-        _service.Verify(s => s.UpdateAsync(It.IsAny<int>(), It.IsAny<UpdateQuestionDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(
+            s => s.UpdateWithOptionsAsync(It.IsAny<int>(), It.IsAny<UpdateQuestionDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Update_InScope_FitsTheResponsesToTheType_AndIs204()
+    {
+        _service.Setup(s => s.IsInDepartmentsAsync(1, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        UpdateQuestionDto request = new() { QuestionTypeId = 2 };
+        _service.Setup(s => s.UpdateWithOptionsAsync(1, request, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<QuestionDto>.Success(new QuestionDto { QuestionId = 1 }));
+
+        var result = await _controller.Update(1, request, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
     }
 
     [Fact]

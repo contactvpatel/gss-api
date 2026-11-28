@@ -66,6 +66,32 @@ public class SurveyTypeController(ISurveyTypeService surveyTypeService, IDepartm
     }
 
     /// <summary>
+    /// Lists the surveys that use a survey type.
+    /// </summary>
+    /// <param name="id">Survey type ID.</param>
+    /// <returns>The surveys, or 404 if the survey type does not exist or is not in the caller's departments. Surveys of departments the caller cannot manage are only counted.</returns>
+    [HttpGet("{id:int:min(1)}/surveys")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.SurveyTypes, AccessType.View)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<UsingSurveysDto>>> GetSurveys([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        if (await scopeProvider.GetScopeAsync(HttpContext, cancellationToken) is not { } scope)
+        {
+            return ForbiddenResponse<UsingSurveysDto>("Access denied");
+        }
+
+        if (!await surveyTypeService.IsInDepartmentsAsync(id, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<UsingSurveysDto>(EntityName, "ID", id);
+        }
+
+        var surveys = await surveyTypeService.GetSurveysAsync(id, scope.ManageableDepartmentIds, cancellationToken);
+        return OkResponse(surveys, "Survey type surveys retrieved successfully");
+    }
+
+    /// <summary>
     /// Creates a survey type.
     /// </summary>
     /// <param name="createDto">Survey type data.</param>

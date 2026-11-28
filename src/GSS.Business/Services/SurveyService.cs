@@ -14,7 +14,8 @@ namespace GSS.Business.Services;
 /// <summary>
 /// Survey basic information rules: the sub-type belongs to the survey's department, the codes exist, and a survey with
 /// questions or coverage keeps its department. A referenced value is checked only when it is new or changed, so a
-/// legacy survey whose values were retired stays editable.
+/// legacy survey whose values were retired stays editable. An assigned or answered survey keeps its assignment type,
+/// an answered one its anonymity, and neither, nor a published one, can be deleted.
 /// </summary>
 public class SurveyService(
     ISurveyRepository surveyRepository,
@@ -48,6 +49,8 @@ public class SurveyService(
         List<int> assignmentTypes = [];
         List<int> anonymousTypes = [];
         List<int> moved = [];
+        List<int> reassigned = [];
+        List<int> reanonymised = [];
         foreach (var (current, dto) in updates)
         {
             int departmentId = dto.DepartmentId ?? current.DepartmentId;
@@ -66,11 +69,13 @@ public class SurveyService(
             if (dto.SurveyAssignmentTypeId is { } assignment && assignment != current.SurveyAssignmentTypeId)
             {
                 assignmentTypes.Add(assignment);
+                reassigned.Add(current.Id);
             }
 
             if (dto.SurveyAnonymousTypeId is { } anonymous && anonymous != current.SurveyAnonymousTypeId)
             {
                 anonymousTypes.Add(anonymous);
+                reanonymised.Add(current.Id);
             }
         }
 
@@ -90,7 +95,46 @@ public class SurveyService(
             }
         }
 
+        if (reassigned.Count > 0 || reanonymised.Count > 0)
+        {
+            // Assignments follow the assignment type, and a collected answer was given named or anonymously.
+            var activity = await surveyRepository
+                .GetActivityAsync([.. reassigned.Union(reanonymised)], cancellationToken)
+                .ConfigureAwait(false);
+            if (activity.Any(a => reassigned.Contains(a.SurveyId) && (a.IsAssigned || a.IsAnswered)))
+            {
+                return RuleViolation.Conflict("The assignment type of an assigned or answered Survey can't be changed.");
+            }
+
+            if (activity.Any(a => reanonymised.Contains(a.SurveyId) && a.IsAnswered))
+            {
+                return RuleViolation.Conflict("The anonymity of a Survey with collected answers can't be changed.");
+            }
+        }
+
         return await CheckReferencesAsync(subTypes, assignmentTypes, anonymousTypes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A survey with collected answers or assignments can't be deleted (409): the exports refuse a deleted survey. Nor
+    /// can a published one, until it is unpublished.
+    /// </summary>
+    protected override async Task<RuleViolation?> ValidateDeleteAsync(IReadOnlyList<Survey> entities, CancellationToken cancellationToken)
+    {
+        var activity = await surveyRepository
+            .GetActivityAsync([.. entities.Select(e => e.Id)], cancellationToken)
+            .ConfigureAwait(false);
+        if (activity.Any(a => a.IsAnswered))
+        {
+            return RuleViolation.Conflict("Surveys with collected answers can't be deleted.");
+        }
+
+        if (activity.Any(a => a.IsAssigned))
+        {
+            return RuleViolation.Conflict("Assigned Surveys can't be deleted.");
+        }
+
+        return entities.Any(e => e.IsActive) ? RuleViolation.Conflict("Unpublish the Survey before deleting it.") : null;
     }
 
     /// <summary>A new survey is an inactive, single-language draft.</summary>
@@ -112,6 +156,38 @@ public class SurveyService(
                 : Result<SurveyDto>.NotFound(),
             Logger,
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<int>> DeleteUnderLockAsync(int surveyId, CancellationToken cancellationToken = default)
+    {
+        // Publishing and assigning write under the same lock. A deleted survey has no row to lock, and DeleteAsync
+        // tells "already deleted" from "never existed".
+        return unitOfWork.ExecuteInTransactionAsync(
+            async ct =>
+            {
+                await surveyRepository.LockAsync(surveyId, ct).ConfigureAwait(false);
+                return await DeleteAsync(surveyId, ct).ConfigureAwait(false);
+            },
+            Logger,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<SurveyActivityDto>> GetActivityAsync(int surveyId, CancellationToken cancellationToken = default)
+    {
+        if (await surveyRepository.GetByIdAsync(surveyId, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return Result<SurveyActivityDto>.NotFound();
+        }
+
+        var activity = (await surveyRepository.GetActivityAsync([surveyId], cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(a => a.SurveyId == surveyId);
+        return Result<SurveyActivityDto>.Success(new SurveyActivityDto
+        {
+            IsAssigned = activity?.IsAssigned ?? false,
+            HasAnswers = activity?.IsAnswered ?? false
+        });
     }
 
     /// <inheritdoc />
