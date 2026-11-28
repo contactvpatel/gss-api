@@ -126,12 +126,18 @@ public sealed class QuestionRepository(
             return [];
         }
 
+        // A removed survey question still counts while the survey has answers to the question.
         // DISTINCT: legacy data may hold a question twice on one survey.
         const string sql = @"
             SELECT DISTINCT t.[QuestionId] AS [UsedId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
             FROM [dbo].[SurveyTemplate] t
             INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
-            WHERE t.[QuestionId] IN @Ids AND t.[IsDeleted] = 0
+            WHERE t.[QuestionId] IN @Ids
+              AND (t.[IsDeleted] = 0
+                   OR EXISTS (
+                       SELECT 1 FROM [dbo].[SurveyResponseAnswer] a
+                       INNER JOIN [dbo].[SurveyResponse] r ON r.[SurveyResponseId] = a.[SurveyResponseId] AND r.[IsDeleted] = 0
+                       WHERE a.[QuestionId] = t.[QuestionId] AND r.[SurveyId] = s.[SurveyId] AND a.[IsDeleted] = 0))
             ORDER BY s.[Name], s.[SurveyId]";
 
         return await QueryAsync<SurveyUsage>(sql, new { Ids = questionIds }, cancellationToken).ConfigureAwait(false);

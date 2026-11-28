@@ -126,7 +126,7 @@ The service does not extend `EntityServiceBase`: the resource is a replaceable l
 ## Testing
 
 - Unit: `QuestionResponseServiceTests` (create, replace, delete, type, department and survey-use rules) and `QuestionResponseControllerTests` (department scoping and result mapping).
-- Integration: `QuestionResponseUsages_CoverSurveysTheQuestionIsOn_AndOnesWithCollectedAnswers` in `SurveyRepositoryIntegrationTests` covers the usage query; the other reads have no integration test.
+- Integration: `QuestionSurveyUsages_CoverSurveysTheQuestionIsOn_AndOnesWithCollectedAnswers` in `SurveyRepositoryIntegrationTests` covers the question usage query it relies on; the repository's own reads have no integration test.
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 

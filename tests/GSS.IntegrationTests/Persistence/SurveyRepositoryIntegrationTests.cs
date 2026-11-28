@@ -366,7 +366,7 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
-    public async Task QuestionResponseUsages_CoverSurveysTheQuestionIsOn_AndOnesWithCollectedAnswers()
+    public async Task QuestionSurveyUsages_CoverSurveysTheQuestionIsOn_AndOnesWithCollectedAnswers()
     {
         var seed = await ArrangeAsync();
         Survey asking = NewSurvey(seed, "Asking", DepartmentA);
@@ -389,14 +389,14 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         await InsertAnswerAsync(withdrawn.Id, question, yes, isDeleted: true);
         await InsertTemplateAsync(removed.Id, question, isDeleted: false);
         await seed.Repository.DeleteAsync(removed);
-        var links = fixture.CreateRepository<QuestionResponseRepository>();
+        var questions = fixture.CreateRepository<QuestionRepository>();
 
-        var usages = await links.GetSurveyUsagesAsync(question);
+        var usages = await questions.GetSurveyUsagesAsync([question]);
 
         usages.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
             (question, answered.Id, "Answered", DepartmentB, false),
             (question, asking.Id, "Asking", DepartmentA, true));
-        (await links.GetSurveyUsagesAsync(other)).Should().BeEmpty("it is on no survey");
+        (await questions.GetSurveyUsagesAsync([other])).Should().BeEmpty("it is on no survey");
     }
 
     [Fact]

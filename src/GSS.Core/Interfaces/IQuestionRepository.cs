@@ -18,7 +18,10 @@ public interface IQuestionRepository : IRepository<Question>
     /// <summary>The given question IDs used by at least one active survey template.</summary>
     Task<IReadOnlyList<int>> FindIdsWithActiveSurveyTemplatesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
 
-    /// <summary>The surveys the given questions are on, by survey name then ID.</summary>
+    /// <summary>
+    /// The live surveys that use the given questions, by survey name then ID: those a question is on now, and those with
+    /// collected answers to it.
+    /// </summary>
     Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
 
     /// <summary>True if the active question belongs to one of the departments.</summary>

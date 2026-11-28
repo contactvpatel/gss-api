@@ -169,7 +169,7 @@ public class QuestionResponseService(
     {
         ArgumentNullException.ThrowIfNull(departmentIds);
 
-        var usages = await questionResponseRepository.GetSurveyUsagesAsync(questionId, cancellationToken).ConfigureAwait(false);
+        var usages = await questionRepository.GetSurveyUsagesAsync([questionId], cancellationToken).ConfigureAwait(false);
         return SurveyUsages.ForCaller(usages, departmentIds);
     }
 
@@ -197,7 +197,7 @@ public class QuestionResponseService(
 
     private async Task<bool> IsUsedBySurveysAsync(int questionId, CancellationToken cancellationToken)
     {
-        return (await questionResponseRepository.GetSurveyUsagesAsync(questionId, cancellationToken).ConfigureAwait(false)).Count > 0;
+        return (await questionRepository.GetSurveyUsagesAsync([questionId], cancellationToken).ConfigureAwait(false)).Count > 0;
     }
 
     /// <summary>

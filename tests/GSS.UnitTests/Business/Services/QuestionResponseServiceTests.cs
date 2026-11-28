@@ -51,8 +51,8 @@ public class QuestionResponseServiceTests
         ]);
         _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _links.Setup(l => l.UpdateRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _links.Setup(l => l.GetSurveyUsagesAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((int id, CancellationToken _) => _usages.Where(u => u.UsedId == id).ToList());
+        _questions.Setup(q => q.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _usages.Where(u => ids.Contains(u.UsedId)).ToList());
         _questions.Setup(q => q.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             new Question { QuestionId = 5, Name = "Pick one", DepartmentId = 30, QuestionTypeId = DropDownType },

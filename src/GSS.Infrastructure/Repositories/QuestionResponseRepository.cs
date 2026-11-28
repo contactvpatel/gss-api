@@ -1,7 +1,6 @@
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
-using GSS.Core.Models;
 using GSS.Infrastructure.Interfaces;
 using GSS.Infrastructure.Repositories.Base;
 using Microsoft.Extensions.Logging;
@@ -61,26 +60,6 @@ public sealed class QuestionResponseRepository(
                 ORDER BY [QuestionId], [DisplayOrder], [QuestionResponseId]",
             new { DepartmentIds = departmentIds },
             cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(int questionId, CancellationToken cancellationToken = default)
-    {
-        // A removed survey question still counts while the survey has answers to the question.
-        // DISTINCT: legacy data may hold a question twice on one survey.
-        const string sql = @"
-            SELECT DISTINCT t.[QuestionId] AS [UsedId], s.[SurveyId], s.[Name] AS [SurveyName], s.[DepartmentId], s.[IsActive]
-            FROM [dbo].[SurveyTemplate] t
-            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
-            WHERE t.[QuestionId] = @QuestionId
-              AND (t.[IsDeleted] = 0
-                   OR EXISTS (
-                       SELECT 1 FROM [dbo].[SurveyResponseAnswer] a
-                       INNER JOIN [dbo].[SurveyResponse] r ON r.[SurveyResponseId] = a.[SurveyResponseId] AND r.[IsDeleted] = 0
-                       WHERE a.[QuestionId] = t.[QuestionId] AND r.[SurveyId] = s.[SurveyId] AND a.[IsDeleted] = 0))
-            ORDER BY s.[Name], s.[SurveyId]";
-
-        return await QueryAsync<SurveyUsage>(sql, new { QuestionId = questionId }, cancellationToken).ConfigureAwait(false);
     }
 
     protected override string BuildInsertSql()

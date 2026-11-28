@@ -80,14 +80,35 @@ public class QuestionServiceTests
         result.IsSuccess.Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(TextBoxType)]
-    public async Task UpdateAsync_NewTextForAQuestionOnASurvey_KeepingItsType_Succeeds(int? sentType)
+    [Fact]
+    public async Task UpdateAsync_NewDepartmentForAQuestionOnASurvey_IsAConflict()
     {
         _usages.Add(Usage(surveyId: 5, "Pulse", department: 30));
 
-        var result = await _service.UpdateAsync(7, new UpdateQuestionDto { Name = "How old are you?", QuestionTypeId = sentType });
+        var result = await _service.UpdateAsync(7, new UpdateQuestionDto { DepartmentId = 31 });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The Department of a Question used by surveys can't be changed.");
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Question>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NewDepartmentForAQuestionOnNoSurvey_Succeeds()
+    {
+        var result = await _service.UpdateAsync(7, new UpdateQuestionDto { DepartmentId = 31 });
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(TextBoxType, 30)]
+    public async Task UpdateAsync_NewTextForAQuestionOnASurvey_KeepingTypeAndDepartment_Succeeds(int? sentType, int? sentDepartment)
+    {
+        _usages.Add(Usage(surveyId: 5, "Pulse", department: 30));
+
+        var result = await _service.UpdateAsync(
+            7, new UpdateQuestionDto { Name = "How old are you?", QuestionTypeId = sentType, DepartmentId = sentDepartment });
 
         result.IsSuccess.Should().BeTrue();
         _repository.Verify(r => r.UpdateAsync(It.Is<Question>(q => q.Name == "How old are you?"), It.IsAny<CancellationToken>()), Times.Once);

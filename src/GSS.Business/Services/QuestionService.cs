@@ -44,17 +44,29 @@ public class QuestionService(
         IReadOnlyList<(Question Current, UpdateQuestionDto UpdateDto)> updates,
         CancellationToken cancellationToken)
     {
-        // A survey's settings, rules and answers fit the type a question had when they were made.
-        int[] retyped =
+        // A survey's settings, rules and answers fit the type a question had when they were made, and in another
+        // department the question loses its responses.
+        static bool Retyped((Question Current, UpdateQuestionDto UpdateDto) u) =>
+            u.UpdateDto.QuestionTypeId is { } type && type != u.Current.QuestionTypeId;
+        int[] changed =
         [
             .. updates
-                .Where(u => u.UpdateDto.QuestionTypeId is { } type && type != u.Current.QuestionTypeId)
+                .Where(u => Retyped(u) || (u.UpdateDto.DepartmentId is { } department && department != u.Current.DepartmentId))
                 .Select(u => u.Current.Id)
         ];
-        if (retyped.Length > 0
-            && (await questionRepository.GetSurveyUsagesAsync(retyped, cancellationToken).ConfigureAwait(false)).Count > 0)
+        if (changed.Length > 0)
         {
-            return RuleViolation.Conflict("The type of a Question used by surveys can't be changed.");
+            var usages = await questionRepository.GetSurveyUsagesAsync(changed, cancellationToken).ConfigureAwait(false);
+            var used = usages.Select(u => u.UsedId).ToHashSet();
+            if (updates.Any(u => used.Contains(u.Current.Id) && Retyped(u)))
+            {
+                return RuleViolation.Conflict("The type of a Question used by surveys can't be changed.");
+            }
+
+            if (used.Count > 0)
+            {
+                return RuleViolation.Conflict("The Department of a Question used by surveys can't be changed.");
+            }
         }
 
         // A null field keeps the current value, so the rules run on the values the row will have.

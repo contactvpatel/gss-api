@@ -80,7 +80,7 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
     }
 
     /// <summary>
-    /// Lists the surveys that use a question, to warn before changing it.
+    /// Lists the surveys that use a question, to warn before changing it. While any do, its type and department can't be changed.
     /// </summary>
     /// <param name="id">Question ID.</param>
     /// <returns>The surveys, or 404 if the question does not exist or is not in the caller's departments.</returns>
@@ -142,7 +142,7 @@ public class QuestionController(IQuestionService questionService, IDepartmentAcc
     /// </summary>
     /// <param name="id">Question ID.</param>
     /// <param name="updateDto">Update data.</param>
-    /// <returns>204, 400, 404 if the question or the new department is not in the caller's departments, or 409 for a duplicate question or a new type for a question used by surveys.</returns>
+    /// <returns>204, 400, 404 if the question or the new department is not in the caller's departments, or 409 for a duplicate question or a new type or department for a question used by surveys.</returns>
     [HttpPut("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Questions, AccessType.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
