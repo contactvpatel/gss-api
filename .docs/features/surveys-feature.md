@@ -30,7 +30,7 @@
 
 ## Overview
 
-This feature replaces the survey list and the seven steps (basic information, template, field rules, languages, schedule, owners and coverage) of the legacy MVC survey wizard, and adds wizard progress and publishing. A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one or two per row, adds rules that show or hide questions, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
+This feature replaces the survey list and the seven steps (basic information, template, field rules, languages, schedule, owners and coverage) of the legacy MVC survey wizard, and adds wizard progress and publishing. A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one to three per row, adds rules that show or hide questions, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
 
 ## Data Model
 
@@ -140,15 +140,15 @@ Each write to a survey's questions, rules, languages, schedule, owners, coverage
 
 ## Question Layout
 
-`PUT /surveys/{id}/layout` sends every row of the survey, first to last. A row has one or two `surveyTemplateIds` and an optional `sectionId`.
+`PUT /surveys/{id}/layout` sends every row of the survey, first to last. A row has one to three `surveyTemplateIds` and an optional `sectionId`.
 
 - The layout names each current question exactly once, else 409: the survey changed since it was loaded.
 - The rows of a section, including "no section", follow each other (400). A section the stored order already splits (the legacy app orders without regard to sections) may stay split, but not into more parts.
 - A section is an active section of the department, or the one the question already has (400).
 
-Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `SectionId`, and `LayoutRow`: the row number for both questions of a two-question row, null otherwise. Only changed rows are written.
+Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `SectionId`, and `LayoutRow`: the row number for every question of a row of two or three, null otherwise. Only changed rows are written.
 
-Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Two consecutive questions share a row when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the legacy app cannot produce a row wider than two.
+Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Consecutive questions share a row, up to three, when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the legacy app cannot produce a row wider than three.
 
 Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job.
 

@@ -37,10 +37,17 @@ public class SurveyLayoutTests
     }
 
     [Fact]
-    public void ToRows_ThreeSharingARow_NeverExceedsTwo()
+    public void ToRows_ThreeSharingARow_IsOneRow()
     {
         Ids(SurveyLayout.ToRows([T(1, 1, 1), T(2, 2, 1), T(3, 3, 1)]))
-            .Should().BeEquivalentTo(new int[][] { [1, 2], [3] }, o => o.WithStrictOrdering());
+            .Should().BeEquivalentTo(new int[][] { [1, 2, 3] }, o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void ToRows_FourSharingARow_NeverExceedsThree()
+    {
+        Ids(SurveyLayout.ToRows([T(1, 1, 1), T(2, 2, 1), T(3, 3, 1), T(4, 4, 1)]))
+            .Should().BeEquivalentTo(new int[][] { [1, 2, 3], [4] }, o => o.WithStrictOrdering());
     }
 
     [Theory]
@@ -109,14 +116,28 @@ public class SurveyLayoutTests
     }
 
     [Fact]
-    public void Apply_NumbersOrderAcrossTheSurvey_AndMarksOnlyPairs()
+    public void Apply_NumbersOrderAcrossTheSurvey_AndMarksOnlySharedRows()
     {
-        SurveyTemplate[] current = [T(1, 1), T(2, 2), T(3, 3)];
+        SurveyTemplate[] current = [T(1, 1), T(2, 2), T(3, 3), T(4, 4), T(5, 5), T(6, 6)];
 
-        SurveyLayout.Apply(Layout((1, [3]), (2, [2, 1])), current);
+        SurveyLayout.Apply(Layout((1, [3]), (2, [2, 1]), (2, [4, 5, 6])), current);
 
         current.Select(t => (t.SurveyTemplateId, t.QuestionOrder, t.LayoutRow, t.SectionId))
-            .Should().Equal(new (int, int, int?, int?)[] { (1, 3, 2, 2), (2, 2, 2, 2), (3, 1, null, 1) });
+            .Should().Equal(new (int, int, int?, int?)[]
+            {
+                (1, 3, 2, 2), (2, 2, 2, 2), (3, 1, null, 1), (4, 4, 3, 2), (5, 5, 3, 2), (6, 6, 3, 2)
+            });
+    }
+
+    [Fact]
+    public void Apply_ThenToRows_ReadsTheSameRows()
+    {
+        SurveyTemplate[] current = [T(1, 1), T(2, 2), T(3, 3), T(4, 4), T(5, 5), T(6, 6)];
+
+        SurveyLayout.Apply(Layout((1, [1, 2, 3]), (1, [4]), (1, [5, 6])), current);
+
+        Ids(SurveyLayout.ToRows(current))
+            .Should().BeEquivalentTo(new int[][] { [1, 2, 3], [4], [5, 6] }, o => o.WithStrictOrdering());
     }
 
     [Fact]

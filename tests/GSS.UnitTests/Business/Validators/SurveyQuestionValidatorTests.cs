@@ -67,10 +67,10 @@ public class SurveyQuestionValidatorTests
     }
 
     [Fact]
-    public void Layout_AcceptsNoRows_AndRowsOfOneOrTwo()
+    public void Layout_AcceptsNoRows_AndRowsOfOneToThree()
     {
         _layout.Validate(new SurveyLayoutDto()).IsValid.Should().BeTrue();
-        _layout.Validate(Layout(Row(null, 1), Row(3, 2, 3))).IsValid.Should().BeTrue();
+        _layout.Validate(Layout(Row(null, 1), Row(3, 2, 3), Row(3, 4, 5, 6))).IsValid.Should().BeTrue();
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class SurveyQuestionValidatorTests
         _layout.Validate(Layout(Row(null, 1), null!)).IsValid.Should().BeFalse();
         _layout.Validate(Layout(new SurveyLayoutRowDto { SurveyTemplateIds = null! })).IsValid.Should().BeFalse();
         _layout.Validate(Layout(Row(null))).IsValid.Should().BeFalse();
-        _layout.Validate(Layout(Row(null, 1, 2, 3))).IsValid.Should().BeFalse();
+        _layout.Validate(Layout(Row(null, 1, 2, 3, 4))).IsValid.Should().BeFalse();
         _layout.Validate(Layout(Row(null, 0))).IsValid.Should().BeFalse();
         _layout.Validate(Layout(Row(0, 1))).IsValid.Should().BeFalse();
     }

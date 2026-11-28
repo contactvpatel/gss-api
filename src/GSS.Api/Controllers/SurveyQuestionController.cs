@@ -10,7 +10,7 @@ namespace GSS.Api.Controllers;
 
 /// <summary>
 /// Builds a survey's question list: pick questions from the question bank, set each one's options and arrange them one
-/// or two per row. Questions and responses themselves are managed through their own endpoints. A survey of a department
+/// to three per row. Questions and responses themselves are managed through their own endpoints. A survey of a department
 /// the caller can't manage is answered like a missing one (404).
 /// </summary>
 [ApiController]

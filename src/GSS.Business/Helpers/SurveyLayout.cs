@@ -5,16 +5,18 @@ using GSS.Core.Entities;
 namespace GSS.Business.Helpers;
 
 /// <summary>
-/// How a survey's questions form rows of one or two, and what a saved layout may look like. Stored as
+/// How a survey's questions form rows of one to <see cref="MaxQuestionsPerRow"/>, and what a saved layout may look like. Stored as
 /// <c>QuestionOrder</c> (across the survey), <c>SectionId</c> and <c>LayoutRow</c>; a section has no order of its own.
 /// </summary>
 public static class SurveyLayout
 {
-    private const int MaxQuestionsPerRow = 2;
+    /// <summary>Most questions shown side by side.</summary>
+    public const int MaxQuestionsPerRow = 3;
 
     /// <summary>
     /// The rows of the templates, in survey order. Tolerates legacy data and legacy edits: a question joins the row
-    /// before it only when that row holds one question with the same non-null <c>LayoutRow</c> and the same section.
+    /// before it only when that row is not full and its questions have the same non-null <c>LayoutRow</c> and the same
+    /// section.
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<SurveyTemplate>> ToRows(IReadOnlyList<SurveyTemplate> templates)
     {
@@ -41,7 +43,7 @@ public static class SurveyLayout
     }
 
     /// <summary>
-    /// What is wrong with a layout (rows of one or two, already validated), or null: it names each of the survey's
+    /// What is wrong with a layout (row sizes already validated), or null: it names each of the survey's
     /// questions exactly once (else the survey changed meanwhile), keeps a section's rows together (a section already
     /// split in the stored order, as the legacy app can leave it, may stay split but not into more parts), and uses a
     /// section of the department or the one its questions already have.
@@ -93,7 +95,7 @@ public static class SurveyLayout
         for (int i = 0; i < layout.Rows.Count; i++)
         {
             var row = layout.Rows[i];
-            int? layoutRow = row.SurveyTemplateIds.Count == MaxQuestionsPerRow ? i + 1 : null;
+            int? layoutRow = row.SurveyTemplateIds.Count > 1 ? i + 1 : null;
             foreach (int id in row.SurveyTemplateIds)
             {
                 var template = byId[id];

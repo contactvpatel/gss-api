@@ -29,7 +29,7 @@ public sealed record SurveyQuestionDto
     /// <summary>Remarks.</summary>
     public string? Remarks { get; init; }
 
-    /// <summary>Row on the survey, starting at 1; two questions with the same row are shown side by side.</summary>
+    /// <summary>Row on the survey, starting at 1; questions with the same row are shown side by side.</summary>
     public int Row { get; init; }
 
     /// <summary>Answer options, in display order.</summary>
