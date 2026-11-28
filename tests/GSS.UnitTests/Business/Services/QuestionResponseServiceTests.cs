@@ -23,6 +23,9 @@ public class QuestionResponseServiceTests
     private readonly Mock<IResponseRepository> _responses = new();
     private readonly QuestionResponseService _service;
 
+    /// <summary>The surveys that hold the questions' responses; tests add to it.</summary>
+    private readonly List<SurveyUsage> _usages = [];
+
     public QuestionResponseServiceTests()
     {
         // Active transaction: the operation runs inline and the owner (not under test) decides its fate.
@@ -47,6 +50,9 @@ public class QuestionResponseServiceTests
             new Response { ResponseId = 12, DepartmentId = 30, Name = "N/A" }
         ]);
         _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _links.Setup(l => l.UpdateRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _links.Setup(l => l.GetSurveyUsagesAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => _usages.Where(u => u.UsedId == id).ToList());
         _questions.Setup(q => q.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             new Question { QuestionId = 5, Name = "Pick one", DepartmentId = 30, QuestionTypeId = DropDownType },
@@ -156,6 +162,88 @@ public class QuestionResponseServiceTests
         _links.Verify(l => l.DeleteRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(new[] { 10 })]
+    [InlineData(new[] { 10, 12 })]
+    public async Task UpdateAsync_RemovingAResponseOfAQuestionSurveysUse_IsAConflict_AndWritesNothing(int[] sent)
+    {
+        Links(10, 11);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = sent });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("Responses of a Question that surveys use can't be removed.");
+        VerifyNothingWritten();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_AddingAndReorderingForAQuestionSurveysUse_IsSaved()
+    {
+        Links(10, 11);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [11, 10, 12] });
+
+        result.IsSuccess.Should().BeTrue();
+        _links.Verify(l => l.AddRangeAsync(
+            It.Is<IReadOnlyList<QuestionResponse>>(x => x.Count == 1 && x[0].ResponseId == 12), It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(l => l.DeleteRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ALinkToAResponseThatIsGone_DoesNotBlockTheSave()
+    {
+        // 99 is no active response of the department: the caller is never shown it, so cannot send it back.
+        Links(10, 99);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [10, 12] });
+
+        result.IsSuccess.Should().BeTrue();
+        _links.Verify(l => l.DeleteRangeAsync(
+            It.Is<IReadOnlyList<QuestionResponse>>(x => x.Count == 1 && x[0].ResponseId == 99), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_OfAQuestionSurveysUse_IsAConflict()
+    {
+        Links(10);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.DeleteAsync(5);
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("Responses of a Question that surveys use can't be removed.");
+        VerifyNothingWritten();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_OfOnlyLinksToResponsesThatAreGone_Succeeds()
+    {
+        Links(99);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        (await _service.DeleteAsync(5)).IsSuccess.Should().BeTrue();
+
+        _links.Verify(l => l.DeleteRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSurveysAsync_NamesTheSurveysOfTheDepartments_AndCountsTheRest()
+    {
+        _usages.AddRange(
+        [
+            Usage(surveyId: 1, "Health", department: 30, isActive: true),
+            Usage(surveyId: 2, "Elsewhere", department: 99)
+        ]);
+
+        var result = await _service.GetSurveysAsync(5, [30]);
+
+        result.Surveys.Select(s => (s.SurveyId, s.Name, s.IsActive)).Should().Equal((1, "Health", true));
+        result.OtherSurveyCount.Should().Be(1);
+    }
+
     [Fact]
     public async Task GetByDepartmentsAsync_GroupsLinksPerQuestion_InDisplayOrder()
     {
@@ -172,5 +260,31 @@ public class QuestionResponseServiceTests
         result[0].Should().Match<QuestionResponseDto>(d => d.QuestionId == 5 && d.Question == "Pick one" && d.QuestionType == "Drop Down"
             && d.DepartmentId == 30 && d.ResponseIds.SequenceEqual(new[] { 11, 10 }) && d.ResponseNames.SequenceEqual(new[] { "No", "Yes" }));
         result[1].ResponseNames.Should().Equal("N/A");
+    }
+
+    /// <summary>Question 5 offers the responses, in this order.</summary>
+    private void Links(params int[] responseIds)
+    {
+        _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(
+            () => [.. responseIds.Select((id, i) => new QuestionResponse { QuestionResponseId = i + 1, QuestionId = 5, ResponseId = id, DisplayOrder = i + 1 })]);
+    }
+
+    private void VerifyNothingWritten()
+    {
+        _links.Verify(l => l.DeleteRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _links.Verify(l => l.UpdateRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _links.Verify(l => l.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static SurveyUsage Usage(int surveyId, string name, int department, bool isActive = false)
+    {
+        return new SurveyUsage
+        {
+            UsedId = 5,
+            SurveyId = surveyId,
+            SurveyName = name,
+            DepartmentId = department,
+            IsActive = isActive
+        };
     }
 }

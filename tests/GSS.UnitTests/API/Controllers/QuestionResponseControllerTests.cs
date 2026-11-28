@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GSS.Api.Authorization;
 using GSS.Api.Controllers;
+using GSS.Api.Models;
 using GSS.Business.DTOs;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
@@ -66,6 +67,28 @@ public class QuestionResponseControllerTests
         var result = await _controller.Create(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [1] }, CancellationToken.None);
 
         result.Result.Should().BeOfType<ConflictObjectResult>();
+    }
+
+    [Fact]
+    public async Task GetSurveys_ScopesTheNamesToTheCallersDepartments()
+    {
+        UsingSurveysDto usage = new() { OtherSurveyCount = 2 };
+        _questions.Setup(q => q.IsInDepartmentsAsync(5, It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _service.Setup(s => s.GetSurveysAsync(5, new[] { 30, 40 }, It.IsAny<CancellationToken>())).ReturnsAsync(usage);
+
+        var result = await _controller.GetSurveys(5, CancellationToken.None);
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        ok.Value.Should().BeOfType<Response<UsingSurveysDto>>().Which.Data.Should().BeSameAs(usage);
+    }
+
+    [Fact]
+    public async Task GetSurveys_OfAQuestionNotTheCallers_Is404()
+    {
+        var result = await _controller.GetSurveys(5, CancellationToken.None);
+
+        result.Result.Should().BeOfType<NotFoundObjectResult>();
+        _service.Verify(s => s.GetSurveysAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

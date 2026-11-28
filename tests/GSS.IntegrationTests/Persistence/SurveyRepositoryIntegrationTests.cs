@@ -366,6 +366,40 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
     }
 
     [Fact]
+    public async Task QuestionResponseUsages_CoverSurveysTheQuestionIsOn_AndOnesWithCollectedAnswers()
+    {
+        var seed = await ArrangeAsync();
+        Survey asking = NewSurvey(seed, "Asking", DepartmentA);
+        asking.IsActive = true;
+        Survey answered = NewSurvey(seed, "Answered", DepartmentB);
+        Survey dropped = NewSurvey(seed, "Dropped", DepartmentA);
+        Survey withdrawn = NewSurvey(seed, "Withdrawn", DepartmentA);
+        Survey removed = NewSurvey(seed, "Removed", DepartmentA);
+        await seed.Repository.AddRangeAsync([asking, answered, dropped, withdrawn, removed]);
+        int question = await InsertQuestionAsync("asked", DepartmentA);
+        int other = await InsertQuestionAsync("other", DepartmentA);
+        int yes = await InsertResponseAsync("Yes", DepartmentA);
+        await InsertTemplateAsync(asking.Id, question, isDeleted: false);
+        await InsertTemplateAsync(asking.Id, question, isDeleted: false);
+        await InsertTemplateAsync(answered.Id, question, isDeleted: true);
+        await InsertAnswerAsync(answered.Id, question, yes);
+        await InsertTemplateAsync(dropped.Id, question, isDeleted: true);
+        await InsertAnswerAsync(dropped.Id, other, yes);
+        await InsertTemplateAsync(withdrawn.Id, question, isDeleted: true);
+        await InsertAnswerAsync(withdrawn.Id, question, yes, isDeleted: true);
+        await InsertTemplateAsync(removed.Id, question, isDeleted: false);
+        await seed.Repository.DeleteAsync(removed);
+        var links = fixture.CreateRepository<QuestionResponseRepository>();
+
+        var usages = await links.GetSurveyUsagesAsync(question);
+
+        usages.Select(u => (u.UsedId, u.SurveyId, u.SurveyName, u.DepartmentId, u.IsActive)).Should().Equal(
+            (question, answered.Id, "Answered", DepartmentB, false),
+            (question, asking.Id, "Asking", DepartmentA, true));
+        (await links.GetSurveyUsagesAsync(other)).Should().BeEmpty("it is on no survey");
+    }
+
+    [Fact]
     public async Task LockAsync_SecondTransactionWaits()
     {
         var seed = await ArrangeAsync();

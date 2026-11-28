@@ -131,7 +131,6 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 - **No database uniqueness**: the unique-name rule is checked in the service; two concurrent creates can both pass.
 - **The guards are not atomic**: a question linked, or put on a survey, between the check and the write is not caught.
 - **The legacy app has no such lock**: it can still rename a response that surveys use.
-- **Unlinking is not guarded**: a response can still be taken off a question that surveys use (the question-responses slice); the response stays locked once that question has answers.
 - **`dbo.Response` has no index on `DepartmentId`** (legacy table); add one with a migration if the table grows (see [database-indexing-guidelines.md](../standards/database-indexing-guidelines.md)).
 - **Single-checkbox options are created by the question slice**: creating a `Single Checkbox` question adds `Checked` and `Unchecked` responses through the repository, not through this service, so the unique-name rule is applied there by reusing an existing active response of that name.
 

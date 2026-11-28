@@ -24,7 +24,7 @@ A question of an option-based type (drop down, radio buttons, checkboxes, rating
 
 ## Data Model
 
-The feature uses the existing `dbo.QuestionResponse` table (migration `GSS-002`); it adds no migration.
+The feature uses the existing `dbo.QuestionResponse` table (migration `GSS-002`); it adds no migration. It reads `dbo.SurveyTemplate`, `dbo.Survey` and the collected answers to find the surveys that use a question.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -45,8 +45,9 @@ All routes are versioned (`api/v{version}/question-responses`) and return the `R
 | `GET /question-responses` | View | 200, one entry per question that has responses (`[]` if none); `[ClientCache]` | 403 |
 | `GET /question-responses/{questionId}` | View | 200; `[ClientCache]` | 403, 404 |
 | `POST /question-responses` | Create | 201 with `Location`; `[Idempotent]` | 400, 403, 404, 409 |
-| `PUT /question-responses/{questionId}` | Update | 204 | 400, 403, 404 |
-| `DELETE /question-responses/{questionId}` | Delete | 204 (also when the question has none) | 403, 404 |
+| `GET /question-responses/{questionId}/surveys` | View | 200 with `surveys` (`surveyId`, `name`, `isActive`) and `otherSurveyCount`; `[ClientCache]` | 403, 404 |
+| `PUT /question-responses/{questionId}` | Update | 204 | 400, 403, 404, 409 |
+| `DELETE /question-responses/{questionId}` | Delete | 204 (also when the question has none) | 403, 404, 409 |
 
 `POST` assigns responses to a question that has none; `PUT` replaces the complete list of a question that has some. Both take `responseIds` in display order.
 
@@ -60,6 +61,8 @@ Enforced in `QuestionResponseService`:
 - **Same department**: every response must be an active response of the question's own department, else 400 naming the IDs.
 - **Create only once**: a question that already has responses answers 409; use `PUT`.
 - **Update replaces the set**: in one transaction, responses left out are soft-deleted, kept ones get their new `DisplayOrder`, new ones are added. A question without responses answers 404 on `PUT`.
+- **A used question keeps its responses** (update, delete): a non-deleted survey uses a question when the question is on it, or when it has collected answers to the question (even after the survey question was removed). While any survey does, a `PUT` that leaves out a response and a `DELETE` answer 409 and write nothing. Adding and reordering stay allowed, and an added response is kept like the others once saved. A link to a response that is no longer active is never shown, so it does not count: a `PUT` drops it as before. Taking the question off every survey that holds no answers to it frees the list.
+- **Surveys listing**: `GET /question-responses/{questionId}/surveys` names the surveys of the caller's manageable departments and only counts the others.
 - **Validation** (`CreateQuestionResponseDtoValidator`, `UpdateQuestionResponseDtoValidator`, `ResponseIdsValidator`): `QuestionId > 0` on create; `responseIds` has 1 to 200 positive IDs without repeats.
 
 A `Single Checkbox` question gets its two fixed options when it is created ([questions-feature.md](questions-feature.md)); it can still be changed here, but the UI does not offer it when creating.
@@ -122,8 +125,8 @@ The service does not extend `EntityServiceBase`: the resource is a replaceable l
 
 ## Testing
 
-- Unit: `QuestionResponseServiceTests` (create, replace, delete, type and department rules) and `QuestionResponseControllerTests` (department scoping and result mapping).
-- There is no repository integration test for question responses yet.
+- Unit: `QuestionResponseServiceTests` (create, replace, delete, type, department and survey-use rules) and `QuestionResponseControllerTests` (department scoping and result mapping).
+- Integration: `QuestionResponseUsages_CoverSurveysTheQuestionIsOn_AndOnesWithCollectedAnswers` in `SurveyRepositoryIntegrationTests` covers the usage query; the other reads have no integration test.
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 
@@ -131,7 +134,8 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 
 - **Concurrent writes are last write wins**: two `PUT`s of the same question run one after the other, but nothing detects that the list changed between a client's read and its write.
 - **No database uniqueness**: `(QuestionId, ResponseId)` is not unique; the service never adds a duplicate, but two concurrent `POST`s can both pass the "has none" check.
-- **Responses are not checked against survey use**: unassigning a response from a question that surveys already use is allowed.
+- **The survey check is not atomic**: a question put on a survey between the check and the write is not caught.
+- **The legacy app has no such rule**: it can still unassign a response of a used question.
 
 ## References
 

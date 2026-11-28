@@ -69,6 +69,32 @@ public class QuestionResponseController(
     }
 
     /// <summary>
+    /// Lists the surveys that hold a question's responses. While any do, its responses can't be removed.
+    /// </summary>
+    /// <param name="questionId">Question ID.</param>
+    /// <returns>The surveys, or 404 if the question is not in the caller's departments.</returns>
+    [HttpGet("{questionId:int:min(1)}/surveys")]
+    [ClientCache]
+    [AsmAuthorize(ModuleCode.QuestionsResponses, AccessType.View)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Response<UsingSurveysDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Response<UsingSurveysDto>>> GetSurveys([FromRoute] int questionId, CancellationToken cancellationToken)
+    {
+        if (await GetScopeAsync(cancellationToken) is not { } scope)
+        {
+            return AccessDenied<UsingSurveysDto>();
+        }
+
+        if (!await questionService.IsInDepartmentsAsync(questionId, scope.ManageableDepartmentIds, cancellationToken))
+        {
+            return HandleNotFound<UsingSurveysDto>(EntityName, "ID", questionId);
+        }
+
+        var surveys = await questionResponseService.GetSurveysAsync(questionId, scope.ManageableDepartmentIds, cancellationToken);
+        return OkResponse(surveys, "Question response surveys retrieved successfully");
+    }
+
+    /// <summary>
     /// Assigns responses to a question that has none.
     /// </summary>
     /// <param name="createDto">The question and its responses in display order.</param>
@@ -105,7 +131,7 @@ public class QuestionResponseController(
     /// </summary>
     /// <param name="questionId">Question ID.</param>
     /// <param name="updateDto">The responses in display order.</param>
-    /// <returns>204, 400, or 404 if the question is not in the caller's departments or has no responses yet.</returns>
+    /// <returns>204, 400, 404 if the question is not in the caller's departments or has no responses yet, or 409 if the list leaves out a response of a question that surveys use.</returns>
     [HttpPut("{questionId:int:min(1)}")]
     [AsmAuthorize(ModuleCode.QuestionsResponses, AccessType.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -135,11 +161,12 @@ public class QuestionResponseController(
     /// Unassigns every response of a question; the responses themselves stay.
     /// </summary>
     /// <param name="questionId">Question ID.</param>
-    /// <returns>204 (also when the question had none), or 404 if the question is not in the caller's departments.</returns>
+    /// <returns>204 (also when the question had none), 404 if the question is not in the caller's departments, or 409 if surveys use the question.</returns>
     [HttpDelete("{questionId:int:min(1)}")]
     [AsmAuthorize(ModuleCode.QuestionsResponses, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Response<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete([FromRoute] int questionId, CancellationToken cancellationToken)
     {
         if (await GetScopeAsync(cancellationToken) is not { } scope)

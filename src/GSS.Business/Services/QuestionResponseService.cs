@@ -12,7 +12,8 @@ namespace GSS.Business.Services;
 
 /// <summary>
 /// Answer options of a question: only option-based question types take responses, and every response must be an
-/// active one of the question's own department. A write replaces the whole set in one transaction.
+/// active one of the question's own department. A write replaces the whole set in one transaction. A question that
+/// surveys use keeps the responses it has.
 /// </summary>
 public class QuestionResponseService(
     IQuestionResponseRepository questionResponseRepository,
@@ -22,6 +23,8 @@ public class QuestionResponseService(
     ILogger<QuestionResponseService> logger)
     : IQuestionResponseService
 {
+    private const string KeptBySurveys = "Responses of a Question that surveys use can't be removed.";
+
     /// <summary>Question types that offer a list of responses (names of the <c>QuestionTypeId</c> codes).</summary>
     public static readonly IReadOnlyList<string> OptionTypeNames =
     [
@@ -71,7 +74,7 @@ public class QuestionResponseService(
     {
         ArgumentNullException.ThrowIfNull(createDto);
 
-        var rejection = await CheckAsync(createDto.QuestionId, createDto.ResponseIds, cancellationToken).ConfigureAwait(false);
+        var (rejection, _) = await CheckAsync(createDto.QuestionId, createDto.ResponseIds, cancellationToken).ConfigureAwait(false);
         if (rejection is not null)
         {
             return rejection.Value;
@@ -99,7 +102,7 @@ public class QuestionResponseService(
     {
         ArgumentNullException.ThrowIfNull(updateDto);
 
-        var rejection = await CheckAsync(questionId, updateDto.ResponseIds, cancellationToken).ConfigureAwait(false);
+        var (rejection, active) = await CheckAsync(questionId, updateDto.ResponseIds, cancellationToken).ConfigureAwait(false);
         if (rejection is not null)
         {
             return rejection.Value;
@@ -131,7 +134,13 @@ public class QuestionResponseService(
                     }
                 }
 
-                // What is left in the dictionary was not sent: unassign it.
+                // What is left in the dictionary was not sent: unassign it. A link to a response that is gone is never
+                // shown, so a caller cannot send it back; dropping it takes nothing from a survey.
+                if (byResponse.Keys.Any(active.Contains) && await IsUsedBySurveysAsync(questionId, ct).ConfigureAwait(false))
+                {
+                    return Result<QuestionResponseDto>.Conflict(KeptBySurveys);
+                }
+
                 if (byResponse.Count > 0)
                 {
                     await questionResponseRepository.DeleteRangeAsync([.. byResponse.Values], ct).ConfigureAwait(false);
@@ -155,11 +164,30 @@ public class QuestionResponseService(
     }
 
     /// <inheritdoc />
+    public async Task<UsingSurveysDto> GetSurveysAsync(
+        int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(departmentIds);
+
+        var usages = await questionResponseRepository.GetSurveyUsagesAsync(questionId, cancellationToken).ConfigureAwait(false);
+        return SurveyUsages.ForCaller(usages, departmentIds);
+    }
+
+    /// <inheritdoc />
     public async Task<Result<int>> DeleteAsync(int questionId, CancellationToken cancellationToken = default)
     {
         var current = await questionResponseRepository.GetByQuestionAsync(questionId, cancellationToken).ConfigureAwait(false);
         if (current.Count > 0)
         {
+            if (await IsUsedBySurveysAsync(questionId, cancellationToken).ConfigureAwait(false))
+            {
+                var shown = await GetByQuestionAsync(questionId, cancellationToken).ConfigureAwait(false);
+                if (shown.IsSuccess && shown.Value!.ResponseIds.Count > 0)
+                {
+                    return Result<int>.Conflict(KeptBySurveys);
+                }
+            }
+
             await questionResponseRepository.DeleteRangeAsync(current, cancellationToken).ConfigureAwait(false);
             logger.LogInformation("Question {QuestionId} Responses removed, was {Count}", questionId, current.Count);
         }
@@ -167,31 +195,38 @@ public class QuestionResponseService(
         return Result<int>.Success(questionId);
     }
 
+    private async Task<bool> IsUsedBySurveysAsync(int questionId, CancellationToken cancellationToken)
+    {
+        return (await questionResponseRepository.GetSurveyUsagesAsync(questionId, cancellationToken).ConfigureAwait(false)).Count > 0;
+    }
+
     /// <summary>
     /// The rules of a write: the question exists and takes options (400 otherwise), and each response is an active one of
-    /// its department (400). Null when the write may go ahead.
+    /// its department (400). No rejection when the write may go ahead; then also the department's active response IDs.
     /// </summary>
-    private async Task<Result<QuestionResponseDto>?> CheckAsync(int questionId, IReadOnlyList<int> responseIds, CancellationToken cancellationToken)
+    private async Task<(Result<QuestionResponseDto>? Rejection, IReadOnlySet<int> Active)> CheckAsync(
+        int questionId, IReadOnlyList<int> responseIds, CancellationToken cancellationToken)
     {
+        HashSet<int> known = [];
         var question = await questionRepository.GetByIdAsync(questionId, cancellationToken).ConfigureAwait(false);
         if (question is null)
         {
-            return Result<QuestionResponseDto>.NotFound();
+            return (Result<QuestionResponseDto>.NotFound(), known);
         }
 
         var types = await questionRepository.GetQuestionTypesAsync(cancellationToken).ConfigureAwait(false);
         var type = types.FirstOrDefault(t => t.CodeId == question.QuestionTypeId);
         if (type is null || !OptionTypeNames.Contains(type.Name, StringComparer.OrdinalIgnoreCase))
         {
-            return Result<QuestionResponseDto>.Failure($"Question type '{type?.Name}' does not take Responses.");
+            return (Result<QuestionResponseDto>.Failure($"Question type '{type?.Name}' does not take Responses."), known);
         }
 
         var departmentResponses = await responseRepository.GetByDepartmentsAsync([question.DepartmentId], cancellationToken).ConfigureAwait(false);
-        var known = departmentResponses.Select(r => r.ResponseId).ToHashSet();
+        known.UnionWith(departmentResponses.Select(r => r.ResponseId));
         var unknown = responseIds.Where(id => !known.Contains(id)).ToList();
         return unknown.Count == 0
-            ? null
-            : Result<QuestionResponseDto>.Failure($"Responses {string.Join(", ", unknown)} do not exist in the Question's Department.");
+            ? (null, known)
+            : (Result<QuestionResponseDto>.Failure($"Responses {string.Join(", ", unknown)} do not exist in the Question's Department."), known);
     }
 
     private static List<QuestionResponse> NewLinks(int questionId, IReadOnlyList<int> responseIds)
