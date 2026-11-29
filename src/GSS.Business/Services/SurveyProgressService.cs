@@ -20,6 +20,7 @@ public class SurveyProgressService(
     ISurveyFieldRuleRepository ruleRepository,
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
+    ISurveyDesignRepository designRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyProgressService> logger)
     : ISurveyProgressService
@@ -109,6 +110,8 @@ public class SurveyProgressService(
             ? await surveyRepository.GetStepCountsAsync(survey.Id, cancellationToken).ConfigureAwait(false)
             : null;
 
+        bool designSaved = await designRepository.GetBySurveyAsync(survey.Id, cancellationToken).ConfigureAwait(false) is not null;
+
         SurveyStepDto[] steps =
         [
             Step("basicInfo", Issue(!subTypeActive, "The survey sub-type is no longer active in the survey's department.")),
@@ -120,7 +123,8 @@ public class SurveyProgressService(
                 nothingToDo: !survey.EnableMultiLanguage),
             ReportStep("schedule", counts, c => c.Schedules == 0, "The survey has no schedule."),
             ReportStep("owners", counts, c => c.PrimaryOwners != 1, "The survey needs exactly one primary owner."),
-            ReportStep("coverage", counts, c => c.CoverageRows == 0, "The survey has no coverage.")
+            ReportStep("coverage", counts, c => c.CoverageRows == 0, "The survey has no coverage."),
+            DesignStep(designSaved)
         ];
 
         return new SurveyProgressDto
@@ -221,6 +225,19 @@ public class SurveyProgressService(
             BlocksPublishing = true,
             Status = issues.Count > 0 ? Incomplete : nothingToDo ? Optional : Complete,
             Issues = issues
+        };
+    }
+
+    /// <summary>The look of the survey: every survey has it, and it never blocks publishing (an unsaved design is the default one).</summary>
+    private static SurveyStepDto DesignStep(bool saved)
+    {
+        return new SurveyStepDto
+        {
+            Key = "design",
+            Applicable = true,
+            BlocksPublishing = false,
+            Status = saved ? Complete : Optional,
+            Issues = []
         };
     }
 

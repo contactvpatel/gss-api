@@ -26,6 +26,7 @@ public class SurveyCloneServiceTests
     private readonly Mock<ISurveyScheduleRepository> _schedules = new();
     private readonly Mock<ISurveyOwnerRepository> _owners = new();
     private readonly Mock<ISurveyEntityRepository> _coverage = new();
+    private readonly Mock<ISurveyDesignRepository> _designs = new();
 
     private readonly Survey _source = new()
     {
@@ -63,6 +64,8 @@ public class SurveyCloneServiceTests
     private readonly List<SurveySchedule> _addedSchedules = [];
     private readonly List<SurveyOwner> _addedOwners = [];
     private readonly List<SurveyEntity> _addedCoverage = [];
+    private SurveyDesign? _storedDesign;
+    private SurveyDesign? _addedDesign;
     private int _nextId = 1000;
     private readonly SurveyCloneService _service;
 
@@ -104,13 +107,21 @@ public class SurveyCloneServiceTests
         CaptureAdds<ISurveyScheduleRepository, SurveySchedule>(_schedules, _addedSchedules.AddRange);
         CaptureAdds<ISurveyOwnerRepository, SurveyOwner>(_owners, _addedOwners.AddRange);
         CaptureAdds<ISurveyEntityRepository, SurveyEntity>(_coverage, _addedCoverage.AddRange);
+        _designs.Setup(r => r.GetBySurveyAsync(SourceId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _storedDesign);
+        _designs.Setup(r => r.AddAsync(It.IsAny<SurveyDesign>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SurveyDesign design, CancellationToken _) =>
+            {
+                _addedDesign = design;
+                return design;
+            });
 
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
         _service = new SurveyCloneService(
             _surveys.Object, _templates.Object, _validations.Object, _rules.Object, _conditions.Object, _actions.Object,
-            _schedules.Object, _owners.Object, _coverage.Object, unitOfWork.Object, NullLogger<SurveyCloneService>.Instance);
+            _schedules.Object, _owners.Object, _coverage.Object, _designs.Object, unitOfWork.Object,
+            NullLogger<SurveyCloneService>.Instance);
     }
 
     [Fact]
@@ -221,6 +232,27 @@ public class SurveyCloneServiceTests
         _addedSchedules.Should().BeEmpty();
         _addedOwners.Should().BeEmpty();
         _addedCoverage.Should().BeEmpty();
+        _addedDesign.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CloneAsync_CopiesTheDesign()
+    {
+        _storedDesign = new SurveyDesign
+        {
+            SurveyDesignId = 91,
+            SurveyId = SourceId,
+            SurveyThemeId = 4,
+            OverridesJson = "{\"color.primary\":\"#A33A3A\"}",
+            ThankYouJson = "{\"heading\":\"Thanks\"}"
+        };
+
+        await CloneAsync();
+
+        _addedDesign.Should().NotBeNull();
+        (_addedDesign!.SurveyId, _addedDesign.SurveyThemeId, _addedDesign.OverridesJson, _addedDesign.ThankYouJson)
+            .Should().Be((CloneId, 4, _storedDesign.OverridesJson, _storedDesign.ThankYouJson));
+        _storedDesign.SurveyId.Should().Be(SourceId);
     }
 
     [Fact]

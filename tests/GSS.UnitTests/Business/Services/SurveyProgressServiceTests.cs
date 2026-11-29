@@ -26,6 +26,7 @@ public class SurveyProgressServiceTests
     private readonly Mock<ISurveyFieldRuleRepository> _rules = new();
     private readonly Mock<ISurveyFieldRuleConditionRepository> _conditions = new();
     private readonly Mock<ISurveyFieldRuleActionRepository> _actions = new();
+    private readonly Mock<ISurveyDesignRepository> _designs = new();
     private readonly SurveyProgressService _service;
 
     /// <summary>A survey ready to publish; tests break one thing.</summary>
@@ -73,7 +74,7 @@ public class SurveyProgressServiceTests
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
         _service = new SurveyProgressService(
-            _surveys.Object, _templates.Object, _rules.Object, _conditions.Object, _actions.Object, unitOfWork.Object,
+            _surveys.Object, _templates.Object, _rules.Object, _conditions.Object, _actions.Object, _designs.Object, unitOfWork.Object,
             NullLogger<SurveyProgressService>.Instance);
     }
 
@@ -100,7 +101,8 @@ public class SurveyProgressServiceTests
             ("languages", true, true, "optional"),
             ("schedule", false, false, "optional"),
             ("owners", false, false, "optional"),
-            ("coverage", false, false, "optional"));
+            ("coverage", false, false, "optional"),
+            ("design", true, false, "optional"));
         progress.Steps.SelectMany(s => s.Issues).Should().BeEmpty();
         _surveys.Verify(r => r.GetStepCountsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -256,7 +258,7 @@ public class SurveyProgressServiceTests
         var progress = (await _service.GetAsync(SurveyId)).Value;
 
         progress.CanPublish.Should().BeFalse();
-        progress.Steps.Skip(4).Select(s => (s.Key, s.Applicable, s.BlocksPublishing, s.Status, s.Issues.Single())).Should().Equal(
+        progress.Steps.Skip(4).Take(3).Select(s => (s.Key, s.Applicable, s.BlocksPublishing, s.Status, s.Issues.Single())).Should().Equal(
             ("schedule", true, true, "incomplete", "The survey has no schedule."),
             ("owners", true, true, "incomplete", "The survey needs exactly one primary owner."),
             ("coverage", true, true, "incomplete", "The survey has no coverage."));
@@ -375,6 +377,18 @@ public class SurveyProgressServiceTests
         progress.CanPublish.Should().BeFalse();
         (await _service.PublishAsync(SurveyId)).IsConflict.Should().BeTrue();
         VerifyNoWrite();
+    }
+
+    [Fact]
+    public async Task SavedDesign_IsComplete_AndNeverBlocks()
+    {
+        _designs.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SurveyDesign { SurveyDesignId = 1, SurveyId = SurveyId });
+
+        var step = await StepAsync("design");
+
+        (step.Applicable, step.BlocksPublishing, step.Status).Should().Be((true, false, "complete"));
+        step.Issues.Should().BeEmpty();
     }
 
     private async Task<SurveyStepDto> StepAsync(string key)

@@ -50,6 +50,8 @@ public static class DependencyInjection
         services.AddScoped<ISurveyCoverageService, SurveyCoverageService>();
         services.AddScoped<ISurveyCloneService, SurveyCloneService>();
         services.AddScoped<ISurveyAssignmentService, SurveyAssignmentService>();
+        services.AddScoped<ISurveyThemeService, SurveyThemeService>();
+        services.AddScoped<ISurveyDesignService, SurveyDesignService>();
 
         return services;
     }

@@ -12,7 +12,7 @@ namespace GSS.Business.Services;
 
 /// <summary>
 /// Copies a survey in one transaction, with the source locked: the survey as an inactive draft, its questions,
-/// validations, field rules, first schedule, owners and coverage. Stored values are copied without new validation, so
+/// validations, field rules, first schedule, owners, coverage and design. Stored values are copied without new validation, so
 /// any legacy survey can be copied.
 /// </summary>
 public class SurveyCloneService(
@@ -25,6 +25,7 @@ public class SurveyCloneService(
     ISurveyScheduleRepository scheduleRepository,
     ISurveyOwnerRepository ownerRepository,
     ISurveyEntityRepository entityRepository,
+    ISurveyDesignRepository designRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyCloneService> logger)
     : ISurveyCloneService
@@ -48,6 +49,7 @@ public class SurveyCloneService(
                 await CopyQuestionsAsync(surveyId, clone.Id, ct).ConfigureAwait(false);
                 await CopyRulesAsync(surveyId, clone.Id, ct).ConfigureAwait(false);
                 await CopyReportStepsAsync(surveyId, clone.Id, ct).ConfigureAwait(false);
+                await CopyDesignAsync(surveyId, clone.Id, ct).ConfigureAwait(false);
                 logger.LogInformation("Survey {SurveyId} cloned as {CloneSurveyId}", surveyId, clone.Id);
 
                 var detail = await surveyRepository.GetDetailAsync(clone.Id, ct).ConfigureAwait(false);
@@ -181,6 +183,25 @@ public class SurveyCloneService(
                     EntityId = e.EntityId
                 })
             ],
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The same theme, overrides and thank-you page; the copy stays in the source's department, so the theme is still available to it.</summary>
+    private async Task CopyDesignAsync(int sourceId, int cloneId, CancellationToken cancellationToken)
+    {
+        if (await designRepository.GetBySurveyAsync(sourceId, cancellationToken).ConfigureAwait(false) is not { } design)
+        {
+            return;
+        }
+
+        await designRepository.AddAsync(
+            new SurveyDesign
+            {
+                SurveyId = cloneId,
+                SurveyThemeId = design.SurveyThemeId,
+                OverridesJson = design.OverridesJson,
+                ThankYouJson = design.ThankYouJson
+            },
             cancellationToken).ConfigureAwait(false);
     }
 

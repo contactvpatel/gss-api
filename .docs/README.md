@@ -113,6 +113,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [responses-feature.md](features/responses-feature.md) | Responses feature: data model, endpoints, rules (unique name, delete guard, translations), department scoping, legacy-controller mapping. |
 | [sections-feature.md](features/sections-feature.md) | Sections feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
 | [survey-types-feature.md](features/survey-types-feature.md) | Survey Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
+| [survey-design-feature.md](features/survey-design-feature.md) | Survey Design feature: themes, the settings a survey changes, the thank-you page, locks, progress and clone. |
 | [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey Sub Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
 | [surveys-feature.md](features/surveys-feature.md) | Surveys feature: basic info, question bank, one-or-two-per-row layout, validations, field rules, languages, schedule, owners, coverage, publishing, clone, assignment, locking, legacy-controller mapping. |
 | [swagger-ui.md](guides/swagger-ui.md) | Swagger UI over the `Microsoft.AspNetCore.OpenApi` document: setup, CSP, version substitution. |

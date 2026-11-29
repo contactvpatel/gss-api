@@ -5,7 +5,7 @@ namespace GSS.Business.DTOs;
 /// </summary>
 public sealed record SurveyStepDto
 {
-    /// <summary>The step: basicInfo, questions, rules, languages, schedule, owners or coverage.</summary>
+    /// <summary>The step: basicInfo, questions, rules, languages, schedule, owners, coverage or design.</summary>
     public string Key { get; init; } = string.Empty;
 
     /// <summary>False for a step this survey does not have.</summary>

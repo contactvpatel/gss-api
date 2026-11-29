@@ -40,6 +40,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261128-100000-GSS-009-SurveyFieldRule-IsActive.sql", "0ca1ccfa8f8f0438ef2539e079e6f0fe9bf53242c71c94b24eb5876e35e469ac"),
         // A survey can show one section at a time: Survey.ShowSectionsAsSteps, default 0.
         ("Migrations.20261128-140000-GSS-010-Survey-ShowSectionsAsSteps.sql", "7210f52a9e55fda18531f61733c97feaa2a9cf84ebe782f9fd1af002bf07415f"),
+        // Survey design: dbo.SurveyTheme (with the Ocean and Garden GSS themes) and dbo.SurveyDesign.
+        ("Migrations.20261128-180000-GSS-011-Survey-Design.sql", "98ebdd0ec9b90fc6753fcd5d1a2e7a4201a9f395dff9ba36dca051f5b4350134"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

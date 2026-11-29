@@ -29,7 +29,7 @@ public class RepositorySqlTests
     {
         (var repositories, var violations) = Inspect(typeof(DapperRepositoryBase<>).Assembly.Location);
 
-        repositories.Should().BeEquivalentTo(["DapperRepositoryBase`1", "QuestionRepository", "QuestionResponseRepository", "RegularExpressionRepository", "ResponseRepository", "SectionRepository", "SurveyAssignmentOwnerRepository", "SurveyAssignmentRepository", "SurveyEntityRepository", "SurveyFieldRuleActionRepository", "SurveyFieldRuleConditionRepository", "SurveyFieldRuleRepository", "SurveyOccurrenceRepository", "SurveyOwnerRepository", "SurveyRepository", "SurveyScheduleRepository", "SurveySubTypeRepository", "SurveyTemplateRegularExpressionRepository", "SurveyTemplateRepository", "SurveyTypeRepository"],
+        repositories.Should().BeEquivalentTo(["DapperRepositoryBase`1", "QuestionRepository", "QuestionResponseRepository", "RegularExpressionRepository", "ResponseRepository", "SectionRepository", "SurveyAssignmentOwnerRepository", "SurveyAssignmentRepository", "SurveyDesignRepository", "SurveyEntityRepository", "SurveyFieldRuleActionRepository", "SurveyFieldRuleConditionRepository", "SurveyFieldRuleRepository", "SurveyOccurrenceRepository", "SurveyOwnerRepository", "SurveyRepository", "SurveyScheduleRepository", "SurveySubTypeRepository", "SurveyTemplateRegularExpressionRepository", "SurveyTemplateRepository", "SurveyThemeRepository", "SurveyTypeRepository"],
             "the repository base and each feature repository are inspected");
         violations.Should().BeEmpty(
             "a repository's SQL is built once per type and shared by every instance, so it must come from constants");
