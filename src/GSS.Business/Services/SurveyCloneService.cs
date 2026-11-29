@@ -198,7 +198,8 @@ public class SurveyCloneService(
             EnableMultiLanguage = source.EnableMultiLanguage,
             PrimaryLanguageId = source.PrimaryLanguageId,
             LanguageMetadata = source.LanguageMetadata,
-            AllowDeletedQuestionResponseInDataDump = source.AllowDeletedQuestionResponseInDataDump
+            AllowDeletedQuestionResponseInDataDump = source.AllowDeletedQuestionResponseInDataDump,
+            ShowSectionsAsSteps = source.ShowSectionsAsSteps
         };
     }
 }

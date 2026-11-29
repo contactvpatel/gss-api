@@ -40,7 +40,8 @@ public class SurveyCloneServiceTests
         EnableMultiLanguage = true,
         PrimaryLanguageId = 61,
         LanguageMetadata = "{\"gu\":{\"Name\":\"n\",\"Description\":\"d\"}}",
-        AllowDeletedQuestionResponseInDataDump = true
+        AllowDeletedQuestionResponseInDataDump = true,
+        ShowSectionsAsSteps = true
     };
 
     private readonly List<SurveyTemplate> _storedTemplates = [];

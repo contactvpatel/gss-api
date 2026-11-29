@@ -25,4 +25,7 @@ public sealed record UpdateSurveyDto
 
     /// <summary>True to keep answers to removed questions in data dumps.</summary>
     public bool? AllowDeletedQuestionResponseInDataDump { get; init; }
+
+    /// <summary>True to show one section at a time, with Back and Next; false to show every section on one page.</summary>
+    public bool? ShowSectionsAsSteps { get; init; }
 }

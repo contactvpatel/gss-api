@@ -48,6 +48,9 @@ public class Survey : EntityBase
     /// <summary>True when answers to removed questions stay in data dumps.</summary>
     public bool AllowDeletedQuestionResponseInDataDump { get; set; }
 
+    /// <summary>True to show one section at a time with Back and Next; false to show every section on one page.</summary>
+    public bool ShowSectionsAsSteps { get; set; }
+
     /// <summary>Survey type of the sub-type. Read-only: filled by joined reads, never written.</summary>
     public int? SurveyTypeId { get; set; }
 

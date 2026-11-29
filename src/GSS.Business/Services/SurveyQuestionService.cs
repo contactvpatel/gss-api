@@ -366,10 +366,10 @@ public class SurveyQuestionService(
         var validations = await validationRepository
             .GetByTemplatesAsync([.. templates.Select(t => t.Id)], cancellationToken)
             .ConfigureAwait(false);
-        var expressionNames = (await regularExpressionRepository
+        var expressions = (await regularExpressionRepository
                 .FindByIdsAsync([.. validations.Select(v => v.RegularExpressionId).Distinct()], cancellationToken)
                 .ConfigureAwait(false))
-            .ToDictionary(e => e.Id, e => e.Name);
+            .ToDictionary(e => e.Id);
         var validationsByTemplate = validations.ToLookup(v => v.SurveyTemplateId);
 
         return [.. SurveyLayout.ToRows(templates).SelectMany((row, index) => row.Select(t =>
@@ -391,7 +391,8 @@ public class SurveyQuestionService(
                 {
                     SurveyTemplateRegularExpressionId = v.Id,
                     RegularExpressionId = v.RegularExpressionId,
-                    Name = expressionNames.GetValueOrDefault(v.RegularExpressionId, string.Empty),
+                    Name = expressions.GetValueOrDefault(v.RegularExpressionId)?.Name ?? string.Empty,
+                    Pattern = expressions.GetValueOrDefault(v.RegularExpressionId)?.Pattern ?? string.Empty,
                     ValidationMessage = v.ValidationMessage
                 })]
             };

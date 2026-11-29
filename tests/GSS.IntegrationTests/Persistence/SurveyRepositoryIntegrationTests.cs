@@ -44,6 +44,7 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         survey.PrimaryLanguageId = 65;
         survey.LanguageMetadata = """{"gu":{"Name":"નિયમ"}}""";
         survey.AllowDeletedQuestionResponseInDataDump = true;
+        survey.ShowSectionsAsSteps = true;
 
         await seed.Repository.AddAsync(survey);
 
@@ -53,11 +54,29 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
 
         stored.Name = "Renamed";
         stored.AllowDeletedQuestionResponseInDataDump = false;
+        stored.ShowSectionsAsSteps = false;
         (await seed.Repository.UpdateAsync(stored)).Should().BeTrue();
 
         var updated = (await seed.Repository.GetByIdAsync(survey.SurveyId))!;
         updated.Name.Should().Be("Renamed");
         updated.AllowDeletedQuestionResponseInDataDump.Should().BeFalse();
+        updated.ShowSectionsAsSteps.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SurveyInsertedWithoutTheLayoutColumn_ShowsEverySectionAtOnce()
+    {
+        var seed = await ArrangeAsync();
+
+        // The legacy app and old pods during a rolling deploy insert without the column.
+        int id = await ScalarAsync<int>($@"
+            INSERT INTO [dbo].[Survey]
+                ([Name], [Description], [SurveySubTypeId], [DepartmentId], [SurveyAssignmentTypeId], [SurveyAnonymousTypeId],
+                 [IsActive], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            VALUES (N'Legacy', N'd', {seed.SubTypeA}, {DepartmentA}, {seed.AssignmentCode}, 62, 0, 0, 1, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS int)");
+
+        (await seed.Repository.GetByIdAsync(id))!.ShowSectionsAsSteps.Should().BeFalse();
     }
 
     [Theory]

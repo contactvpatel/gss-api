@@ -41,6 +41,9 @@ public sealed record SurveyDto
     /// <summary>True when answers to removed questions stay in data dumps.</summary>
     public bool AllowDeletedQuestionResponseInDataDump { get; init; }
 
+    /// <summary>True when the survey shows one section at a time, with Back and Next; false when it shows every section on one page.</summary>
+    public bool ShowSectionsAsSteps { get; init; }
+
     /// <summary>When the record was last changed (UTC).</summary>
     public DateTime LastUpdated { get; init; }
 }

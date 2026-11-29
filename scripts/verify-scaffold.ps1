@@ -86,7 +86,11 @@ $allowedSqlArtifacts = @(
     # Survey schedule, owner and coverage indexes.
     'src/GSS.Infrastructure/DbUp/Migrations/20261126-150000-GSS-007-Survey-Report-Step-Indexes.sql',
     # Survey assignment indexes.
-    'src/GSS.Infrastructure/DbUp/Migrations/20261126-180000-GSS-008-Survey-Assignment-Indexes.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261126-180000-GSS-008-Survey-Assignment-Indexes.sql',
+    # Field rule on/off column.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261128-100000-GSS-009-SurveyFieldRule-IsActive.sql',
+    # Survey layout column: one section at a time.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261128-140000-GSS-010-Survey-ShowSectionsAsSteps.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts

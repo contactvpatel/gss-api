@@ -125,7 +125,7 @@ public class SurveyQuestionServiceTests
         _options.Add(Option(8, 1, "Yes", 1));
         _storedLinks.Add(Link(201, 101, 71, "Digits only"));
         _storedLinks.Add(Link(202, 101, 72, "Gone"));
-        _activeExpressions.Add(new RegularExpression { RegularExpressionId = 71, Name = "digits" });
+        _activeExpressions.Add(new RegularExpression { RegularExpressionId = 71, Name = "digits", Pattern = "^[0-9]+$" });
 
         var question = (await _service.GetAsync(SurveyId)).Value.Single();
 
@@ -135,8 +135,8 @@ public class SurveyQuestionServiceTests
         question.Remarks.Should().Be("note");
         question.SectionId.Should().Be(12);
         question.Responses.Should().ContainSingle().Which.Name.Should().Be("Yes");
-        question.Validations.Select(v => (v.SurveyTemplateRegularExpressionId, v.RegularExpressionId, v.Name, v.ValidationMessage))
-            .Should().Equal((201, 71, "digits", "Digits only"), (202, 72, "", "Gone"));
+        question.Validations.Select(v => (v.SurveyTemplateRegularExpressionId, v.RegularExpressionId, v.Name, v.Pattern, v.ValidationMessage))
+            .Should().Equal((201, 71, "digits", "^[0-9]+$", "Digits only"), (202, 72, "", "", "Gone"));
     }
 
     [Fact]

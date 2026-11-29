@@ -34,11 +34,11 @@ This feature replaces the survey list and the seven steps (basic information, te
 
 ## Data Model
 
-The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns added by migrations `GSS-006` and `GSS-009`, and the indexes added by migrations `GSS-007` and `GSS-008`.
+The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns added by migrations `GSS-006`, `GSS-009` and `GSS-010`, and the indexes added by migrations `GSS-007` and `GSS-008`.
 
 | Table | Use |
 | --- | --- |
-| `Survey` | Basic information. `IsActive = 0` for a new survey. |
+| `Survey` | Basic information. `IsActive = 0` for a new survey. `ShowSectionsAsSteps bit NOT NULL DEFAULT 0` (new): 1 shows one section at a time with Back and Next, 0 every section on one page. |
 | `SurveyTemplate` | A question on a survey: `IsMandatory`, `Remarks` (`varchar(250)`), `SectionId`, `QuestionOrder`, and `LayoutRow int NULL` (new). |
 | `SurveyTemplateRegularExpression` | A validation of a survey question: expression and message. |
 | `Code`, `CodeGroup` | Picker values, matched by group name. |
@@ -126,7 +126,7 @@ Each write changes only its own columns (plus the audit columns), so it never pu
 
 | Write | Columns |
 | --- | --- |
-| Basic information | `Survey`: name, description, sub-type, department, assignment type, anonymity, data-dump flag (never `IsActive` or the language columns) |
+| Basic information | `Survey`: name, description, sub-type, department, assignment type, anonymity, data-dump flag, `ShowSectionsAsSteps` (never `IsActive` or the language columns) |
 | Question settings | `SurveyTemplate`: `IsMandatory`, `Remarks` |
 | Adding questions (rows moved down) | `SurveyTemplate`: `QuestionOrder` |
 | Layout | `SurveyTemplate`: `QuestionOrder`, `SectionId`, `LayoutRow` |
@@ -150,7 +150,7 @@ Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `Sec
 
 Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Consecutive questions share a row, up to three, when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the legacy app cannot produce a row wider than three.
 
-Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job.
+Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job. So is `ShowSectionsAsSteps`: each section (the questions without one form their own) is a step, in the order the sections appear, and the client shows one at a time with Back and Next.
 
 ## Field Rules
 
