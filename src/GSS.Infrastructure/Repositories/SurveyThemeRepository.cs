@@ -72,4 +72,17 @@ public sealed class SurveyThemeRepository(
             new { DepartmentIds = departmentIds },
             cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<bool> NameExistsAsync(
+        int departmentId, string name, int? exceptSurveyThemeId, CancellationToken cancellationToken = default)
+    {
+        var found = await QueryFirstOrDefaultAsync<int?>(
+            @"SELECT TOP (1) [SurveyThemeId] FROM [dbo].[SurveyTheme]
+              WHERE [DepartmentId] = @DepartmentId AND [Name] = @Name AND [IsDeleted] = 0
+                AND (@ExceptId IS NULL OR [SurveyThemeId] <> @ExceptId)",
+            new { DepartmentId = departmentId, Name = name, ExceptId = exceptSurveyThemeId },
+            cancellationToken).ConfigureAwait(false);
+        return found is not null;
+    }
 }

@@ -32,6 +32,7 @@ public partial class DocumentationTests
         "features/regular-expressions-feature.md",
         "features/responses-feature.md",
         "features/sections-feature.md",
+        "features/survey-design-feature.md",
         "features/survey-sub-types-feature.md",
         "features/survey-types-feature.md",
         "features/surveys-feature.md",

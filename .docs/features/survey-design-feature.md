@@ -23,11 +23,11 @@ The Design step of the survey wizard (before Review) sets how a survey looks: th
 
 A theme is a GSS theme (offered to every department) or one department's. The built-in **GSS default** theme lives in code (`SurveyThemeTokens.Defaults`), not in a row, so a survey whose design was never saved, or whose theme was deleted, still has a complete look.
 
-This is Phase 1 of the Survey Designer plan (gss-ui `docs/superpowers/plans/2026-11-28-survey-designer-plan.md`): storage, checks and endpoints. Department theme editing, image upload and the Advanced-level permission come in later phases (see [Known Limits](#known-limits)).
+This covers Phases 1 and 4 of the Survey Designer plan (gss-ui `docs/superpowers/plans/2026-11-28-survey-designer-plan.md`): storage, checks and endpoints for designs, department themes and design images. The separate ASM codes for themes and the Advanced level are left for later (see [Known Limits](#known-limits)).
 
 ## Data Model
 
-Migration `GSS-011` adds two tables.
+Migration `GSS-011` adds `dbo.SurveyTheme` and `dbo.SurveyDesign`; `GSS-012` adds `dbo.DesignAsset` and a unique theme name per department.
 
 **`dbo.SurveyTheme`**
 
@@ -41,7 +41,7 @@ Migration `GSS-011` adds two tables.
 | `Version` | `int` | Raised on each change of the theme. |
 | audit columns | `bit`, `datetime2(3)`, `int` | Soft delete and audit stamps. |
 
-Index `IX_SurveyTheme_DepartmentId` (`DepartmentId`, `Name`), filtered on `[IsDeleted] = 0`. The migration adds two GSS themes, **Ocean** and **Garden**, once each by name.
+Index `IX_SurveyTheme_DepartmentId` (`DepartmentId`, `Name`), filtered on `[IsDeleted] = 0`. `UX_SurveyTheme_DepartmentId_Name` (`GSS-012`) makes a name unique among a department's active themes; GSS themes are left out of it. `GSS-011` adds two GSS themes, **Ocean** and **Garden**, once each by name.
 
 **`dbo.SurveyDesign`**
 
@@ -56,6 +56,20 @@ Index `IX_SurveyTheme_DepartmentId` (`DepartmentId`, `Name`), filtered on `[IsDe
 
 The legacy `dbo.Survey` table is not changed.
 
+**`dbo.DesignAsset`**
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `DesignAssetId` | `int identity` | Clustered primary key. |
+| `DepartmentId` | `int` | The department whose designs may show the image. |
+| `ContentType` | `nvarchar(50)` | `image/png`, `image/jpeg` or `image/webp`, from the file's bytes. |
+| `Sha256` | `nvarchar(64)` | SHA-256 of `Content` in lower-case hex. Unique per department among active rows (`UX_DesignAsset_DepartmentId_Sha256`). |
+| `ByteLength`, `Width`, `Height` | `int` | Size in bytes and pixels (each checked above zero). |
+| `Content` | `varbinary(max)` | The image file. Never changed after upload. |
+| audit columns | `bit`, `datetime2(3)`, `int` | Soft delete and audit stamps. |
+
+Images are stored in the database because they are few and at most 2 MB and GSS has no blob storage; `IDesignAssetRepository` is the one class to change for blob storage later. Repository reads leave out `Content` except `GetWithContentAsync`, so checking a design's images never loads bytes.
+
 ## Design Settings
 
 A theme and a survey's overrides are both flat JSON objects of setting name to value. A theme holds every setting; overrides hold only the ones the survey changes. `SurveyThemeTokens.Rules` lists them:
@@ -66,7 +80,7 @@ A theme and a survey's overrides are both flat JSON objects of setting name to v
 | `color.background` | `theme`, `light`, `medium`, `dark` or `grey` (tints are worked out from `color.primary` by the UI) |
 | `background.kind` | `solid`, `dots`, `grid`, `stripes` or `image` |
 | `background.color`, `background.patternColor` | `#RRGGBB` |
-| `background.imageAssetId`, `header.imageAssetId`, `header.logoAssetId` | `null` (image upload comes later) |
+| `background.imageAssetId`, `header.imageAssetId`, `header.logoAssetId` | An uploaded image's ID, or `null` for none |
 | `header.layout` | `banner`, `cover` or `plain` |
 | `header.align` | `left` or `center` |
 | `font.family` | `Inter`, `Ovo`, `Noto Serif` or `Mukta` |
@@ -88,8 +102,18 @@ Stored JSON is never trusted: a theme's tokens are read onto the defaults, so a 
 | `GET` | `/api/v1/surveys/{id}/design` | `SUR` View | 200 with the design (the GSS default design when never saved), 404 |
 | `PUT` | `/api/v1/surveys/{id}/design` | `SUR` Update | 204, 400, 404, 409 |
 | `GET` | `/api/v1/survey-themes` | `SUR` View | 200: the GSS default theme, the other GSS themes, then those of the caller's own and granted departments |
+| `GET` | `/api/v1/survey-themes/{id}` | `SUR` View | 200, 404 |
+| `POST` | `/api/v1/survey-themes` | `SUR` Create | 201, 400, 404 (department not the caller's), 409 (name taken). `[Idempotent]` |
+| `PUT` | `/api/v1/survey-themes/{id}` | `SUR` Update | 204, 400, 404, 409 (name taken, or a GSS theme) |
+| `DELETE` | `/api/v1/survey-themes/{id}` | `SUR` Delete | 204, 404, 409 (surveys use it, or a GSS theme) |
+| `POST` | `/api/v1/design-assets` | `SUR` Update | 201 with the image, 400, 404 (department not the caller's). Multipart: `departmentId` and `file` |
+| `GET` | `/api/v1/design-assets/{id}` | `SUR` View | 200 with the image bytes, 304, 404 |
 
-A survey of a department the caller can't manage is answered like a missing one (404), as for the other survey steps. `GET` responses carry `[ClientCache]`.
+A survey, theme or image of a department the caller can't manage is answered like a missing one (404), as for the other survey steps. The JSON `GET` responses carry `[ClientCache]`.
+
+**Image download caching.** An image ID names fixed bytes, so the download sets `Cache-Control: private, max-age=31536000, immutable` itself and a strong `ETag` of the SHA-256; `FileContentResult` answers a matching `If-None-Match` with 304. It is never `public`, and a 404 keeps the pipeline's `no-store`. `[ResponseCache]` is not used (`StructureTests` allows it only as `NoStore`).
+
+**Upload size.** The API's body limit is 1 MB (`ApiPipeline:RequestLimits:MaxRequestBodySize`); the upload alone raises it to 2 MB plus 64 KB of multipart framing with `[RequestSizeLimit]` and `[RequestFormLimits]`. The upload has no `[Idempotent]`: a retried multipart request has a new boundary, so its hash would differ and the retry would get 422. It is safe to repeat anyway, because the same bytes return the stored image.
 
 ## Business Rules
 
@@ -100,6 +124,10 @@ A survey of a department the caller can't manage is answered like a missing one 
 - **Overrides equal to the theme are not stored**, and colours are stored in upper case, so the stored overrides are exactly what the survey changes.
 - **Thank-you page.** Heading required, at most 120 characters. Message at most 1000 characters (empty allowed, line breaks kept). Picture `none`, `check` or `header`. `showClose` true or false. Translations only for supported languages (`gu`), each with a heading. Text is stored unescaped, as Gujarati.
 - **Progress.** The `design` step follows coverage. It applies to every survey, is `complete` once a design is saved and `optional` before, and never blocks publishing.
+- **Images.** An upload must be PNG, JPEG or WebP, read from the file's own bytes (magic number and header), never its name or the content type sent; SVG is refused because it can carry script. At most 2 MB and 4000 × 4000 pixels. The same bytes in the same department return the stored image. Two uploads of a new file at the same moment can race; the unique index rejects the second (409) and its retry finds the first.
+- **Images in a design.** Every image a survey's overrides reference must be an active image of the survey's department (400 `Image {id} does not exist in the department.`). A department theme's images must be its department's.
+- **Department themes.** `POST` needs `departmentId`, one of the caller's. Settings left out take the GSS default's values, so a stored theme always has every setting. Names are trimmed and unique within the department (409). Locks must be known settings, each once, and are stored sorted. `PUT` replaces the name, settings and locks, raises `Version`, and can't move a theme to another department (400). `DELETE` is 409 while active surveys use the theme (`The theme is used by N surveys; give them another theme first.`). GSS themes can't be changed or deleted (409). Concurrent edits of one theme are last write wins.
+- **Used by.** Department themes carry `usedBySurveys`, the number of active surveys using them; it is null for GSS themes, which no department can change.
 - **Clone.** A copy gets the same theme, overrides and thank-you page. It stays in the source's department, so the theme is still available to it.
 
 ## Request and Response Examples
@@ -126,24 +154,24 @@ A survey of a department the caller can't manage is answered like a missing one 
 
 | Layer | Files |
 | --- | --- |
-| Core | `Entities/SurveyTheme.cs`, `Entities/SurveyDesign.cs`, `Interfaces/ISurveyThemeRepository.cs`, `Interfaces/ISurveyDesignRepository.cs` |
-| Infrastructure | `Repositories/SurveyThemeRepository.cs`, `Repositories/SurveyDesignRepository.cs`, `DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql` |
-| Business | `Helpers/SurveyThemeTokens.cs` (settings, defaults, checks, contrast), `Helpers/SurveyThankYou.cs`, `Helpers/SurveyThemes.cs`, `Services/SurveyDesignService.cs`, `Services/SurveyThemeService.cs`, `Validators/SaveSurveyDesignDtoValidator.cs`, `Validators/SurveyThankYouDtoValidator.cs` |
-| Api | `Controllers/SurveyDesignController.cs`, `Controllers/SurveyThemeController.cs` |
+| Core | `Entities/SurveyTheme.cs`, `Entities/SurveyDesign.cs`, `Entities/DesignAsset.cs`, `Interfaces/ISurveyThemeRepository.cs`, `Interfaces/ISurveyDesignRepository.cs`, `Interfaces/IDesignAssetRepository.cs` |
+| Infrastructure | `Repositories/SurveyThemeRepository.cs`, `Repositories/SurveyDesignRepository.cs`, `Repositories/DesignAssetRepository.cs`, `DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql`, `DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql` |
+| Business | `Helpers/SurveyThemeTokens.cs` (settings, defaults, checks, contrast), `Helpers/SurveyThankYou.cs`, `Helpers/SurveyThemes.cs`, `Helpers/DesignImages.cs` (image type and size from the bytes), `Helpers/DesignAssets.cs`, `Services/SurveyDesignService.cs`, `Services/SurveyThemeService.cs`, `Services/DesignAssetService.cs`, `Validators/SaveSurveyDesignDtoValidator.cs`, `Validators/SaveSurveyThemeDtoValidator.cs`, `Validators/SurveyThankYouDtoValidator.cs` |
+| Api | `Controllers/SurveyDesignController.cs`, `Controllers/SurveyThemeController.cs`, `Controllers/DesignAssetController.cs` |
 
 `SurveyProgressService` adds the `design` step; `SurveyCloneService` copies the design.
 
 ## Testing
 
-- Unit: `SurveyThemeTokensTests`, `SaveSurveyDesignValidatorTests`, `SurveyDesignServiceTests`, `SurveyThemeServiceTests`, `SurveyDesignControllerTests`, plus the design cases in `SurveyProgressServiceTests` and `SurveyCloneServiceTests`.
-- Integration: `SurveyDesignApiIntegrationTests` (themes listed per department, save twice, read back, Gujarati round trip, progress, clone, and each rejection writing nothing). `SchemaDesignIntegrationTests` covers the new tables.
+- Unit: `SurveyThemeTokensTests`, `DesignImagesTests`, `SaveSurveyDesignValidatorTests`, `SaveSurveyThemeValidatorTests`, `SurveyDesignServiceTests`, `SurveyThemeServiceTests`, `DesignAssetServiceTests`, `SurveyDesignControllerTests`, `SurveyThemeControllerTests`, `DesignAssetControllerTests`, plus the design cases in `SurveyProgressServiceTests` and `SurveyCloneServiceTests`.
+- Integration: `SurveyDesignApiIntegrationTests` (themes listed per department, save twice, read back, Gujarati round trip, progress, clone, and each rejection writing nothing). `SurveyThemeApiIntegrationTests` (an upload over 1 MB stored once, download with its entity tag and 304, rejected files and departments, a department theme created, used, changed and deleted, and design images limited to the department). `SchemaDesignIntegrationTests` covers the new tables.
 
 ## Known Limits
 
-- **No image upload yet.** Every image setting must be null until `dbo.DesignAsset` and the upload endpoints arrive (plan Phase 4).
-- **Department themes are read-only.** They can be listed and used, but created, changed and locked only through the database until the theme endpoints arrive (plan Phase 4).
-- **Advanced settings are not permission-gated yet.** `card.style`, `card.radius`, `density` and `choices` are marked Advanced in `SurveyThemeTokens.Rules`; the `SURDSN` check comes with the ASM codes (plan Phase 4).
-- **Theme changes apply at once.** A survey references its theme, so changing a theme changes every survey that uses it.
+- **No separate ASM codes.** Theme writes use `SUR` Create, Update and Delete, and uploads `SUR` Update. The Advanced settings (`card.style`, `card.radius`, `density`, `choices`, marked Advanced in `SurveyThemeTokens.Rules`) are not permission-gated. Dedicated codes (`SURTHM` for themes, `SURDSN` for the Advanced level) are a nice-to-have, not planned yet.
+- **Images are only visible to the department's managers.** The download needs `SUR` View and the image's department in scope. Showing images to respondents of an embedded survey comes with the render endpoint (plan Phase 5).
+- **Unused images are kept.** Nothing deletes an image no design references.
+- **Theme changes apply at once.** A survey references its theme, so changing a theme changes every survey that uses it. A theme deleted while a survey was being saved with it leaves that survey on the GSS default theme, keeping its overrides.
 
 ## References
 

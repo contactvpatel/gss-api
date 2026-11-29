@@ -26,6 +26,7 @@ public class SurveyThemeTokensTests
     [InlineData("card.radius", "0")]
     [InlineData("progressBar", "true")]
     [InlineData("header.imageAssetId", "null")]
+    [InlineData("header.imageAssetId", "41")]
     public void Check_AcceptsValidValues(string path, string json)
     {
         SurveyThemeTokens.Check(path, Value(json)).Should().BeNull();
@@ -41,7 +42,9 @@ public class SurveyThemeTokensTests
     [InlineData("font.size.heading", "41", "'font.size.heading' must be a whole number from 20 to 40.")]
     [InlineData("font.size.heading", "28.5", "'font.size.heading' must be a whole number from 20 to 40.")]
     [InlineData("progressBar", "\"true\"", "'progressBar' must be true or false.")]
-    [InlineData("header.imageAssetId", "41", "'header.imageAssetId' must be null: images can't be uploaded yet.")]
+    [InlineData("header.imageAssetId", "0", "'header.imageAssetId' must be an uploaded image's ID, or null for none.")]
+    [InlineData("header.logoAssetId", "\"41\"", "'header.logoAssetId' must be an uploaded image's ID, or null for none.")]
+    [InlineData("background.imageAssetId", "4.5", "'background.imageAssetId' must be an uploaded image's ID, or null for none.")]
     [InlineData("color.text", "\"#000000\"", "'color.text' is not a design setting.")]
     public void Check_RejectsInvalidValues_NamingTheSetting(string path, string json, string error)
     {
@@ -63,6 +66,21 @@ public class SurveyThemeTokensTests
     public void Check_BackgroundColour_NeedsNoContrast()
     {
         SurveyThemeTokens.Check("background.color", Value("\"#FFFF00\"")).Should().BeNull();
+    }
+
+    [Fact]
+    public void AssetIds_AreTheReferencedImages_EachOnce()
+    {
+        Dictionary<string, JsonElement> tokens = new()
+        {
+            ["header.imageAssetId"] = Value("7"),
+            ["header.logoAssetId"] = Value("3"),
+            ["background.imageAssetId"] = Value("7"),
+            ["card.radius"] = Value("8")
+        };
+
+        SurveyThemeTokens.AssetIds(tokens).Should().Equal(3, 7);
+        SurveyThemeTokens.AssetIds(new Dictionary<string, JsonElement> { ["header.logoAssetId"] = Value("null") }).Should().BeEmpty();
     }
 
     [Theory]

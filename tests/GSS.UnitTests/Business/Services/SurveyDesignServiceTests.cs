@@ -24,6 +24,7 @@ public class SurveyDesignServiceTests
     private readonly Mock<ISurveyRepository> _surveys = new();
     private readonly Mock<ISurveyThemeRepository> _themes = new();
     private readonly Mock<ISurveyDesignRepository> _designs = new();
+    private readonly Mock<IDesignAssetRepository> _assets = new();
     private readonly List<string> _calls = [];
     private readonly SurveyDesignService _service;
 
@@ -60,11 +61,14 @@ public class SurveyDesignServiceTests
             .Callback((SurveyDesign design, CancellationToken _) => _updated = design)
             .ReturnsAsync(true);
 
+        _assets.Setup(r => r.FindInDepartmentAsync(It.IsAny<IReadOnlyList<int>>(), Department, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, int _, CancellationToken _) => [.. ids.Where(id => id < 100)]);
+
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
         _service = new SurveyDesignService(
-            _surveys.Object, _themes.Object, _designs.Object, unitOfWork.Object, NullLogger<SurveyDesignService>.Instance);
+            _surveys.Object, _themes.Object, _designs.Object, _assets.Object, unitOfWork.Object, NullLogger<SurveyDesignService>.Instance);
     }
 
     [Fact]
@@ -181,6 +185,25 @@ public class SurveyDesignServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.ErrorMessage.Should().Be(error);
+        _added.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveAsync_ImageOfTheDepartment_IsStored()
+    {
+        (await _service.SaveAsync(SurveyId, Save(themeId: null, ("header.imageAssetId", "12")))).IsSuccess.Should().BeTrue();
+
+        _added!.OverridesJson.Should().Be("""{"header.imageAssetId":12}""");
+    }
+
+    [Fact]
+    public async Task SaveAsync_ImageNotInTheDepartment_IsFailure_WritingNothing()
+    {
+        var result = await _service.SaveAsync(
+            SurveyId, Save(themeId: null, ("header.imageAssetId", "12"), ("header.logoAssetId", "140")));
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Be("Image 140 does not exist in the department.");
         _added.Should().BeNull();
     }
 

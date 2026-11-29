@@ -90,7 +90,11 @@ $allowedSqlArtifacts = @(
     # Field rule on/off column.
     'src/GSS.Infrastructure/DbUp/Migrations/20261128-100000-GSS-009-SurveyFieldRule-IsActive.sql',
     # Survey layout column: one section at a time.
-    'src/GSS.Infrastructure/DbUp/Migrations/20261128-140000-GSS-010-Survey-ShowSectionsAsSteps.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261128-140000-GSS-010-Survey-ShowSectionsAsSteps.sql',
+    # Survey design: themes and each survey's design.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql',
+    # Survey design images, and one theme name per department.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts

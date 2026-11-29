@@ -145,9 +145,24 @@ public static class SurveyThemeTokens
             case TokenKind.Boolean:
                 return value.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : $"'{path}' must be true or false.";
             default:
-                // Images come with uploads; until then no image can be referenced.
-                return value.ValueKind == JsonValueKind.Null ? null : $"'{path}' must be null: images can't be uploaded yet.";
+                // Whether the image exists, and belongs to the right department, is checked by the service.
+                return value.ValueKind == JsonValueKind.Null
+                    || (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int id) && id > 0)
+                    ? null
+                    : $"'{path}' must be an uploaded image's ID, or null for none.";
         }
+    }
+
+    /// <summary>The image IDs the tokens reference, each once, in order.</summary>
+    public static IReadOnlyList<int> AssetIds(IReadOnlyDictionary<string, JsonElement> tokens)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+        return [.. tokens
+            .Where(t => Rules.TryGetValue(t.Key, out var rule) && rule.Kind == TokenKind.AssetId)
+            .Where(t => t.Value.ValueKind == JsonValueKind.Number && t.Value.TryGetInt32(out int id) && id > 0)
+            .Select(t => t.Value.GetInt32())
+            .Distinct()
+            .Order()];
     }
 
     /// <summary>The value as stored: a colour in upper case, anything else as given.</summary>

@@ -24,4 +24,7 @@ public sealed record SurveyThemeDto
 
     /// <summary>The settings a survey using the theme can't change.</summary>
     public IReadOnlyList<string> LockedPaths { get; init; } = [];
+
+    /// <summary>How many surveys use a department theme; null for a GSS theme, which no department can change.</summary>
+    public int? UsedBySurveys { get; init; }
 }

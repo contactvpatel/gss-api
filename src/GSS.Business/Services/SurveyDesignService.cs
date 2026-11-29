@@ -19,6 +19,7 @@ public class SurveyDesignService(
     ISurveyRepository surveyRepository,
     ISurveyThemeRepository themeRepository,
     ISurveyDesignRepository designRepository,
+    IDesignAssetRepository assetRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyDesignService> logger)
     : ISurveyDesignService
@@ -88,6 +89,12 @@ public class SurveyDesignService(
                 if (locked.Length > 0)
                 {
                     return Result<int>.Conflict($"The theme locks these settings: {string.Join(", ", locked)}.");
+                }
+
+                if (await DesignAssets.FindMissingAsync(assetRepository, dto.Overrides!, survey.DepartmentId, ct)
+                    .ConfigureAwait(false) is { } missing)
+                {
+                    return Result<int>.Failure(missing);
                 }
 
                 Dictionary<string, JsonElement> overrides = new(StringComparer.Ordinal);

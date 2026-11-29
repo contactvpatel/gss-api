@@ -68,4 +68,25 @@ public sealed class SurveyDesignRepository(
             new { SurveyId = surveyId },
             cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, int>> CountSurveysByThemeAsync(
+        IReadOnlyList<int> surveyThemeIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(surveyThemeIds);
+        if (surveyThemeIds.Count == 0)
+        {
+            return new Dictionary<int, int>();
+        }
+
+        var rows = await QueryAsync<(int SurveyThemeId, int Surveys)>(
+            @"SELECT d.[SurveyThemeId], COUNT(*)
+              FROM [dbo].[SurveyDesign] d
+              JOIN [dbo].[Survey] s ON s.[SurveyId] = d.[SurveyId] AND s.[IsDeleted] = 0
+              WHERE d.[SurveyThemeId] IN @Ids AND d.[IsDeleted] = 0
+              GROUP BY d.[SurveyThemeId]",
+            new { Ids = surveyThemeIds.ToArray() },
+            cancellationToken).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.SurveyThemeId, r => r.Surveys);
+    }
 }
