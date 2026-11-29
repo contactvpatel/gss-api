@@ -144,6 +144,12 @@ public class SurveyThemeApiIntegrationTests(WebAppFactory factory) : ApiIntegrat
         var design = await GetAsync<SurveyDesignDto>(client, $"/api/v1/surveys/{survey}/design");
         design.Overrides["header.imageAssetId"].GetInt32().Should().Be(banner.DesignAssetId);
 
+        var render = await GetAsync<SurveyRenderDto>(client, $"/api/v1/surveys/{survey}/render");
+        (render.SurveyId, render.Name).Should().Be((survey, "Sabha report"));
+        render.Design.Overrides["header.imageAssetId"].GetInt32().Should().Be(banner.DesignAssetId);
+        render.Questions.Should().BeEmpty();
+        render.FieldRules.Should().BeEmpty();
+
         await ExpectAsync(client, HttpMethod.Put, $"/api/v1/surveys/{survey}/design", Design(null, ("header.logoAssetId", $"{other}")),
             HttpStatusCode.BadRequest, $"Image {other} does not exist in the department");
     }

@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<ISurveyThemeService, SurveyThemeService>();
         services.AddScoped<ISurveyDesignService, SurveyDesignService>();
         services.AddScoped<IDesignAssetService, DesignAssetService>();
+        services.AddScoped<ISurveyRenderService, SurveyRenderService>();
 
         return services;
     }

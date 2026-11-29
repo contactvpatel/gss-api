@@ -108,8 +108,11 @@ Stored JSON is never trusted: a theme's tokens are read onto the defaults, so a 
 | `DELETE` | `/api/v1/survey-themes/{id}` | `SUR` Delete | 204, 404, 409 (surveys use it, or a GSS theme) |
 | `POST` | `/api/v1/design-assets` | `SUR` Update | 201 with the image, 400, 404 (department not the caller's). Multipart: `departmentId` and `file` |
 | `GET` | `/api/v1/design-assets/{id}` | `SUR` View | 200 with the image bytes, 304, 404 |
+| `GET` | `/api/v1/surveys/{id}/render` | `SUR` View | 200 with everything the renderer needs, 404 |
 
 A survey, theme or image of a department the caller can't manage is answered like a missing one (404), as for the other survey steps. The JSON `GET` responses carry `[ClientCache]`.
+
+**Render.** `GET /surveys/{id}/render` answers an embedded survey (and any page drawing one) in one request: `surveyId`, `name`, `description`, `showSectionsAsSteps`, the `questions` in layout order (as `GET /surveys/{id}/questions`), the `sections` those questions are in (`sectionId`, `name`, `description`, whatever department owns the section), the `fieldRules` that are switched on, the `ruleLookups` they use (`actions`, `logicalOperators`, `comparisonOperators`) and the `design`. `SurveyRenderService` composes the existing reads one after another, outside a transaction; a survey deleted between them is 404.
 
 **Image download caching.** An image ID names fixed bytes, so the download sets `Cache-Control: private, max-age=31536000, immutable` itself and a strong `ETag` of the SHA-256; `FileContentResult` answers a matching `If-None-Match` with 304. It is never `public`, and a 404 keeps the pipeline's `no-store`. `[ResponseCache]` is not used (`StructureTests` allows it only as `NoStore`).
 
@@ -157,19 +160,19 @@ A survey, theme or image of a department the caller can't manage is answered lik
 | Core | `Entities/SurveyTheme.cs`, `Entities/SurveyDesign.cs`, `Entities/DesignAsset.cs`, `Interfaces/ISurveyThemeRepository.cs`, `Interfaces/ISurveyDesignRepository.cs`, `Interfaces/IDesignAssetRepository.cs` |
 | Infrastructure | `Repositories/SurveyThemeRepository.cs`, `Repositories/SurveyDesignRepository.cs`, `Repositories/DesignAssetRepository.cs`, `DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql`, `DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql` |
 | Business | `Helpers/SurveyThemeTokens.cs` (settings, defaults, checks, contrast), `Helpers/SurveyThankYou.cs`, `Helpers/SurveyThemes.cs`, `Helpers/DesignImages.cs` (image type and size from the bytes), `Helpers/DesignAssets.cs`, `Services/SurveyDesignService.cs`, `Services/SurveyThemeService.cs`, `Services/DesignAssetService.cs`, `Validators/SaveSurveyDesignDtoValidator.cs`, `Validators/SaveSurveyThemeDtoValidator.cs`, `Validators/SurveyThankYouDtoValidator.cs` |
-| Api | `Controllers/SurveyDesignController.cs`, `Controllers/SurveyThemeController.cs`, `Controllers/DesignAssetController.cs` |
+| Api | `Controllers/SurveyDesignController.cs`, `Controllers/SurveyThemeController.cs`, `Controllers/DesignAssetController.cs`, `Controllers/SurveyRenderController.cs` (with `Services/SurveyRenderService.cs` and `DTOs/SurveyRenderDto.cs`) |
 
 `SurveyProgressService` adds the `design` step; `SurveyCloneService` copies the design.
 
 ## Testing
 
-- Unit: `SurveyThemeTokensTests`, `DesignImagesTests`, `SaveSurveyDesignValidatorTests`, `SaveSurveyThemeValidatorTests`, `SurveyDesignServiceTests`, `SurveyThemeServiceTests`, `DesignAssetServiceTests`, `SurveyDesignControllerTests`, `SurveyThemeControllerTests`, `DesignAssetControllerTests`, plus the design cases in `SurveyProgressServiceTests` and `SurveyCloneServiceTests`.
+- Unit: `SurveyThemeTokensTests`, `DesignImagesTests`, `SaveSurveyDesignValidatorTests`, `SaveSurveyThemeValidatorTests`, `SurveyDesignServiceTests`, `SurveyThemeServiceTests`, `DesignAssetServiceTests`, `SurveyDesignControllerTests`, `SurveyThemeControllerTests`, `DesignAssetControllerTests`, `SurveyRenderServiceTests`, `SurveyRenderControllerTests`, plus the design cases in `SurveyProgressServiceTests` and `SurveyCloneServiceTests`.
 - Integration: `SurveyDesignApiIntegrationTests` (themes listed per department, save twice, read back, Gujarati round trip, progress, clone, and each rejection writing nothing). `SurveyThemeApiIntegrationTests` (an upload over 1 MB stored once, download with its entity tag and 304, rejected files and departments, a department theme created, used, changed and deleted, and design images limited to the department). `SchemaDesignIntegrationTests` covers the new tables.
 
 ## Known Limits
 
 - **No separate ASM codes.** Theme writes use `SUR` Create, Update and Delete, and uploads `SUR` Update. The Advanced settings (`card.style`, `card.radius`, `density`, `choices`, marked Advanced in `SurveyThemeTokens.Rules`) are not permission-gated. Dedicated codes (`SURTHM` for themes, `SURDSN` for the Advanced level) are a nice-to-have, not planned yet.
-- **Images are only visible to the department's managers.** The download needs `SUR` View and the image's department in scope. Showing images to respondents of an embedded survey comes with the render endpoint (plan Phase 5).
+- **Only the department's managers can draw a survey.** The render and image endpoints need `SUR` View and the survey's department in scope, like Preview. Respondents need a permission of their own once GSS takes answers (plan Decision 4).
 - **Unused images are kept.** Nothing deletes an image no design references.
 - **Theme changes apply at once.** A survey references its theme, so changing a theme changes every survey that uses it. A theme deleted while a survey was being saved with it leaves that survey on the GSS default theme, keeping its overrides.
 
