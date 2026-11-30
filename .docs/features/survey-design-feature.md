@@ -185,6 +185,7 @@ A survey, theme or image of a department the caller can't manage is answered lik
 ## Known Limits
 
 - **No separate ASM codes.** Theme writes use `SUR` Create, Update and Delete, and uploads `SUR` Update. The Advanced settings (`card.style`, `card.radius`, `density`, `choices`, marked Advanced in `SurveyThemeTokens.Rules`) are not permission-gated. Dedicated codes (`SURTHM` for themes, `SURDSN` for the Advanced level) are a nice-to-have, not planned yet.
+- **History starts with GSS-013.** A design saved before that migration has no versions until it is saved again.
 - **Only the department's managers can draw a survey.** The render and image endpoints need `SUR` View and the survey's department in scope, like Preview. Respondents need a permission of their own once GSS takes answers (plan Decision 4).
 - **Unused images are kept.** Nothing deletes an image no design references.
 - **Theme changes apply at once.** A survey references its theme, so changing a theme changes every survey that uses it. A theme deleted while a survey was being saved with it leaves that survey on the GSS default theme, keeping its overrides.
