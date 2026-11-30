@@ -36,6 +36,45 @@ public class RegularExpressionServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_WithTranslations_StoresTheLegacyJson()
+    {
+        var result = await _service.CreateAsync(new CreateRegularExpressionDto
+        {
+            Name = "Digits",
+            Pattern = "^\\d+$",
+            ValidationMessage = "Digits only",
+            Translations = new Dictionary<string, RegularExpressionTranslationDto> { ["gu"] = new() { ValidationMessage = "ફક્ત અંકો" } }
+        });
+
+        result.Value!.Translations!["gu"].ValidationMessage.Should().Be("ફક્ત અંકો");
+        _repository.Verify(r => r.AddAsync(
+            It.Is<RegularExpression>(e => e.LanguageMetadata!.Contains("\"ValidationMessage\"", StringComparison.Ordinal)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NullTranslationsKeepThem_EmptyOnesClearThem()
+    {
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(() => new RegularExpression
+        {
+            RegularExpressionId = 5,
+            Name = "Digits",
+            Pattern = "^\\d+$",
+            ValidationMessage = "Digits only",
+            LanguageMetadata = "{\"gu\":{\"ValidationMessage\":\"x\"}}"
+        });
+
+        var kept = await _service.UpdateAsync(5, new UpdateRegularExpressionDto { ValidationMessage = "Numbers only" });
+        kept.Value!.Translations!["gu"].ValidationMessage.Should().Be("x");
+
+        var cleared = await _service.UpdateAsync(5, new UpdateRegularExpressionDto
+        {
+            Translations = new Dictionary<string, RegularExpressionTranslationDto>()
+        });
+        cleared.Value!.Translations.Should().BeNull();
+    }
+
+    [Fact]
     public async Task CreateAsync_DuplicateName_IsAConflict()
     {
         _repository.Setup(r => r.NameExistsAsync("Digits", 0, It.IsAny<CancellationToken>())).ReturnsAsync(true);

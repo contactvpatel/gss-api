@@ -39,5 +39,9 @@ public class UpdateRegularExpressionDtoValidator : AbstractValidator<UpdateRegul
             .MaximumLength(CreateRegularExpressionDtoValidator.ValidationMessageMaxLength)
             .WithMessage($"Validation message must be at most {CreateRegularExpressionDtoValidator.ValidationMessageMaxLength} characters.")
             .When(x => x.ValidationMessage != null);
+
+        RuleFor(x => x.Translations)
+            .SetValidator(new RegularExpressionTranslationsValidator()!)
+            .When(x => x.Translations != null);
     }
 }

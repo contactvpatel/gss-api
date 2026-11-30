@@ -38,7 +38,7 @@ The response holds:
 | --- | --- |
 | `surveyId`, `name`, `description`, `showSectionsAsSteps` | Basic information |
 | `questions` | As `GET /surveys/{id}/questions`: layout order with `row` |
-| `sections` | `sectionId`, `name`, `description` of the sections those questions are in, whatever department owns them |
+| `sections` | `sectionId`, `name`, `description` and `translations` of the sections those questions are in, whatever department owns them |
 | `fieldRules` | The rules that are switched on |
 | `ruleLookups` | `actions`, `logicalOperators`, `comparisonOperators` codes the rules use |
 | `design` | As `GET /surveys/{id}/design`: theme, overrides and thank-you page |
@@ -101,7 +101,6 @@ New in GSS; the legacy app has no single render read.
 ## Known Limits
 
 - **Managers only**: the endpoint needs `SUR` View and the survey's department in scope. Respondents need a permission of their own once GSS takes answers.
-- **Sections are not translated**: section names and descriptions stay in English (their legacy translations are not mapped).
 - **Not a snapshot**: the reads are not one transaction, so a concurrent edit can mix old and new parts in one answer.
 
 ## References

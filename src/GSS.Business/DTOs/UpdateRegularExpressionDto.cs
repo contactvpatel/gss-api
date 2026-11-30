@@ -16,4 +16,7 @@ public sealed record UpdateRegularExpressionDto
 
     /// <summary>Message shown when an answer does not match (at most 500 characters).</summary>
     public string? ValidationMessage { get; init; }
+
+    /// <summary>Translations by language code (gu only); null keeps the current ones, an empty object removes them.</summary>
+    public IReadOnlyDictionary<string, RegularExpressionTranslationDto>? Translations { get; init; }
 }

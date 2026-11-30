@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace GSS.Infrastructure.Repositories;
 
 /// <summary>
-/// Dapper access to <c>dbo.Section</c>. The table is legacy: <c>nvarchar</c> text columns (plus an unused <c>LanguageMetadata</c>) and its own identity
+/// Dapper access to <c>dbo.Section</c>. The table is legacy: <c>nvarchar</c> text columns (plus <c>LanguageMetadata</c>, the translations as JSON) and its own identity
 /// column, which the base reads as <c>$IDENTITY</c>.
 /// </summary>
 public sealed class SectionRepository(
@@ -23,7 +23,7 @@ public sealed class SectionRepository(
 
     /// <summary>Every read starts here: the table's columns, named like the entity's properties.</summary>
     private const string Select = @"
-        SELECT [SectionId], [Name], [Description], [DepartmentId],
+        SELECT [SectionId], [Name], [Description], [DepartmentId], [LanguageMetadata],
                [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
         FROM [dbo].[Section]";
 
@@ -36,16 +36,17 @@ public sealed class SectionRepository(
     [
         Column("Name", e => e.Name, "NVARCHAR(250)"),
         Column("Description", e => e.Description, "NVARCHAR(1000)"),
-        Column("DepartmentId", e => e.DepartmentId)
+        Column("DepartmentId", e => e.DepartmentId),
+        Column("LanguageMetadata", e => e.LanguageMetadata, "NVARCHAR(MAX)")
     ];
 
     protected override string BuildInsertSql()
     {
         return @"
             INSERT INTO [dbo].[Section]
-                ([Name], [Description], [DepartmentId], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
+                ([Name], [Description], [DepartmentId], [LanguageMetadata], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
             VALUES
-                (@Name, @Description, @DepartmentId, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
+                (@Name, @Description, @DepartmentId, @LanguageMetadata, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
             SELECT CAST(SCOPE_IDENTITY() AS int)";
     }
 
@@ -53,7 +54,7 @@ public sealed class SectionRepository(
     {
         return @"
             UPDATE [dbo].[Section]
-            SET [Name] = @Name, [Description] = @Description, [DepartmentId] = @DepartmentId,
+            SET [Name] = @Name, [Description] = @Description, [DepartmentId] = @DepartmentId, [LanguageMetadata] = @LanguageMetadata,
                 [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [SectionId] = @SectionId AND [IsDeleted] = 0";
     }

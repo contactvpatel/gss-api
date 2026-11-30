@@ -42,6 +42,39 @@ public class SectionServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_WithTranslations_StoresTheLegacyJson()
+    {
+        var result = await _service.CreateAsync(new CreateSectionDto
+        {
+            Name = "Venue",
+            DepartmentId = 30,
+            Translations = new Dictionary<string, SectionTranslationDto> { ["gu"] = new() { Name = "સ્થળ", Description = "વિગત" } }
+        });
+
+        result.Value!.Translations!["gu"].Should().Be(new SectionTranslationDto { Name = "સ્થળ", Description = "વિગત" });
+        _repository.Verify(r => r.AddAsync(
+            It.Is<Section>(e => e.LanguageMetadata!.StartsWith("{\"gu\":{\"Name\"", StringComparison.Ordinal)), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NullTranslationsKeepThem_EmptyOnesClearThem()
+    {
+        _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(() => new Section
+        {
+            SectionId = 5,
+            DepartmentId = 30,
+            Name = "Venue",
+            LanguageMetadata = "{\"gu\":{\"Name\":\"x\",\"Description\":\"\"}}"
+        });
+
+        var kept = await _service.UpdateAsync(5, new UpdateSectionDto { Name = "Venue 2" });
+        kept.Value!.Translations!["gu"].Name.Should().Be("x");
+
+        var cleared = await _service.UpdateAsync(5, new UpdateSectionDto { Translations = new Dictionary<string, SectionTranslationDto>() });
+        cleared.Value!.Translations.Should().BeNull();
+    }
+
+    [Fact]
     public async Task CreateAsync_DuplicateName_IsAConflict()
     {
         _repository.Setup(r => r.NameExistsAsync("Pulse", 30, 0, It.IsAny<CancellationToken>())).ReturnsAsync(true);

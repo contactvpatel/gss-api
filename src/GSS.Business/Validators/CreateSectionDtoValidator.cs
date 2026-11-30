@@ -30,5 +30,9 @@ public class CreateSectionDtoValidator : AbstractValidator<CreateSectionDto>
         RuleFor(x => x.DepartmentId)
             .GreaterThan(0)
             .WithMessage("Department is required.");
+
+        RuleFor(x => x.Translations)
+            .SetValidator(new SectionTranslationsValidator()!)
+            .When(x => x.Translations != null);
     }
 }

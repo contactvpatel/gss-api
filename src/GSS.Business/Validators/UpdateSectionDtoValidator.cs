@@ -28,5 +28,9 @@ public class UpdateSectionDtoValidator : AbstractValidator<UpdateSectionDto>
             .GreaterThan(0)
             .When(x => x.DepartmentId != null)
             .WithMessage("Department must be a valid ID.");
+
+        RuleFor(x => x.Translations)
+            .SetValidator(new SectionTranslationsValidator()!)
+            .When(x => x.Translations != null);
     }
 }

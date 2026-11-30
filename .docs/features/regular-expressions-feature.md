@@ -33,9 +33,10 @@ The feature uses the existing `dbo.RegularExpression` table (migration `GSS-002`
 | `Description` | `varchar(500)` | Optional. |
 | `Pattern` | `varchar(500)` | Required, a valid regular expression. |
 | `ValidationMessage` | `nvarchar(500)` | Required. |
+| `LanguageMetadata` | `nvarchar(max)` | Translations as legacy JSON, `{"gu":{"ValidationMessage":"..."}}`; null when none. |
 | `IsDeleted`, `Created`, `CreatedBy`, `LastUpdated`, `LastUpdatedBy` | audit columns | Written by the repository base. `LastUpdated` is also returned as `lastUpdated` (UTC) on every record for the grid. |
 
-The unused `LanguageMetadata` column is not mapped. The duplicate-name lookup sends `Name` as an ANSI `DbString`.
+The duplicate-name lookup sends `Name` as an ANSI `DbString`.
 
 ## Endpoints
 
@@ -58,6 +59,7 @@ Enforced in `RegularExpressionService` through the `EntityServiceBase` hooks:
 - **Delete guard**: a regular expression used by a non-deleted `dbo.SurveyTemplateRegularExpression` row cannot be deleted, else 409 naming the IDs.
 - **Surveys using an expression**: `GET /regular-expressions/{id}/surveys` names, by survey name, the non-deleted surveys of the caller's manageable departments that validate a question with it, and only counts the others. A change of pattern or message applies to them at once, so a client calls it to warn first. The API itself does not refuse or ask for confirmation.
 - **Validation**: `Name` up to 100 characters, `Description` up to 500, `Pattern` and `ValidationMessage` required up to 500. The pattern must compile as a .NET regular expression (probed with a one-second timeout), else 400.
+- **Translations** (`translations` on create, update and read): a map of language code to `{ validationMessage }`. Only `gu`, the message required up to 500 characters, stored in the legacy shape. On update, omitted or null keeps the stored translations and `{}` removes them. Unreadable stored JSON reads as no translations. A survey question keeps its own validation message, so a translation changes no survey and needs no warning.
 
 ## Authorization and Department Scoping
 
@@ -100,13 +102,14 @@ A pattern that does not compile answers `400`; a duplicate name `409`.
 | `Delete` returning `ok` / `error` text | `DELETE` with 204, 404 or 409; refuses an expression survey templates use |
 | `Validate` returning `ok` / `error` text | Duplicate-name check runs inside create and update (409) |
 | Pattern never checked (the check was commented out) | A pattern that does not compile is a 400 |
+| Translations edited as a hidden JSON field | `translations` map, validated (400) |
 | Create needed both Create and Update rights | Each action needs only its own permission |
 
 ## Testing
 
-- Unit: `RegularExpressionServiceTests` (rules) and `RegularExpressionDtoValidatorTests` (lengths and pattern check).
+- Unit: `RegularExpressionServiceTests` (rules), `RegularExpressionDtoValidatorTests` (lengths and pattern check) and `RegularExpressionTranslationsTests` (JSON shape and validator).
 - Architecture: `RepositorySqlTests` checks that the repository builds its SQL from constants.
-- There is no repository integration test yet.
+- Integration: `TranslationColumnsIntegrationTests` writes and reads `LanguageMetadata`; the other repository members have no integration test yet.
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 

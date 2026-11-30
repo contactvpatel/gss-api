@@ -13,4 +13,7 @@ public sealed record CreateSectionDto
 
     /// <summary>Owning department; it must be one of the caller's departments.</summary>
     public int DepartmentId { get; init; }
+
+    /// <summary>Translations by language code (gu only); optional.</summary>
+    public IReadOnlyDictionary<string, SectionTranslationDto>? Translations { get; init; }
 }

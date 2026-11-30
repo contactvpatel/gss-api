@@ -56,7 +56,13 @@ public class SurveyRenderService(
             Questions = questions.Value,
             Sections = [.. sections
                 .OrderBy(s => s.SectionId)
-                .Select(s => new SurveyRenderSectionDto { SectionId = s.SectionId, Name = s.Name, Description = s.Description })],
+                .Select(s => new SurveyRenderSectionDto
+                {
+                    SectionId = s.SectionId,
+                    Name = s.Name,
+                    Description = s.Description,
+                    Translations = SectionTranslations.Parse(s.LanguageMetadata)
+                })],
             FieldRules = [.. rules.Value.Where(r => r.IsActive)],
             RuleLookups = new SurveyRuleLookupsDto
             {

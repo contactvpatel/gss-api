@@ -32,9 +32,10 @@ The feature uses the existing `dbo.Section` table (migration `GSS-002`); it adds
 | `Name` | `nvarchar(250)` | Required. Unique among the active sections of one department, compared case-insensitively. |
 | `Description` | `nvarchar(1000)` | Optional (null allowed). |
 | `DepartmentId` | `int` | Owning MIS department; no foreign key (MIS is external). |
+| `LanguageMetadata` | `nvarchar(max)` | Translations as legacy JSON, `{"gu":{"Name":"...","Description":"..."}}`; null when none. |
 | `IsDeleted`, `Created`, `CreatedBy`, `LastUpdated`, `LastUpdatedBy` | audit columns | Soft delete and audit stamps, written by the repository base. `LastUpdated` is also returned as `lastUpdated` (UTC) on every record for the grid. |
 
-`Section` maps `Id => SectionId`; the unused `LanguageMetadata` column is not mapped. Batch columns declare `NVARCHAR(250)` and `NVARCHAR(1000)`.
+`Section` maps `Id => SectionId`. Batch columns declare `NVARCHAR(250)`, `NVARCHAR(1000)` and `NVARCHAR(MAX)`.
 
 ## Endpoints
 
@@ -60,6 +61,7 @@ Enforced in `SectionService` through the `EntityServiceBase` hooks, so every wri
 - **Department of a used section** (update): a section with a question on a non-deleted survey cannot move to a department other than the survey's (409). Name, description and translations can still change; the surveys show the new values at once.
 - **Surveys using a section**: `GET /sections/{id}/surveys` names, by survey name, those surveys of the caller's manageable departments and only counts the others. A client calls it to lock the department and to warn before a change. The API itself does not ask for confirmation.
 - **Validation** (`CreateSectionDtoValidator`, `UpdateSectionDtoValidator`): `Name` required up to 250 characters, `Description` up to 1000, `DepartmentId > 0`. On update each field is checked only when present.
+- **Translations** (`translations` on create, update and read): a map of language code to `{ name, description }`. Only `gu`; `name` required up to 250 characters, `description` optional up to 1000. Stored in the legacy shape (both fields always written, an empty description as `""`), so the legacy app still reads it. On update, omitted or null keeps the stored translations and `{}` removes them. Unreadable stored JSON reads as no translations. A survey shows the Gujarati name and description when a person switches it to Gujarati ([survey-render-feature.md](survey-render-feature.md)).
 
 The service does not check that the department exists: MIS owns departments, so the controller only accepts the caller's own departments (below).
 
@@ -117,14 +119,15 @@ Service registration is in `Business/DependencyInjection.cs`; validators and map
 | `Editor` POST (create when id is 0, else update) | Separate `POST` and `PUT`; audit user comes from the authenticated user, not a posted field |
 | `Delete` returning `ok` / `error` text | `DELETE` with 204, 404 or 409; refuses a section used by active survey templates |
 | `Validate` returning `ok` / `error` text | Duplicate-name check runs inside create and update (409) |
+| Translations edited as a hidden JSON field | `translations` map, validated (400) |
 | Create needed both Create and Update rights | Each action needs only its own permission |
 | Writes could target any department | Writes are scoped to the caller's departments |
 
 ## Testing
 
-- Unit: `SectionServiceTests` (rules) and `SectionControllerTests` (department scoping and result mapping); `MapsterConfigurationTests` compiles the strict mappings.
+- Unit: `SectionServiceTests` (rules), `SectionTranslationsTests` (JSON shape and validator) and `SectionControllerTests` (department scoping and result mapping); `MapsterConfigurationTests` compiles the strict mappings.
 - Architecture: `RepositorySqlTests` checks that the repository builds its SQL from constants.
-- There is no repository integration test for sections yet.
+- Integration: `TranslationColumnsIntegrationTests` writes and reads `LanguageMetadata`; the other repository members have no integration test yet.
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 

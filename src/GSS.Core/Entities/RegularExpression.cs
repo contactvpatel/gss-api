@@ -27,4 +27,7 @@ public class RegularExpression : EntityBase
 
     /// <summary>Message shown when an answer does not match.</summary>
     public string ValidationMessage { get; set; } = string.Empty;
+
+    /// <summary>Translations as the legacy JSON <c>{"gu":{"ValidationMessage":"..."}}</c>; null or <c>{}</c> when there are none.</summary>
+    public string? LanguageMetadata { get; set; }
 }

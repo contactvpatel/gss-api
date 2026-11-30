@@ -62,6 +62,9 @@ public sealed record SurveyRenderSectionDto
 
     /// <summary>Shown under the name; null for none.</summary>
     public string? Description { get; init; }
+
+    /// <summary>The name and description in other languages, by language code (gu); null when it has none.</summary>
+    public IReadOnlyDictionary<string, SectionTranslationDto>? Translations { get; init; }
 }
 
 /// <summary>The codes field rules are made of.</summary>

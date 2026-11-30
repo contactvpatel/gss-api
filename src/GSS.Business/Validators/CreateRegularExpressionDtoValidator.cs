@@ -50,6 +50,10 @@ public class CreateRegularExpressionDtoValidator : AbstractValidator<CreateRegul
             .WithMessage("Validation message is required.")
             .MaximumLength(ValidationMessageMaxLength)
             .WithMessage($"Validation message must be at most {ValidationMessageMaxLength} characters.");
+
+        RuleFor(x => x.Translations)
+            .SetValidator(new RegularExpressionTranslationsValidator()!)
+            .When(x => x.Translations != null);
     }
 
     /// <summary>True if the pattern compiles; an expression that cannot run in time is rejected too.</summary>

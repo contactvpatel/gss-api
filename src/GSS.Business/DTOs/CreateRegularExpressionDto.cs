@@ -16,4 +16,7 @@ public sealed record CreateRegularExpressionDto
 
     /// <summary>Message shown when an answer does not match (required, at most 500 characters).</summary>
     public string ValidationMessage { get; init; } = string.Empty;
+
+    /// <summary>Translations by language code (gu only); optional.</summary>
+    public IReadOnlyDictionary<string, RegularExpressionTranslationDto>? Translations { get; init; }
 }

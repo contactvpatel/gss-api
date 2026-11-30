@@ -59,7 +59,13 @@ public class SurveyRenderServiceTests
             .ReturnsAsync(Result<SurveyDesignDto>.Success(new SurveyDesignDto { IsSaved = true }));
         _sections.Setup(r => r.FindByIdsAsync(new[] { 4, 7 }, It.IsAny<CancellationToken>())).ReturnsAsync(
         [
-            new Section { SectionId = 7, Name = "Attendance", Description = "Who came" },
+            new Section
+            {
+                SectionId = 7,
+                Name = "Attendance",
+                Description = "Who came",
+                LanguageMetadata = "{\"gu\":{\"Name\":\"હાજરી\",\"Description\":\"\"}}"
+            },
             new Section { SectionId = 4, Name = "Venue" }
         ]);
 
@@ -110,6 +116,8 @@ public class SurveyRenderServiceTests
         render.Questions.Select(q => q.SurveyTemplateId).Should().Equal(1, 2, 3, 4);
         render.Sections.Select(s => (s.SectionId, s.Name, s.Description))
             .Should().Equal((4, "Venue", (string?)null), (7, "Attendance", "Who came"));
+        render.Sections[1].Translations!["gu"].Should().Be(new SectionTranslationDto { Name = "હાજરી" });
+        render.Sections[0].Translations.Should().BeNull();
         render.FieldRules.Select(r => r.SurveyFieldRuleId).Should().Equal(1);
         render.RuleLookups.Actions.Single().Name.Should().Be("Show");
         render.RuleLookups.ComparisonOperators.Single().Name.Should().Be("Equals");

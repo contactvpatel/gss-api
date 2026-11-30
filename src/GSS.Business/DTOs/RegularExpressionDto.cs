@@ -20,6 +20,9 @@ public sealed record RegularExpressionDto
     /// <summary>Message shown when an answer does not match the pattern.</summary>
     public string ValidationMessage { get; init; } = string.Empty;
 
+    /// <summary>Translations by language code (gu); null when it has none.</summary>
+    public IReadOnlyDictionary<string, RegularExpressionTranslationDto>? Translations { get; init; }
+
     /// <summary>When the record was last changed (UTC).</summary>
     public DateTime LastUpdated { get; init; }
 }

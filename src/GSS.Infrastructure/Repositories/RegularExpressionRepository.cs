@@ -25,7 +25,7 @@ public sealed class RegularExpressionRepository(
 
     /// <summary>Every read starts here: the table's columns, named like the entity's properties.</summary>
     private const string Select = @"
-        SELECT [RegularExpressionId], [Name], [Description], [Pattern], [ValidationMessage],
+        SELECT [RegularExpressionId], [Name], [Description], [Pattern], [ValidationMessage], [LanguageMetadata],
                [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
         FROM [dbo].[RegularExpression]";
 
@@ -39,16 +39,17 @@ public sealed class RegularExpressionRepository(
         Column("Name", e => e.Name, "VARCHAR(100)"),
         Column("Description", e => e.Description, "VARCHAR(500)"),
         Column("Pattern", e => e.Pattern, "VARCHAR(500)"),
-        Column("ValidationMessage", e => e.ValidationMessage, "NVARCHAR(500)")
+        Column("ValidationMessage", e => e.ValidationMessage, "NVARCHAR(500)"),
+        Column("LanguageMetadata", e => e.LanguageMetadata, "NVARCHAR(MAX)")
     ];
 
     protected override string BuildInsertSql()
     {
         return @"
             INSERT INTO [dbo].[RegularExpression]
-                ([Name], [Description], [Pattern], [ValidationMessage], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
+                ([Name], [Description], [Pattern], [ValidationMessage], [LanguageMetadata], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
             VALUES
-                (@Name, @Description, @Pattern, @ValidationMessage, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
+                (@Name, @Description, @Pattern, @ValidationMessage, @LanguageMetadata, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
             SELECT CAST(SCOPE_IDENTITY() AS int)";
     }
 
@@ -57,7 +58,7 @@ public sealed class RegularExpressionRepository(
         return @"
             UPDATE [dbo].[RegularExpression]
             SET [Name] = @Name, [Description] = @Description, [Pattern] = @Pattern, [ValidationMessage] = @ValidationMessage,
-                [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
+                [LanguageMetadata] = @LanguageMetadata, [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [RegularExpressionId] = @RegularExpressionId AND [IsDeleted] = 0";
     }
 

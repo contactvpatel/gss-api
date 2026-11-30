@@ -13,4 +13,7 @@ public sealed record UpdateSectionDto
 
     /// <summary>Department to move the section to; it must be one of the caller's departments.</summary>
     public int? DepartmentId { get; init; }
+
+    /// <summary>Translations by language code (gu only); null keeps the current ones, an empty object removes them.</summary>
+    public IReadOnlyDictionary<string, SectionTranslationDto>? Translations { get; init; }
 }
