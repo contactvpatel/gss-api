@@ -40,6 +40,8 @@ public class SurveyDesignControllerTests
     [Theory]
     [InlineData("get")]
     [InlineData("put")]
+    [InlineData("versions")]
+    [InlineData("version")]
     public async Task EveryAction_SurveyOfAnotherDepartment_Is404WithoutCallingTheService(string action)
     {
         var result = await CallAsync(action);
@@ -51,6 +53,8 @@ public class SurveyDesignControllerTests
     [Theory]
     [InlineData("get")]
     [InlineData("put")]
+    [InlineData("versions")]
+    [InlineData("version")]
     public async Task EveryAction_WithoutAScope_Is403(string action)
     {
         NoScope();
@@ -69,6 +73,29 @@ public class SurveyDesignControllerTests
             .ReturnsAsync(Result<SurveyDesignDto>.Success(new SurveyDesignDto()));
 
         (await CallAsync("get")).Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task Versions_Valid_Are200()
+    {
+        InScope();
+        _service.Setup(s => s.ListVersionsAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<SurveyDesignVersionSummaryDto>>.Success([]));
+        _service.Setup(s => s.GetVersionAsync(5, 9, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyDesignVersionDto>.Success(new SurveyDesignVersionDto()));
+
+        (await CallAsync("versions")).Should().BeOfType<OkObjectResult>();
+        (await CallAsync("version")).Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task Version_NotFound_Is404()
+    {
+        InScope();
+        _service.Setup(s => s.GetVersionAsync(5, 9, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyDesignVersionDto>.NotFound());
+
+        (await CallAsync("version")).Should().BeOfType<NotFoundObjectResult>();
     }
 
     [Theory]
@@ -127,8 +154,12 @@ public class SurveyDesignControllerTests
 
     private async Task<IActionResult> CallAsync(string action)
     {
-        return action == "get"
-            ? (await _controller.GetDesign(5, CancellationToken.None)).Result!
-            : await _controller.SaveDesign(5, new SaveSurveyDesignDto(), CancellationToken.None);
+        return action switch
+        {
+            "get" => (await _controller.GetDesign(5, CancellationToken.None)).Result!,
+            "versions" => (await _controller.ListDesignVersions(5, CancellationToken.None)).Result!,
+            "version" => (await _controller.GetDesignVersion(5, 9, CancellationToken.None)).Result!,
+            _ => await _controller.SaveDesign(5, new SaveSurveyDesignDto(), CancellationToken.None)
+        };
     }
 }

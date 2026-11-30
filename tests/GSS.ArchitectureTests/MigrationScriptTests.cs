@@ -44,6 +44,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261128-180000-GSS-011-Survey-Design.sql", "98ebdd0ec9b90fc6753fcd5d1a2e7a4201a9f395dff9ba36dca051f5b4350134"),
         // Survey design images: dbo.DesignAsset, and one theme name per department.
         ("Migrations.20261129-090000-GSS-012-Design-Assets.sql", "23c71d6f5361e257ce438026267b2ce971c9e330fabfd0dbf356323b867db28c"),
+        // Survey design history: dbo.SurveyDesignVersion, one row per Design step save.
+        ("Migrations.20261130-090000-GSS-013-Survey-Design-Versions.sql", "687ce6209f06ec60e690ec281d8fbbb26e841e84891d75d300f5885d46905adf"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

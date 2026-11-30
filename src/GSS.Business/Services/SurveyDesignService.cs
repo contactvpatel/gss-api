@@ -13,12 +13,14 @@ namespace GSS.Business.Services;
 /// <summary>
 /// How a survey looks. A save runs in a transaction that first locks the survey, like the other survey steps, so two
 /// saves of one survey never both insert a design row. An override equal to the theme's value is not stored, so the
-/// stored overrides are exactly what the survey changes.
+/// stored overrides are exactly what the survey changes. Each save that changes the design adds a version to its history
+/// (<c>dbo.SurveyDesignVersion</c>) in the same transaction.
 /// </summary>
 public class SurveyDesignService(
     ISurveyRepository surveyRepository,
     ISurveyThemeRepository themeRepository,
     ISurveyDesignRepository designRepository,
+    ISurveyDesignVersionRepository versionRepository,
     IDesignAssetRepository assetRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyDesignService> logger)
@@ -136,6 +138,7 @@ public class SurveyDesignService(
                 ? new Dictionary<string, SurveyThankYouTranslationDto>()
                 : SurveyThankYou.Parse(current.ThankYouJson).Translations
         });
+        await AddVersionAsync(surveyId, themeId, overridesJson, thankYou, cancellationToken).ConfigureAwait(false);
         if (current is null)
         {
             await designRepository.AddAsync(
@@ -156,5 +159,91 @@ public class SurveyDesignService(
 
         // The survey is locked, so its design row can't have been deleted meanwhile.
         await designRepository.UpdateAsync(current, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<SurveyDesignVersionSummaryDto>>> ListVersionsAsync(
+        int surveyId, CancellationToken cancellationToken = default)
+    {
+        if (await surveyRepository.GetByIdAsync(surveyId, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return Result<IReadOnlyList<SurveyDesignVersionSummaryDto>>.NotFound();
+        }
+
+        var versions = await versionRepository
+            .GetLatestAsync(surveyId, SurveyDesignVersions.ListLimit, cancellationToken)
+            .ConfigureAwait(false);
+        int[] themeIds = [.. versions.Select(v => v.SurveyThemeId).OfType<int>().Distinct()];
+        var names = themeIds.Length == 0
+            ? new Dictionary<int, string>()
+            : (await themeRepository.FindByIdsAsync(themeIds, cancellationToken).ConfigureAwait(false))
+                .ToDictionary(t => t.SurveyThemeId, t => t.Name);
+
+        return Result<IReadOnlyList<SurveyDesignVersionSummaryDto>>.Success(
+        [
+            .. versions.Select(v => new SurveyDesignVersionSummaryDto
+            {
+                SurveyDesignVersionId = v.SurveyDesignVersionId,
+                Saved = v.Created,
+                SurveyThemeId = v.SurveyThemeId,
+                ThemeName = v.SurveyThemeId is { } id ? names.GetValueOrDefault(id) : null,
+                Changes = SurveyThemeTokens.ParseOverrides(v.OverridesJson).Count
+            })
+        ]);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<SurveyDesignVersionDto>> GetVersionAsync(
+        int surveyId, int surveyDesignVersionId, CancellationToken cancellationToken = default)
+    {
+        if (await surveyRepository.GetByIdAsync(surveyId, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return Result<SurveyDesignVersionDto>.NotFound();
+        }
+
+        var version = await versionRepository.GetByIdAsync(surveyDesignVersionId, cancellationToken).ConfigureAwait(false);
+        if (version is null || version.SurveyId != surveyId)
+        {
+            return Result<SurveyDesignVersionDto>.NotFound();
+        }
+
+        // A theme deleted since gives the default theme, with the version's own overrides kept, as a design does.
+        var theme = version.SurveyThemeId is { } themeId
+            ? await themeRepository.GetByIdAsync(themeId, cancellationToken).ConfigureAwait(false)
+            : null;
+        return Result<SurveyDesignVersionDto>.Success(new SurveyDesignVersionDto
+        {
+            SurveyDesignVersionId = version.SurveyDesignVersionId,
+            Saved = version.Created,
+            Theme = SurveyThemes.ToDto(theme),
+            Overrides = SurveyThemeTokens.ParseOverrides(version.OverridesJson),
+            ThankYou = SurveyDesignVersions.ParseThankYou(version.ThankYouJson)
+        });
+    }
+
+    /// <summary>Adds the design to the survey's history, unless it is what the newest version already holds.</summary>
+    private async Task AddVersionAsync(
+        int surveyId,
+        int? themeId,
+        string overridesJson,
+        SaveSurveyThankYouDto thankYou,
+        CancellationToken cancellationToken)
+    {
+        string thankYouJson = SurveyDesignVersions.SerializeThankYou(thankYou);
+        var latest = await versionRepository.GetLatestAsync(surveyId, 1, cancellationToken).ConfigureAwait(false);
+        if (latest.Count > 0 && SurveyDesignVersions.Matches(latest[0], themeId, overridesJson, thankYouJson))
+        {
+            return;
+        }
+
+        await versionRepository.AddAsync(
+            new SurveyDesignVersion
+            {
+                SurveyId = surveyId,
+                SurveyThemeId = themeId,
+                OverridesJson = overridesJson,
+                ThankYouJson = thankYouJson
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 }

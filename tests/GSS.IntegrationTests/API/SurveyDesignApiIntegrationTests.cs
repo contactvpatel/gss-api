@@ -84,6 +84,51 @@ public class SurveyDesignApiIntegrationTests(WebAppFactory factory) : ApiIntegra
     }
 
     [Fact]
+    public async Task DesignHistory_HoldsEachChange_NewestFirst_AndStaysWithItsSurvey()
+    {
+        var seed = await ArrangeAsync();
+        using var host = CreateHost(Factory);
+        using var client = CreateClient(host);
+        var survey = await CreateSurveyAsync(client, seed);
+        string designUrl = $"/api/v1/surveys/{survey.SurveyId}/design";
+        SaveSurveyDesignDto first = new()
+        {
+            SurveyThemeId = seed.Brand,
+            Overrides = Tokens(("density", "\"compact\"")),
+            ThankYou = new SaveSurveyThankYouDto { Heading = "Thanks", Message = "First", Picture = "check", ShowClose = true }
+        };
+        var second = first with { SurveyThemeId = null, Overrides = Tokens(("choices", "\"chips\""), ("density", "\"spacious\"")) };
+
+        (await GetAsync<IReadOnlyList<SurveyDesignVersionSummaryDto>>(client, $"{designUrl}/versions")).Should().BeEmpty();
+        await PutAsync(client, designUrl, first);
+        await PutAsync(client, designUrl, first);
+        await PutAsync(client, designUrl, second);
+
+        var versions = await GetAsync<IReadOnlyList<SurveyDesignVersionSummaryDto>>(client, $"{designUrl}/versions");
+        versions.Select(v => (v.SurveyThemeId, v.ThemeName, v.Changes))
+            .Should().Equal(((int?)null, (string?)null, 2), (seed.Brand, "Brand", 1));
+        versions[0].SurveyDesignVersionId.Should().BeGreaterThan(versions[1].SurveyDesignVersionId);
+        versions[0].Saved.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(5));
+
+        var older = await GetAsync<SurveyDesignVersionDto>(client, $"{designUrl}/versions/{versions[1].SurveyDesignVersionId}");
+        (older.Theme.SurveyThemeId, older.Theme.Name).Should().Be((seed.Brand, "Brand"));
+        older.Overrides.Keys.Should().Equal("density");
+        older.ThankYou.Should().Be(first.ThankYou);
+
+        // Saving the older version again makes it the newest.
+        await PutAsync(client, designUrl, first);
+        (await GetAsync<IReadOnlyList<SurveyDesignVersionSummaryDto>>(client, $"{designUrl}/versions")).Should().HaveCount(3);
+
+        var clone = await PostAsync<SurveyDto>(
+            client, $"/api/v1/surveys/{survey.SurveyId}/clone", "history-clone-1", new CloneSurveyDto { Name = "Copy" });
+        (await GetAsync<IReadOnlyList<SurveyDesignVersionSummaryDto>>(client, $"/api/v1/surveys/{clone.SurveyId}/design/versions"))
+            .Should().BeEmpty();
+        using var elsewhere = await client.GetAsync(
+            $"/api/v1/surveys/{clone.SurveyId}/design/versions/{versions[1].SurveyDesignVersionId}");
+        elsewhere.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Design_ThatBreaksARule_IsRejected_WritingNothing()
     {
         var seed = await ArrangeAsync();

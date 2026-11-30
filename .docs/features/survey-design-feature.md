@@ -27,7 +27,7 @@ This covers Phases 1 and 4 of the Survey Designer plan (gss-ui `docs/superpowers
 
 ## Data Model
 
-Migration `GSS-011` adds `dbo.SurveyTheme` and `dbo.SurveyDesign`; `GSS-012` adds `dbo.DesignAsset` and a unique theme name per department.
+Migration `GSS-011` adds `dbo.SurveyTheme` and `dbo.SurveyDesign`; `GSS-012` adds `dbo.DesignAsset` and a unique theme name per department; `GSS-013` adds `dbo.SurveyDesignVersion`, the design history.
 
 **`dbo.SurveyTheme`**
 
@@ -67,6 +67,17 @@ The legacy `dbo.Survey` table is not changed.
 | `ByteLength`, `Width`, `Height` | `int` | Size in bytes and pixels (each checked above zero). |
 | `Content` | `varbinary(max)` | The image file. Never changed after upload. |
 | audit columns | `bit`, `datetime2(3)`, `int` | Soft delete and audit stamps. |
+
+**`dbo.SurveyDesignVersion`**
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `SurveyDesignVersionId` | `int identity` | Clustered primary key. |
+| `SurveyId` | `int` | Foreign key to `dbo.Survey`. `IX_SurveyDesignVersion_SurveyId` (`SurveyId`, `SurveyDesignVersionId` descending), filtered on `[IsDeleted] = 0`, serves the newest-first reads. |
+| `SurveyThemeId` | `int null` | Foreign key to `dbo.SurveyTheme`; null for the GSS default theme. Indexed by `IX_SurveyDesignVersion_SurveyThemeId`. |
+| `OverridesJson` | `nvarchar(max)` | The overrides as saved (`ISJSON` check). |
+| `ThankYouJson` | `nvarchar(max)` | The thank-you page without translations (`ISJSON` check). |
+| audit columns | `bit`, `datetime2(3)`, `int` | `Created` and `CreatedBy` say when and by whom it was saved. |
 
 Images are stored in the database because they are few and at most 2 MB and GSS has no blob storage; `IDesignAssetRepository` is the one class to change for blob storage later. Repository reads leave out `Content` except `GetWithContentAsync`, so checking a design's images never loads bytes.
 
@@ -109,6 +120,8 @@ Stored JSON is never trusted: a theme's tokens are read onto the defaults, so a 
 | `POST` | `/api/v1/design-assets` | `SUR` Update | 201 with the image, 400, 404 (department not the caller's). Multipart: `departmentId` and `file` |
 | `GET` | `/api/v1/design-assets/{id}` | `SUR` View | 200 with the image bytes, 304, 404 |
 | `GET` | `/api/v1/surveys/{id}/render` | `SUR` View | 200 with everything the renderer needs, 404 |
+| `GET` | `/api/v1/surveys/{id}/design/versions` | `SUR` View | 200: the design history, newest first, at most 50 (`surveyDesignVersionId`, `saved`, `surveyThemeId`, `themeName`, `changes`), 404 |
+| `GET` | `/api/v1/surveys/{id}/design/versions/{versionId}` | `SUR` View | 200 with the version's `theme` (as it is now), `overrides` and `thankYou` page, 404 (also for another survey's version) |
 
 A survey, theme or image of a department the caller can't manage is answered like a missing one (404), as for the other survey steps. The JSON `GET` responses carry `[ClientCache]`.
 
@@ -126,6 +139,7 @@ A survey, theme or image of a department the caller can't manage is answered lik
 - **Locks.** An override of a setting the theme locks is 409 `The theme locks these settings: ...`.
 - **Overrides equal to the theme are not stored**, and colours are stored in upper case, so the stored overrides are exactly what the survey changes.
 - **Thank-you page.** Heading required, at most 120 characters. Message at most 1000 characters (empty allowed, line breaks kept). Picture `none`, `check` or `header`. `showClose` true or false. Text is stored unescaped, as Gujarati. Translations (set by the Languages step) only for supported languages (`gu`), each with a heading.
+- **History.** Each design `PUT` adds a version to `dbo.SurveyDesignVersion` in its transaction, unless the newest version already holds the same theme, overrides and page; a rejected save adds none. Versions are only added, never changed. `themeName` is null for the GSS default theme and for a theme deleted since; reading such a version gives the default theme, as a design does. There is no restore endpoint: the Design step opens a version in the designer and saves it with `PUT`, so every rule (theme available, locks, images) is checked again. The Languages step's thank-you translations are not versioned, and a clone starts with no history.
 - **Progress.** The `design` step follows coverage. It applies to every survey, is `complete` once a design is saved and `optional` before, and never blocks publishing.
 - **Images.** An upload must be PNG, JPEG or WebP, read from the file's own bytes (magic number and header), never its name or the content type sent; SVG is refused because it can carry script. At most 2 MB and 4000 × 4000 pixels. The same bytes in the same department return the stored image. Two uploads of a new file at the same moment can race; the unique index rejects the second (409) and its retry finds the first.
 - **Images in a design.** Every image a survey's overrides reference must be an active image of the survey's department (400 `Image {id} does not exist in the department.`). A department theme's images must be its department's.
@@ -156,9 +170,9 @@ A survey, theme or image of a department the caller can't manage is answered lik
 
 | Layer | Files |
 | --- | --- |
-| Core | `Entities/SurveyTheme.cs`, `Entities/SurveyDesign.cs`, `Entities/DesignAsset.cs`, `Interfaces/ISurveyThemeRepository.cs`, `Interfaces/ISurveyDesignRepository.cs`, `Interfaces/IDesignAssetRepository.cs` |
-| Infrastructure | `Repositories/SurveyThemeRepository.cs`, `Repositories/SurveyDesignRepository.cs`, `Repositories/DesignAssetRepository.cs`, `DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql`, `DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql` |
-| Business | `Helpers/SurveyThemeTokens.cs` (settings, defaults, checks, contrast), `Helpers/SurveyThankYou.cs`, `Helpers/SurveyThemes.cs`, `Helpers/DesignImages.cs` (image type and size from the bytes), `Helpers/DesignAssets.cs`, `Services/SurveyDesignService.cs`, `Services/SurveyThemeService.cs`, `Services/DesignAssetService.cs`, `Validators/SaveSurveyDesignDtoValidator.cs`, `Validators/SaveSurveyThemeDtoValidator.cs`, `Validators/SaveSurveyThankYouDtoValidator.cs`, `Validators/SurveyThankYouTranslationsValidator.cs` (used by the Languages step) |
+| Core | `Entities/SurveyTheme.cs`, `Entities/SurveyDesign.cs`, `Entities/DesignAsset.cs`, `Interfaces/ISurveyThemeRepository.cs`, `Interfaces/ISurveyDesignRepository.cs`, `Interfaces/IDesignAssetRepository.cs`, `Entities/SurveyDesignVersion.cs`, `Interfaces/ISurveyDesignVersionRepository.cs` |
+| Infrastructure | `Repositories/SurveyThemeRepository.cs`, `Repositories/SurveyDesignRepository.cs`, `Repositories/DesignAssetRepository.cs`, `DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql`, `DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql`, `Repositories/SurveyDesignVersionRepository.cs`, `DbUp/Migrations/20261130-090000-GSS-013-Survey-Design-Versions.sql` |
+| Business | `Helpers/SurveyThemeTokens.cs` (settings, defaults, checks, contrast), `Helpers/SurveyThankYou.cs`, `Helpers/SurveyThemes.cs`, `Helpers/DesignImages.cs` (image type and size from the bytes), `Helpers/DesignAssets.cs`, `Helpers/SurveyDesignVersions.cs`, `Services/SurveyDesignService.cs`, `Services/SurveyThemeService.cs`, `Services/DesignAssetService.cs`, `Validators/SaveSurveyDesignDtoValidator.cs`, `Validators/SaveSurveyThemeDtoValidator.cs`, `Validators/SaveSurveyThankYouDtoValidator.cs`, `Validators/SurveyThankYouTranslationsValidator.cs` (used by the Languages step) |
 | Api | `Controllers/SurveyDesignController.cs`, `Controllers/SurveyThemeController.cs`, `Controllers/DesignAssetController.cs`, `Controllers/SurveyRenderController.cs` (with `Services/SurveyRenderService.cs` and `DTOs/SurveyRenderDto.cs`) |
 
 `SurveyProgressService` adds the `design` step; `SurveyCloneService` copies the design.
@@ -166,7 +180,7 @@ A survey, theme or image of a department the caller can't manage is answered lik
 ## Testing
 
 - Unit: `SurveyThemeTokensTests`, `DesignImagesTests`, `SaveSurveyDesignValidatorTests`, `SaveSurveyThemeValidatorTests`, `SurveyDesignServiceTests`, `SurveyThemeServiceTests`, `DesignAssetServiceTests`, `SurveyDesignControllerTests`, `SurveyThemeControllerTests`, `DesignAssetControllerTests`, `SurveyRenderServiceTests`, `SurveyRenderControllerTests`, plus the design cases in `SurveyProgressServiceTests` and `SurveyCloneServiceTests`.
-- Integration: `SurveyDesignApiIntegrationTests` (themes listed per department, save twice, read back, Gujarati thank-you text from the Languages step kept by a later design save, progress, clone, and each rejection writing nothing). `SurveyThemeApiIntegrationTests` (an upload over 1 MB stored once, download with its entity tag and 304, rejected files and departments, a department theme created, used, changed and deleted, and design images limited to the department). `SchemaDesignIntegrationTests` covers the new tables.
+- Integration: `SurveyDesignApiIntegrationTests` (themes listed per department, save twice, read back, Gujarati thank-you text from the Languages step kept by a later design save, progress, clone, history newest first with each change once and none for a clone, and each rejection writing nothing). `SurveyThemeApiIntegrationTests` (an upload over 1 MB stored once, download with its entity tag and 304, rejected files and departments, a department theme created, used, changed and deleted, and design images limited to the department). `SchemaDesignIntegrationTests` covers the new tables.
 
 ## Known Limits
 
