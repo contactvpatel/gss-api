@@ -38,10 +38,19 @@ public class SurveyLanguageService(
         }
 
         var design = await designRepository.GetBySurveyAsync(surveyId, cancellationToken).ConfigureAwait(false);
+        string primary = SurveyLanguageCodes.English;
+        if (survey.EnableMultiLanguage && survey.PrimaryLanguageId is { } primaryId)
+        {
+            var codes = await surveyRepository.GetCodesAsync(cancellationToken).ConfigureAwait(false);
+            primary = SurveyLanguageCodes.FromName(
+                codes.FirstOrDefault(c => c.GroupName == LanguageGroup && c.CodeId == primaryId)?.Name);
+        }
+
         return Result<SurveyLanguagesDto>.Success(new SurveyLanguagesDto
         {
             EnableMultiLanguage = survey.EnableMultiLanguage,
             PrimaryLanguageId = survey.PrimaryLanguageId,
+            PrimaryLanguage = primary,
             Translations = SurveyTranslations.Parse(survey.LanguageMetadata),
             ThankYouTranslations = design is null ? NoThankYouTranslations : SurveyThankYou.Parse(design.ThankYouJson).Translations
         });

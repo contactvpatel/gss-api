@@ -140,6 +140,24 @@ public class SurveyQuestionServiceTests
     }
 
     [Fact]
+    public async Task GetAsync_GivesTheQuestionAndOptionTranslations_NullWhenNone()
+    {
+        AddStored(101, 8, order: 1);
+        AddStored(102, 9, order: 2);
+        _questions.Add(Question(8, "Attended?", languageMetadata: """{"gu":{"Name":"હાજર?"}}"""));
+        _questions.Add(Question(9, "Notes", languageMetadata: "not json"));
+        _options.Add(Option(8, 1, "Yes", 1, """{"gu":{"Name":"હા"}}"""));
+        _options.Add(Option(8, 2, "No", 2));
+
+        var questions = (await _service.GetAsync(SurveyId)).Value;
+
+        questions[0].Translations!["gu"].Name.Should().Be("હાજર?");
+        questions[0].Responses[0].Translations!["gu"].Name.Should().Be("હા");
+        questions[0].Responses[1].Translations.Should().BeNull();
+        questions[1].Translations.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetAsync_NoQuestions_IsEmpty()
     {
         (await _service.GetAsync(SurveyId)).Value.Should().BeEmpty();
@@ -640,10 +658,12 @@ public class SurveyQuestionServiceTests
     }
 
     private static SurveyQuestionInfo Question(
-        int id, string name, int departmentId = Department, bool isDeleted = false, string typeName = "Drop Down")
+        int id, string name, int departmentId = Department, bool isDeleted = false, string typeName = "Drop Down",
+        string? languageMetadata = null)
     {
         return new SurveyQuestionInfo
         {
+            LanguageMetadata = languageMetadata,
             QuestionId = id,
             Name = name,
             QuestionTypeId = 40,
@@ -653,9 +673,16 @@ public class SurveyQuestionServiceTests
         };
     }
 
-    private static QuestionOption Option(int questionId, int responseId, string name, int order)
+    private static QuestionOption Option(int questionId, int responseId, string name, int order, string? languageMetadata = null)
     {
-        return new QuestionOption { QuestionId = questionId, ResponseId = responseId, Name = name, DisplayOrder = order };
+        return new QuestionOption
+        {
+            QuestionId = questionId,
+            ResponseId = responseId,
+            Name = name,
+            DisplayOrder = order,
+            LanguageMetadata = languageMetadata
+        };
     }
 
     private static SurveyTemplateRegularExpression Link(int id, int templateId, int expressionId, string message)

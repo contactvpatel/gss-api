@@ -32,6 +32,23 @@ public sealed record SurveyRenderDto
 
     /// <summary>The survey's design: the GSS default design when it was never saved.</summary>
     public SurveyDesignDto Design { get; init; } = new();
+
+    /// <summary>The languages the survey can be shown in, and the one it opens in.</summary>
+    public SurveyRenderLanguagesDto Languages { get; init; } = new();
+}
+
+/// <summary>The languages a survey can be shown in. Question and option texts carry their own translations.</summary>
+public sealed record SurveyRenderLanguagesDto
+{
+    /// <summary>True when people answering the survey can switch between English and its translations.</summary>
+    public bool EnableMultiLanguage { get; init; }
+
+    /// <summary>The language the survey opens in: en, or gu when Gujarati is its primary language.</summary>
+    public string PrimaryLanguage { get; init; } = "en";
+
+    /// <summary>The survey's name and description in other languages, by language code (gu); empty when single-language.</summary>
+    public IReadOnlyDictionary<string, SurveyTranslationDto> Translations { get; init; } =
+        new Dictionary<string, SurveyTranslationDto>();
 }
 
 /// <summary>A section's name and description, as a survey shows them.</summary>

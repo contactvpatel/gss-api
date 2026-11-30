@@ -14,6 +14,9 @@ public sealed record SurveyQuestionDto
     /// <summary>Question text.</summary>
     public string Name { get; init; } = string.Empty;
 
+    /// <summary>The question text in other languages, by language code (gu); null when it has none.</summary>
+    public IReadOnlyDictionary<string, QuestionTranslationDto>? Translations { get; init; }
+
     /// <summary>Question type code.</summary>
     public int QuestionTypeId { get; init; }
 

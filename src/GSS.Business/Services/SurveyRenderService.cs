@@ -1,4 +1,5 @@
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
 using GSS.Core.Interfaces;
@@ -15,8 +16,12 @@ public class SurveyRenderService(
     ISurveyQuestionService questionService,
     ISurveyFieldRuleService fieldRuleService,
     ISurveyDesignService designService,
+    ISurveyLanguageService languageService,
     ISectionRepository sectionRepository) : ISurveyRenderService
 {
+    private static readonly IReadOnlyDictionary<string, SurveyTranslationDto> NoTranslations =
+        new Dictionary<string, SurveyTranslationDto>();
+
     /// <inheritdoc />
     public async Task<Result<SurveyRenderDto>> GetAsync(int surveyId, CancellationToken cancellationToken = default)
     {
@@ -29,7 +34,8 @@ public class SurveyRenderService(
         var questions = await questionService.GetAsync(surveyId, cancellationToken).ConfigureAwait(false);
         var rules = await fieldRuleService.GetAsync(surveyId, cancellationToken).ConfigureAwait(false);
         var design = await designService.GetAsync(surveyId, cancellationToken).ConfigureAwait(false);
-        if (!questions.IsSuccess || !rules.IsSuccess || !design.IsSuccess)
+        var languages = await languageService.GetAsync(surveyId, cancellationToken).ConfigureAwait(false);
+        if (!questions.IsSuccess || !rules.IsSuccess || !design.IsSuccess || !languages.IsSuccess)
         {
             // Deleted between the reads.
             return Result<SurveyRenderDto>.NotFound();
@@ -58,7 +64,13 @@ public class SurveyRenderService(
                 LogicalOperators = lookups.LogicalOperators,
                 ComparisonOperators = lookups.ComparisonOperators
             },
-            Design = design.Value
+            Design = design.Value,
+            Languages = new SurveyRenderLanguagesDto
+            {
+                EnableMultiLanguage = languages.Value.EnableMultiLanguage,
+                PrimaryLanguage = languages.Value.EnableMultiLanguage ? languages.Value.PrimaryLanguage : SurveyLanguageCodes.English,
+                Translations = languages.Value.EnableMultiLanguage ? languages.Value.Translations : NoTranslations
+            }
         });
     }
 }

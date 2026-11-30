@@ -20,7 +20,7 @@
 
 ## Overview
 
-`GET api/v1/surveys/{id}/render` returns everything needed to draw a survey for the people answering it, in one request: questions and layout, sections, active field rules with their codes, and the design. The Preview page and embedded surveys use it.
+`GET api/v1/surveys/{id}/render` returns everything needed to draw a survey for the people answering it, in one request: questions and layout, sections, active field rules with their codes, the design, and the languages it can be shown in. Embedded surveys use it.
 
 ## Data Model
 
@@ -42,6 +42,7 @@ The response holds:
 | `fieldRules` | The rules that are switched on |
 | `ruleLookups` | `actions`, `logicalOperators`, `comparisonOperators` codes the rules use |
 | `design` | As `GET /surveys/{id}/design`: theme, overrides and thank-you page |
+| `languages` | `enableMultiLanguage`, `primaryLanguage` (`en`, or `gu` when Gujarati is the primary language) and the survey's name and description `translations`; questions and options carry their own `translations` |
 
 ## Business Rules
 
@@ -49,6 +50,7 @@ The response holds:
 - The reads run one after another, outside a transaction. A survey deleted between them answers 404; one edited between them is drawn as it is next time.
 - Rules switched off (`isActive = false`) are left out.
 - A survey whose design was never saved gets the GSS default design.
+- A single-language survey has `enableMultiLanguage` false, `primaryLanguage` `en` and no translations. The renderer then shows no language switch.
 
 ## Authorization and Department Scoping
 
@@ -74,7 +76,8 @@ GET /api/v1/surveys/12/render
     "sections": [],
     "fieldRules": [],
     "ruleLookups": { "actions": [], "logicalOperators": [], "comparisonOperators": [] },
-    "design": { "isSaved": false }
+    "design": { "isSaved": false },
+    "languages": { "enableMultiLanguage": true, "primaryLanguage": "gu", "translations": { "gu": { "name": "સભા રિપોર્ટ", "description": "સાપ્તાહિક" } } }
   }
 }
 ```
@@ -98,6 +101,7 @@ New in GSS; the legacy app has no single render read.
 ## Known Limits
 
 - **Managers only**: the endpoint needs `SUR` View and the survey's department in scope. Respondents need a permission of their own once GSS takes answers.
+- **Sections are not translated**: section names and descriptions stay in English (their legacy translations are not mapped).
 - **Not a snapshot**: the reads are not one transaction, so a concurrent edit can mix old and new parts in one answer.
 
 ## References

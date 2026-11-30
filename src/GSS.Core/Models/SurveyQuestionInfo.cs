@@ -20,4 +20,7 @@ public sealed class SurveyQuestionInfo
 
     /// <summary>True when the question was soft-deleted.</summary>
     public bool IsDeleted { get; init; }
+
+    /// <summary>The question's translations as stored (legacy JSON); null when none.</summary>
+    public string? LanguageMetadata { get; init; }
 }

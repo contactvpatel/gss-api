@@ -380,6 +380,7 @@ public class SurveyQuestionService(
                 SurveyTemplateId = t.Id,
                 QuestionId = t.QuestionId,
                 Name = question?.Name ?? string.Empty,
+                Translations = QuestionTranslations.Parse(question?.LanguageMetadata),
                 QuestionTypeId = question?.QuestionTypeId ?? 0,
                 QuestionTypeName = question?.QuestionTypeName ?? string.Empty,
                 IsMandatory = t.IsMandatory,
@@ -405,6 +406,12 @@ public class SurveyQuestionService(
         var options = await surveyTemplateRepository.GetQuestionOptionsAsync(questionIds, cancellationToken).ConfigureAwait(false);
         return options.ToLookup(
             o => o.QuestionId,
-            o => new SurveyResponseOptionDto { ResponseId = o.ResponseId, Name = o.Name, DisplayOrder = o.DisplayOrder });
+            o => new SurveyResponseOptionDto
+            {
+                ResponseId = o.ResponseId,
+                Name = o.Name,
+                DisplayOrder = o.DisplayOrder,
+                Translations = ResponseTranslations.Parse(o.LanguageMetadata)
+            });
     }
 }

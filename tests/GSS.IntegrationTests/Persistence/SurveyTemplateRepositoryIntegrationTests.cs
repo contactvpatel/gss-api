@@ -248,6 +248,25 @@ public class SurveyTemplateRepositoryIntegrationTests(TestDatabaseFixture fixtur
     }
 
     [Fact]
+    public async Task QuestionInfosAndOptions_CarryTheStoredTranslations()
+    {
+        var seed = await ArrangeAsync();
+        int question = await InsertQuestionAsync(seed, "Attended?");
+        int yes = await InsertResponseAsync("Yes");
+        await InsertOptionAsync(question, yes, 1);
+        await ScalarAsync<int>($@"
+            UPDATE [dbo].[Question] SET [LanguageMetadata] = N'{{""gu"":{{""Name"":""હાજર?""}}}}' WHERE [QuestionId] = {question};
+            UPDATE [dbo].[Response] SET [LanguageMetadata] = N'{{""gu"":{{""Name"":""હા""}}}}' WHERE [ResponseId] = {yes};
+            SELECT 1");
+
+        var info = (await seed.Repository.GetQuestionInfosAsync([question])).Single();
+        var option = (await seed.Repository.GetQuestionOptionsAsync([question])).Single();
+
+        info.LanguageMetadata.Should().Be("{\"gu\":{\"Name\":\"હાજર?\"}}");
+        option.LanguageMetadata.Should().Be("{\"gu\":{\"Name\":\"હા\"}}");
+    }
+
+    [Fact]
     public async Task FindRuleNamesUsingQuestionAsync_ConditionOrAction_IgnoresDeletedRows()
     {
         var seed = await ArrangeAsync();

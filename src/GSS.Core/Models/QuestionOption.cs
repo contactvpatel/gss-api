@@ -14,4 +14,7 @@ public sealed class QuestionOption
 
     /// <summary>Position among the question's options.</summary>
     public int DisplayOrder { get; init; }
+
+    /// <summary>The response's translations as stored (legacy JSON); null when none.</summary>
+    public string? LanguageMetadata { get; init; }
 }

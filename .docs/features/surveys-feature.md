@@ -187,6 +187,8 @@ A rule can be switched off instead of deleted: `.../disable` sets `IsActive = 0`
 
 `Survey.LanguageMetadata` holds the legacy JSON `{"gu":{"Name":"...","Description":"..."}}`, with Gujarati and markup unescaped. Languages and properties the API does not know are kept. Text that cannot be read (not JSON, not an object, a repeated property, or half of a Unicode character pair anywhere in it) reads as no translations and is replaced by the next save. Switching multi-language off clears the primary language, stores `{}` and removes the thank-you translations.
 
+`GET` also returns `primaryLanguage`, read only: `gu` when the primary language's code is named Gujarati, else `en`, the language a drawn survey opens in. `GET .../questions` and `.../available-questions` give each question's and option's own `translations` (from `Question` and `Response.LanguageMetadata`), so a renderer can switch language without other calls ([survey-render-feature.md](survey-render-feature.md)).
+
 ### Schedule
 
 Schedule, owners and coverage apply to a `Karyakar Report` survey only: a write on another survey is 409, a read works for any. Their writes read MIS before the transaction; if the survey's department changes in between, the answer is 409. A department MIS does not know is 400 on a schedule, owner or coverage save and on coverage options, and gives empty lists and null names on other reads (deleting a coverage row needs no MIS).

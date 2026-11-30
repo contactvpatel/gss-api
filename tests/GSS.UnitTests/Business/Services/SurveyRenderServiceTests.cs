@@ -20,6 +20,7 @@ public class SurveyRenderServiceTests
     private readonly Mock<ISurveyQuestionService> _questions = new();
     private readonly Mock<ISurveyFieldRuleService> _rules = new();
     private readonly Mock<ISurveyDesignService> _designs = new();
+    private readonly Mock<ISurveyLanguageService> _languages = new();
     private readonly Mock<ISectionRepository> _sections = new();
     private readonly SurveyRenderService _service;
 
@@ -62,7 +63,41 @@ public class SurveyRenderServiceTests
             new Section { SectionId = 4, Name = "Venue" }
         ]);
 
-        _service = new SurveyRenderService(_surveys.Object, _questions.Object, _rules.Object, _designs.Object, _sections.Object);
+        _languages.Setup(s => s.GetAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyLanguagesDto>.Success(new SurveyLanguagesDto()));
+
+        _service = new SurveyRenderService(
+            _surveys.Object, _questions.Object, _rules.Object, _designs.Object, _languages.Object, _sections.Object);
+    }
+
+    [Fact]
+    public async Task GetAsync_GivesTheLanguages_OpeningInTheGujaratiPrimary()
+    {
+        _languages.Setup(s => s.GetAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            Result<SurveyLanguagesDto>.Success(new SurveyLanguagesDto
+            {
+                EnableMultiLanguage = true,
+                PrimaryLanguageId = 9,
+                PrimaryLanguage = "gu",
+                Translations = new Dictionary<string, SurveyTranslationDto>
+                {
+                    ["gu"] = new() { Name = "સભા રિપોર્ટ", Description = "સાપ્તાહિક" }
+                }
+            }));
+
+        var languages = (await _service.GetAsync(SurveyId)).Value.Languages;
+
+        (languages.EnableMultiLanguage, languages.PrimaryLanguage).Should().Be((true, "gu"));
+        languages.Translations["gu"].Name.Should().Be("સભા રિપોર્ટ");
+    }
+
+    [Fact]
+    public async Task GetAsync_SingleLanguage_OpensInEnglish()
+    {
+        var languages = (await _service.GetAsync(SurveyId)).Value.Languages;
+
+        (languages.EnableMultiLanguage, languages.PrimaryLanguage).Should().Be((false, "en"));
+        languages.Translations.Should().BeEmpty();
     }
 
     [Fact]

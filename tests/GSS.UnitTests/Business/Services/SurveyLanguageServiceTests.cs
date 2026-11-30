@@ -79,6 +79,26 @@ public class SurveyLanguageServiceTests
     }
 
     [Fact]
+    public async Task GetAsync_GivesTheLanguageItOpensIn_GujaratiOnlyWhenThatIsThePrimary()
+    {
+        Enabled();
+        (await _service.GetAsync(SurveyId)).Value.PrimaryLanguage.Should().Be("en");
+
+        _survey.PrimaryLanguageId = Gujarati;
+        (await _service.GetAsync(SurveyId)).Value.PrimaryLanguage.Should().Be("gu");
+
+        _survey.PrimaryLanguageId = 999;
+        (await _service.GetAsync(SurveyId)).Value.PrimaryLanguage.Should().Be("en");
+    }
+
+    [Fact]
+    public async Task GetAsync_SingleLanguage_OpensInEnglish_WithoutReadingTheCodes()
+    {
+        (await _service.GetAsync(SurveyId)).Value.PrimaryLanguage.Should().Be("en");
+        _surveys.Verify(r => r.GetCodesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task GetAsync_ReturnsTheThankYouPagesTranslations()
     {
         Enabled();

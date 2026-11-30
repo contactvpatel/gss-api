@@ -11,6 +11,9 @@ public sealed record SurveyLanguagesDto
     /// <summary>Primary language code; null when multi-language was never on or is off.</summary>
     public int? PrimaryLanguageId { get; init; }
 
+    /// <summary>The language the survey opens in: en, or gu when Gujarati is its primary language. Read only.</summary>
+    public string PrimaryLanguage { get; init; } = "en";
+
     /// <summary>Translations by language code, e.g. <c>gu</c>.</summary>
     public IReadOnlyDictionary<string, SurveyTranslationDto> Translations { get; init; } =
         new Dictionary<string, SurveyTranslationDto>();
