@@ -26,13 +26,16 @@ public partial class DocumentationTests
         "architecture/security-configuration-comparison.md",
         "architecture/service-registration-layering.md",
         "architecture/sso-authentication.md",
+        "architecture/survey-host-embedding.md",
         "architecture/validation-filter.md",
         "features/question-responses-feature.md",
         "features/questions-feature.md",
+        "features/reference-data-feature.md",
         "features/regular-expressions-feature.md",
         "features/responses-feature.md",
         "features/sections-feature.md",
         "features/survey-design-feature.md",
+        "features/survey-render-feature.md",
         "features/survey-sub-types-feature.md",
         "features/survey-types-feature.md",
         "features/surveys-feature.md",
@@ -117,6 +120,51 @@ public partial class DocumentationTests
         }
 
         problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void FeatureDocs_FollowTheFeatureTemplate()
+    {
+        string[] template =
+        [
+            "## Table of Contents",
+            "## Overview",
+            "## Data Model",
+            "## Endpoints",
+            "## Business Rules",
+            "## Authorization and Department Scoping",
+            "## Request and Response Examples",
+            "## Code Map",
+            "## Differences from the Legacy MVC Controller",
+            "## Testing",
+            "## Known Limits",
+            "## References"
+        ];
+
+        List<string> problems = [];
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(RepositoryPaths.Root, ".docs", "features"), "*.md").Order(StringComparer.Ordinal))
+        {
+            string relative = RelativeToRoot(file);
+            string[] lines = File.ReadAllLines(file);
+            string[] sections = [.. ProseLines(lines).Where(line => line.StartsWith("## ", StringComparison.Ordinal))];
+
+            if (!Path.GetFileName(file).EndsWith("-feature.md", StringComparison.Ordinal))
+            {
+                problems.Add($"{relative}: file name must end with -feature.md");
+            }
+
+            if (lines.Length == 0 || !lines[0].EndsWith(" Feature", StringComparison.Ordinal))
+            {
+                problems.Add($"{relative}: title must end with \"Feature\"");
+            }
+
+            if (!sections.SequenceEqual(template, StringComparer.Ordinal))
+            {
+                problems.Add($"{relative}: sections must be exactly: {string.Join(", ", template)}");
+            }
+        }
+
+        problems.Should().BeEmpty("feature docs follow the template in documentation-standards.md");
     }
 
     [Fact]

@@ -122,7 +122,7 @@ Service registration is in `Business/DependencyInjection.cs`; validators and map
 | `Editor(id)` GET (form plus the survey-type dropdown) | `GET /survey-sub-types/{id}`; the dropdown comes from the survey-type resource |
 | `Editor` POST (create when id is 0, else update) | Separate `POST` and `PUT`; audit user comes from the authenticated user, not a posted field |
 | `Delete` returning `ok` / `error` text | `DELETE` with 204, 404 or 409; refuses a sub-type with active surveys |
-| `Validate` returning `ok` / `error` text | Duplicate-id check on create | Not needed: the identity is server-generated |
+| `Validate` (duplicate-ID check on create) returning `ok` / `error` text | Not needed: the identity is server-generated; duplicate names are a 409 on create and update |
 | Create needed both Create and Update rights | Each action needs only its own permission |
 | Writes could target any department | Writes are scoped to the caller's departments |
 

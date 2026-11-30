@@ -13,6 +13,7 @@ All technical documentation for the GSS API, organized by purpose.
 - [Standards](#-standards)
 - [Architecture](#-architecture)
 - [Guides](#-guides)
+- [Features](#-features)
 - [Testing](#-testing)
 - [Conventions for This Index](#conventions-for-this-index)
 
@@ -32,6 +33,7 @@ All technical documentation for the GSS API, organized by purpose.
 | Write tests | [testing/testing-comprehensive-guide.md](testing/testing-comprehensive-guide.md) |
 | Change middleware, CORS or rate limits | [architecture/api-pipeline.md](architecture/api-pipeline.md) |
 | Understand exception flow | [architecture/exception-handling.md](architecture/exception-handling.md) |
+| Look up a feature's endpoints and rules | [Features](#-features) |
 | Tune performance | [guides/performance-optimization-guide.md](guides/performance-optimization-guide.md) |
 
 ---
@@ -43,6 +45,7 @@ All technical documentation for the GSS API, organized by purpose.
 | [`standards/`](#-standards) | Mandatory rules for how we write code. MUST follow. | All developers |
 | [`architecture/`](#-architecture) | Design decisions and cross-cutting concerns. Explains *why*. | Architects, senior devs |
 | [`guides/`](#-guides) | How-to implementation steps. Explains *how*. | Developers implementing features |
+| [`features/`](#-features) | One business feature each: data, endpoints, rules, scope. Explains *what*. | Developers, UI developers, QA |
 | [`testing/`](#-testing) | Testing strategy, coverage, and test patterns. | Developers, QA |
 
 All folders are one level deep. Do not nest further. See [documentation-standards.md](documentation-standards.md) for the document template.
@@ -89,6 +92,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [security-configuration-comparison.md](architecture/security-configuration-comparison.md) | AllowedHosts vs CSP vs CORS — when each applies. |
 | [service-registration-layering.md](architecture/service-registration-layering.md) | Dual SSO/MIS/ASM registration across Infrastructure and Business. |
 | [sso-authentication.md](architecture/sso-authentication.md) | SSO v1 authentication scheme, fallback policy, user context and anonymous endpoints. |
+| [survey-host-embedding.md](architecture/survey-host-embedding.md) | Proposal: how EMS and ERS show surveys today (legacy iframe) and the step-by-step move to the new GSS embed with launch tickets. |
 | [validation-filter.md](architecture/validation-filter.md) | Automatic FluentValidation pipeline for requests. |
 
 ---
@@ -107,16 +111,27 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [mapster-code-generation-guide.md](guides/mapster-code-generation-guide.md) | Mapster mapping guide: `IRegister` configs compiled in strict mode at startup (the file name is historical; no code generation). |
 | [performance-optimization-guide.md](guides/performance-optimization-guide.md) | Measurement workflow and checklist for database, HTTP, caching and serialization tuning; no benchmark numbers are claimed. |
 | [sonarqube-setup-guide.md](guides/sonarqube-setup-guide.md) | Local SonarQube SAST (SonarCloud or self-hosted). |
-| [regular-expressions-feature.md](features/regular-expressions-feature.md) | Regular Expressions feature: legacy-table data model, endpoints, rules, legacy-controller mapping. |
-| [question-responses-feature.md](features/question-responses-feature.md) | Question Responses feature: ordered answer options per question, endpoints, rules (option types, same department, replace set), department scoping, legacy-controller mapping. |
-| [questions-feature.md](features/questions-feature.md) | Questions feature: data model, endpoints, rules (type check, unique text, single-checkbox options), department scoping, legacy-controller mapping. |
-| [responses-feature.md](features/responses-feature.md) | Responses feature: data model, endpoints, rules (unique name, delete guard, translations), department scoping, legacy-controller mapping. |
-| [sections-feature.md](features/sections-feature.md) | Sections feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
-| [survey-types-feature.md](features/survey-types-feature.md) | Survey Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
-| [survey-design-feature.md](features/survey-design-feature.md) | Survey Design feature: themes, the settings a survey changes, the thank-you page, locks, progress and clone. |
-| [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey Sub Types feature: legacy-table data model, endpoints, rules, department scoping, legacy-controller mapping. |
-| [surveys-feature.md](features/surveys-feature.md) | Surveys feature: basic info, question bank, one-or-two-per-row layout, validations, field rules, languages, schedule, owners, coverage, publishing, clone, assignment, locking, legacy-controller mapping. |
 | [swagger-ui.md](guides/swagger-ui.md) | Swagger UI over the `Microsoft.AspNetCore.OpenApi` document: setup, CSP, version substitution. |
+
+---
+
+## 📂 Features
+
+**One doc per business feature: data, endpoints, rules and scope. Each follows the [feature doc template](documentation-standards.md#feature-doc-template).**
+
+| Doc | Purpose |
+| --- | --- |
+| [question-responses-feature.md](features/question-responses-feature.md) | Question responses: a question's ordered answer options. |
+| [questions-feature.md](features/questions-feature.md) | Questions: the question bank, types, translations and single-checkbox options. |
+| [reference-data-feature.md](features/reference-data-feature.md) | Signed-in user's positions and ASM entries, manageable departments, MIS departments, roles and positions. |
+| [regular-expressions-feature.md](features/regular-expressions-feature.md) | Regular expressions: shared validation patterns for text questions. |
+| [responses-feature.md](features/responses-feature.md) | Responses: reusable answer option texts and their lock once surveys use them. |
+| [sections-feature.md](features/sections-feature.md) | Sections: department-owned groups of a survey's questions. |
+| [survey-design-feature.md](features/survey-design-feature.md) | Survey design: themes, overrides, thank-you page, design images and history. |
+| [survey-render-feature.md](features/survey-render-feature.md) | Survey render: everything needed to draw a survey in one request. |
+| [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey sub-types: second level under a survey type; reference for the legacy-table conventions. |
+| [survey-types-feature.md](features/survey-types-feature.md) | Survey types: department-owned first level of classification. |
+| [surveys-feature.md](features/surveys-feature.md) | Surveys: list and wizard steps (basic info, questions and layout, field rules, languages, schedule, owners, coverage), progress, publishing, clone and assignment. |
 
 ---
 

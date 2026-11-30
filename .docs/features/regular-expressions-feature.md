@@ -8,7 +8,8 @@
 - [Data Model](#data-model)
 - [Endpoints](#endpoints)
 - [Business Rules](#business-rules)
-- [Authorization](#authorization)
+- [Authorization and Department Scoping](#authorization-and-department-scoping)
+- [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
 - [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
@@ -58,9 +59,27 @@ Enforced in `RegularExpressionService` through the `EntityServiceBase` hooks:
 - **Surveys using an expression**: `GET /regular-expressions/{id}/surveys` names, by survey name, the non-deleted surveys of the caller's manageable departments that validate a question with it, and only counts the others. A change of pattern or message applies to them at once, so a client calls it to warn first. The API itself does not refuse or ask for confirmation.
 - **Validation**: `Name` up to 100 characters, `Description` up to 500, `Pattern` and `ValidationMessage` required up to 500. The pattern must compile as a .NET regular expression (probed with a one-second timeout), else 400.
 
-## Authorization
+## Authorization and Department Scoping
 
 The module code `REGX` (`ModuleCode.RegularExpressions`) is the legacy app code; confirm it in ASM before deploying. See [asm-authorization.md](../architecture/asm-authorization.md). There is no department scoping, except that the surveys listing names only surveys of the caller's manageable departments.
+
+## Request and Response Examples
+
+Illustrative values; headers other than `x-app-*` and the bearer token are omitted.
+
+```http
+POST /api/v1/regular-expressions
+Idempotency-Key: 6b2e9f14-3c7a-4d51-8e02-9a4f1c7d3b58
+
+{ "name": "Postal code", "pattern": "^[0-9]{5}$", "validationMessage": "Enter a 5-digit postal code." }
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /api/v1/regular-expressions/9
+```
+
+A pattern that does not compile answers `400`; a duplicate name `409`.
 
 ## Code Map
 

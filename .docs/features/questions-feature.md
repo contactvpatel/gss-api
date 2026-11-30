@@ -9,6 +9,7 @@
 - [Endpoints](#endpoints)
 - [Business Rules](#business-rules)
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
+- [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
 - [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
@@ -65,6 +66,24 @@ Enforced in `QuestionService` through the `EntityServiceBase` hooks, so every wr
 
 The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm it in ASM before deploying. Scoping is identical to sections: callers work in their manageable departments (own plus ASM-granted), another department's question answers 404, and a department outside the caller's answers 404 on create and move.
 
+## Request and Response Examples
+
+Illustrative values; headers other than `x-app-*` and the bearer token are omitted.
+
+```http
+POST /api/v1/questions
+Idempotency-Key: 2c9e7a41-5f0b-4b8d-a6e3-71d4c0f9b2a5
+
+{ "name": "How often do you attend?", "questionTypeId": 14, "departmentId": 30, "translations": { "gu": { "name": "તમે કેટલી વાર હાજરી આપો છો?" } } }
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /api/v1/questions/41
+```
+
+A duplicate text in the same department and type answers `409`.
+
 ## Code Map
 
 | Layer | File |
@@ -96,11 +115,12 @@ The module code `QUE` (`ModuleCode.Questions`) is the legacy app's code; confirm
 - **No database uniqueness**: the unique-text rule is checked in the service; two concurrent creates can both pass.
 - **The delete, type and department guards are not atomic**: a survey template created between the check and the write is not caught.
 - **Answers of deleted surveys do not count**: a question whose only answers belong to deleted surveys can be deleted once no survey template uses it.
-- **Question responses are not managed here**: the response texts are the [responses](responses-feature.md) slice (a response linked to an active question cannot be deleted there), but linking and ordering a question's options after creation is not exposed (legacy `QuestionResponse`).
+- **Options are managed elsewhere**: response texts are the [responses](responses-feature.md) slice; linking and ordering a question's options is the [question responses](question-responses-feature.md) slice.
 
 ## References
 
 - [sections-feature.md](sections-feature.md) for the sibling slice this follows
 - [responses-feature.md](responses-feature.md) for the response texts a question links to
+- [question-responses-feature.md](question-responses-feature.md) for linking and ordering a question's options
 - [asm-authorization.md](../architecture/asm-authorization.md) for `[AsmAuthorize]` and the caller headers
 - [api-response-formats.md](../standards/api-response-formats.md) for the response envelope

@@ -28,6 +28,7 @@ Documentation is split by **purpose**, not by feature:
 | **`/standards`** | Mandatory rules for how we write code. Must-follow. | All developers | Naming, API response format, cancellation tokens |
 | **`/architecture`** | Design decisions and cross-cutting concerns. Explains *why*. | Architects, senior devs | Exception handling, Dapper approach, health checks |
 | **`/guides`** | How-to and implementation steps. Explains *how*. | Developers implementing features | DbUp migrations, HttpClient factory, Mapster |
+| **`/features`** | One business feature each: data, endpoints, rules, scope. Explains *what*. | Developers, UI developers, QA | Survey types, questions, surveys |
 | **`/testing`** | Testing strategy, coverage, and test patterns. | Developers, QA | Testing comprehensive guide, architecture testing guide |
 
 - **Index**: [`.docs/README.md`](README.md) is the single entry point and must list every doc with a one-line description (the repository root `README.md` links into it).
@@ -38,7 +39,7 @@ Documentation is split by **purpose**, not by feature:
 
 ## Document Template
 
-Every topic doc under `architecture/`, `guides/`, `standards/`, or `testing/` MUST follow this structure:
+Every topic doc under `architecture/`, `features/`, `guides/`, `standards/`, or `testing/` MUST follow this structure:
 
 ```markdown
 # Document Title
@@ -72,6 +73,25 @@ Brief purpose of the doc and what the reader will learn. One short paragraph is 
 7. **Related docs**: The final `##` section MUST be `## Related Documentation` or `## References`. Link to other docs and authoritative external sources instead of duplicating them.
 
 Short docs (e.g. a single diagram) may omit the TOC but must keep the Back link and a brief intro.
+
+### Feature Doc Template
+
+A doc under `features/` is named `<feature>-feature.md`, titled `# <Feature> Feature`, and has exactly these `##` sections in this order (`DocumentationTests.FeatureDocs_FollowTheFeatureTemplate`). Keep each one short; link to architecture docs instead of re-explaining shared behavior.
+
+| Section | Content |
+| --- | --- |
+| `## Table of Contents` | Every `##` section. |
+| `## Overview` | What the feature is, its base route, and the legacy controller it replaces. Two or three sentences. |
+| `## Data Model` | Tables and the columns that matter, and the migrations that add them. "None" when the feature stores nothing. |
+| `## Endpoints` | One table: `Method and route`, `ASM permission`, `Success`, `Errors`. |
+| `## Business Rules` | One bullet per rule with its status code. A large feature groups them under `###` subsections. |
+| `## Authorization and Department Scoping` | Module code, and which departments or divisions the caller sees and changes. |
+| `## Request and Response Examples` | One labeled illustrative request and response. |
+| `## Code Map` | Table of files per layer (Core, Business, Infrastructure, Api). |
+| `## Differences from the Legacy MVC Controller` | Table of legacy action to API; one line when the feature is new. |
+| `## Testing` | Unit, integration and architecture test classes. |
+| `## Known Limits` | One bullet per gap, race or unconfirmed assumption. |
+| `## References` | Related feature and architecture docs. |
 
 ---
 

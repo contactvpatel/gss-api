@@ -8,16 +8,19 @@
 - [Data Model](#data-model)
 - [Endpoints](#endpoints)
 - [Business Rules](#business-rules)
-- [Question Layout](#question-layout)
-- [Field Rules](#field-rules)
-- [Languages](#languages)
-- [Schedule](#schedule)
-- [Owners](#owners)
-- [Coverage](#coverage)
-- [Clone](#clone)
-- [Assignment](#assignment)
-- [MIS Data](#mis-data)
-- [Progress and Publishing](#progress-and-publishing)
+  - [Basic Information](#basic-information)
+  - [Survey Questions](#survey-questions)
+  - [Writes and Locking](#writes-and-locking)
+  - [Question Layout](#question-layout)
+  - [Field Rules](#field-rules)
+  - [Languages](#languages)
+  - [Schedule](#schedule)
+  - [Owners](#owners)
+  - [Coverage](#coverage)
+  - [Clone](#clone)
+  - [Assignment](#assignment)
+  - [MIS Data](#mis-data)
+  - [Progress and Publishing](#progress-and-publishing)
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
@@ -30,7 +33,9 @@
 
 ## Overview
 
-This feature replaces the survey list and the seven steps (basic information, template, field rules, languages, schedule, owners and coverage) of the legacy MVC survey wizard, and adds wizard progress and publishing. A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one to three per row, adds rules that show or hide questions, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
+This feature replaces the survey list and the seven steps (basic information, template, field rules, languages, schedule, owners and coverage) of the legacy MVC survey wizard, and adds wizard progress and publishing. Routes are under `api/v1/surveys`; the Design step is [survey-design-feature.md](survey-design-feature.md).
+
+A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one to three per row, adds rules that show or hide questions, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
 
 ## Data Model
 
@@ -100,7 +105,9 @@ The lists are not paged.
 
 ## Business Rules
 
-Basic information (`SurveyService`):
+### Basic Information
+
+Enforced in `SurveyService`:
 
 - The sub-type is active and belongs to an active survey type of the survey's department, else 400.
 - Assignment type and anonymity are active codes of `SurveyAssignmentTypeId` and `SurveyAnonymousTypeId`, else 400.
@@ -114,13 +121,17 @@ Basic information (`SurveyService`):
 - Delete soft-deletes the survey row only. It is refused (409) for a survey with collected answers, an assigned one and a published one (unpublish it first): the data exports refuse a deleted survey, and deleting would free the questions and responses the survey keeps. `DELETE` locks the survey before these checks.
 - `GET /surveys/{id}/activity` tells a client whether the survey is assigned or answered, so it can lock what cannot change.
 
-Survey questions (`SurveyQuestionService`):
+### Survey Questions
+
+Enforced in `SurveyQuestionService`:
 
 - Added questions must be active questions of the survey's department (400) and not already on it (409). They are placed in the given order, optional, one per row, after the last question of the chosen section (at the end when it has none), and the questions below move down. A section must be an active section of the department (400).
 - `remarks` accepts only characters of code page 1252 (English and Western European), because the column is `varchar` (400 otherwise).
 - A survey takes at most 1000 questions.
 - A settings update replaces `isMandatory`, `remarks` and the validations. `isMandatory` and `validations` must be sent (an empty list removes all validations). A newly used regular expression must be active, and only a `Text Box` or `Text Area (Multiline Text Box)` question takes a new one; an existing link to a deleted expression, or on another type, can stay.
 - A question used by a field rule of the survey cannot be removed (409 naming the rules).
+
+### Writes and Locking
 
 Each write changes only its own columns (plus the audit columns), so it never puts back an older value of the rest, including a change the legacy app made meanwhile:
 
@@ -138,7 +149,7 @@ Each write changes only its own columns (plus the audit columns), so it never pu
 
 Each write to a survey's questions, rules, languages, schedule, owners, coverage, assignments or active state runs in one transaction that first takes an update lock on the `Survey` row, so two writers of one survey run one after the other. A clone locks its source.
 
-## Question Layout
+### Question Layout
 
 `PUT /surveys/{id}/layout` sends every row of the survey, first to last. A row has one to three `surveyTemplateIds` and an optional `sectionId`.
 
@@ -152,7 +163,7 @@ Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Consecu
 
 Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job. So is `ShowSectionsAsSteps`: each section (the questions without one form their own) is a step, in the order the sections appear, and the client shows one at a time with Back and Next.
 
-## Field Rules
+### Field Rules
 
 A rule has a name (50), a logical operator (match any or all), conditions (`questionId`, `comparisonOperatorId`, and `responseId` or `responseValue` up to 500) and actions (`questionId`, `actionId`), with 1 to 1000 of each. `name` and `responseValue` accept only code page 1252 characters (400 otherwise). `POST` and `PUT` send the whole rule.
 
@@ -168,7 +179,7 @@ Deleting a rule soft-deletes its conditions and actions. A save that changes not
 
 A rule can be switched off instead of deleted: `.../disable` sets `IsActive = 0` and `.../enable` sets it back, writing only that column, so the rule keeps its rows and can be switched on again unchanged. A new rule is on, and `POST`/`PUT` never change the switch (it is not in the body). `GET` returns every rule with `isActive`. A rule that is off shows or hides nothing, blocks no publishing, and stays off in a clone. It still uses its questions, so they cannot be removed from the survey while it exists. `SurveyTemplate.IsConditional` is never written (production data holds 0 everywhere).
 
-## Languages
+### Languages
 
 `PUT` sends `enableMultiLanguage` and, when true, `primaryLanguageId` (an active `PrimaryLanguageId` code, checked when changed) and `translations` (required, may be empty): only `gu`, with `name` (250) and `description` (512), both required. A translation is allowed whatever the primary language is.
 
@@ -176,7 +187,7 @@ A rule can be switched off instead of deleted: `.../disable` sets `IsActive = 0`
 
 `Survey.LanguageMetadata` holds the legacy JSON `{"gu":{"Name":"...","Description":"..."}}`, with Gujarati and markup unescaped. Languages and properties the API does not know are kept. Text that cannot be read (not JSON, not an object, a repeated property, or half of a Unicode character pair anywhere in it) reads as no translations and is replaced by the next save. Switching multi-language off clears the primary language, stores `{}` and removes the thank-you translations.
 
-## Schedule
+### Schedule
 
 Schedule, owners and coverage apply to a `Karyakar Report` survey only: a write on another survey is 409, a read works for any. Their writes read MIS before the transaction; if the survey's department changes in between, the answer is 409. A department MIS does not know is 400 on a schedule, owner or coverage save and on coverage options, and gives empty lists and null names on other reads (deleting a coverage row needs no MIS).
 
@@ -188,11 +199,11 @@ Schedule, owners and coverage apply to a `Karyakar Report` survey only: a write 
 - The geo level cannot change while the survey has coverage rows (409), because they were built for that level.
 - A survey has one schedule. Where legacy data has two, the lowest ID is read and saved, and a save deletes the others.
 
-## Owners
+### Owners
 
 `PUT` sends `primaryRoleId` and 1 to 999 distinct `secondaryRoleIds` that do not include the primary. A role that is not already an owner of that type must be a role of the survey's department (400). Stored owners sent again are kept as they are. `GET` returns role IDs only; role names and geo levels come from the department roles endpoint.
 
-## Coverage
+### Coverage
 
 What can be picked depends on the geo level of the schedule (409 without a selectable one). A center schedule takes regions, center types and centers; a zone schedule also takes zones; a region schedule takes regions only.
 
@@ -212,7 +223,7 @@ What can be picked depends on the geo level of the schedule (409 without a selec
 
 Rows the survey already has are skipped, so repeating a request is harmless; the action calls MIS and so is not `[Idempotent]`. `GET .../coverage` lists rows as stored, with names (null where MIS no longer knows the ID).
 
-## Clone
+### Clone
 
 `POST /surveys/{id}/clone` takes `name` (required, 250) and, in one transaction, copies the survey into a new one in the same department:
 
@@ -223,7 +234,7 @@ Rows the survey already has are skipped, so repeating a request is harmless; the
 
 Assignments, occurrences and responses are not copied. Stored values are copied without new validation, so any legacy survey can be cloned. A translated name in `LanguageMetadata` is copied unchanged.
 
-## Assignment
+### Assignment
 
 Only a published `Karyakar Report` survey with a schedule (known frequency), a primary owner and coverage can be assigned; otherwise all three routes answer 409 naming what is missing (400 when the owner type codes are missing). The steps are checked directly, because surveys published by the legacy app may lack them.
 
@@ -265,7 +276,7 @@ The assignment reads MIS, then locks the survey. If the department, schedule, ow
 
 Both return the dates, totals (`coveredEntityCount`, `assignableEntityCount`, `primaryPositionCount`, `vacantPositionCount`, `newAssignmentCount`, `newOwnerCount`, `newOccurrenceCount`, `existingOccurrenceCount`, `ignoredCoverageRowCount`) and one entry per covered entity.
 
-## MIS Data
+### MIS Data
 
 The division is that of the survey's department. Settings are under `MisService:Endpoint`.
 
@@ -277,7 +288,7 @@ The division is that of the survey's department. Settings are under `MisService:
 | Child entities | `EntityChildren` (`Entity/Children`) | `entityId` (up to 100 per request), `childGeoLevelId`, `childTypeId`; 404 means none | No |
 | Owner positions (`positionId`, `roleId`, `entityId`, `personId`, `assignedEntity[].hierarchyName`) | `Position` (`Position`) | `roleId` (up to 100 per request); 404 means none | No |
 
-## Progress and Publishing
+### Progress and Publishing
 
 `progress` returns `canPublish`, `isActive` and seven steps (`key`, `applicable`, `blocksPublishing`, `status`, `issues`). `status` is `incomplete` when the step has issues, else `complete`, or `optional` when there is nothing to do.
 
@@ -403,4 +414,6 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 - [idempotency-analysis.md](../architecture/idempotency-analysis.md) for `[Idempotent]`
 - [dbup-migrations.md](../guides/dbup-migrations.md) for the migration rules
 - [survey-sub-types-feature.md](survey-sub-types-feature.md) for the classification a survey belongs to
+- [survey-design-feature.md](survey-design-feature.md) for the Design step
+- [survey-render-feature.md](survey-render-feature.md) for drawing a survey in one request
 - [api-response-formats.md](../standards/api-response-formats.md) for the response envelope

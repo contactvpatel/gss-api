@@ -1,0 +1,108 @@
+# Survey Render Feature
+
+[← Back to README](../README.md)
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Data Model](#data-model)
+- [Endpoints](#endpoints)
+- [Business Rules](#business-rules)
+- [Authorization and Department Scoping](#authorization-and-department-scoping)
+- [Request and Response Examples](#request-and-response-examples)
+- [Code Map](#code-map)
+- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
+- [Testing](#testing)
+- [Known Limits](#known-limits)
+- [References](#references)
+
+---
+
+## Overview
+
+`GET api/v1/surveys/{id}/render` returns everything needed to draw a survey for the people answering it, in one request: questions and layout, sections, active field rules with their codes, and the design. The Preview page and embedded surveys use it.
+
+## Data Model
+
+None. It composes existing reads of the [surveys](surveys-feature.md) and [survey design](survey-design-feature.md) features.
+
+## Endpoints
+
+| Method and route | ASM permission (module `SUR`) | Success | Errors |
+| --- | --- | --- | --- |
+| `GET /surveys/{id}/render` | View | 200; `[ClientCache]` | 403, 404 |
+
+The response holds:
+
+| Field | Content |
+| --- | --- |
+| `surveyId`, `name`, `description`, `showSectionsAsSteps` | Basic information |
+| `questions` | As `GET /surveys/{id}/questions`: layout order with `row` |
+| `sections` | `sectionId`, `name`, `description` of the sections those questions are in, whatever department owns them |
+| `fieldRules` | The rules that are switched on |
+| `ruleLookups` | `actions`, `logicalOperators`, `comparisonOperators` codes the rules use |
+| `design` | As `GET /surveys/{id}/design`: theme, overrides and thank-you page |
+
+## Business Rules
+
+- Read only; writes nothing.
+- The reads run one after another, outside a transaction. A survey deleted between them answers 404; one edited between them is drawn as it is next time.
+- Rules switched off (`isActive = false`) are left out.
+- A survey whose design was never saved gets the GSS default design.
+
+## Authorization and Department Scoping
+
+Module `SUR` View (placeholder; confirm in ASM). A survey of a department outside the caller's manageable departments (own plus ASM-granted) answers 404, like a missing one. See [asm-authorization.md](../architecture/asm-authorization.md).
+
+## Request and Response Examples
+
+Illustrative values; headers other than `x-app-*` and the bearer token are omitted.
+
+```http
+GET /api/v1/surveys/12/render
+```
+
+```json
+{
+  "succeeded": true,
+  "message": "Survey render retrieved successfully",
+  "data": {
+    "surveyId": 12,
+    "name": "Sabha report",
+    "showSectionsAsSteps": false,
+    "questions": [],
+    "sections": [],
+    "fieldRules": [],
+    "ruleLookups": { "actions": [], "logicalOperators": [], "comparisonOperators": [] },
+    "design": { "isSaved": false }
+  }
+}
+```
+
+## Code Map
+
+| Layer | File |
+| --- | --- |
+| Business | [SurveyRenderService.cs](../../src/GSS.Business/Services/SurveyRenderService.cs), [ISurveyRenderService.cs](../../src/GSS.Business/Services/Interfaces/ISurveyRenderService.cs), [SurveyRenderDto.cs](../../src/GSS.Business/DTOs/SurveyRenderDto.cs) |
+| Api | [SurveyRenderController.cs](../../src/GSS.Api/Controllers/SurveyRenderController.cs) |
+
+## Differences from the Legacy MVC Controller
+
+New in GSS; the legacy app has no single render read.
+
+## Testing
+
+- Unit: `SurveyRenderServiceTests`, `SurveyRenderControllerTests`.
+- Integration: `SurveyThemeApiIntegrationTests` reads a render with design images.
+
+## Known Limits
+
+- **Managers only**: the endpoint needs `SUR` View and the survey's department in scope. Respondents need a permission of their own once GSS takes answers.
+- **Not a snapshot**: the reads are not one transaction, so a concurrent edit can mix old and new parts in one answer.
+
+## References
+
+- [surveys-feature.md](surveys-feature.md) for questions, layout and field rules
+- [survey-design-feature.md](survey-design-feature.md) for the design
+- [survey-host-embedding.md](../architecture/survey-host-embedding.md) for embedding in host apps
+- [asm-authorization.md](../architecture/asm-authorization.md) for `[AsmAuthorize]` and department scope
