@@ -151,6 +151,31 @@ public class SurveyDesignServiceTests
     }
 
     [Fact]
+    public async Task SaveAsync_KeepsTheThankYouTranslations_TheLanguagesStepSets()
+    {
+        _stored = new SurveyDesign
+        {
+            SurveyDesignId = 12,
+            SurveyId = SurveyId,
+            ThankYouJson = """{"heading":"Old","message":"","picture":"none","showClose":false,"translations":{"gu":{"heading":"આભાર","message":"સંદેશ"}}}"""
+        };
+
+        await _service.SaveAsync(SurveyId, Save(themeId: null));
+
+        var page = SurveyThankYou.Parse(_updated!.ThankYouJson);
+        (page.Heading, page.Picture, page.ShowClose).Should().Be(("Thanks", "check", true));
+        page.Translations.Should().ContainSingle().Which.Value.Should().Be(new SurveyThankYouTranslationDto { Heading = "આભાર", Message = "સંદેશ" });
+    }
+
+    [Fact]
+    public async Task SaveAsync_FirstSave_HasNoTranslations()
+    {
+        await _service.SaveAsync(SurveyId, Save(themeId: null));
+
+        SurveyThankYou.Parse(_added!.ThankYouJson).Translations.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task SaveAsync_DropsOverridesEqualToTheTheme_AndStoresColoursUpperCase()
     {
         await _service.SaveAsync(
@@ -213,7 +238,7 @@ public class SurveyDesignServiceTests
         {
             SurveyThemeId = themeId,
             Overrides = overrides.ToDictionary(o => o.Path, o => JsonDocument.Parse(o.Json).RootElement.Clone()),
-            ThankYou = new SurveyThankYouDto { Heading = "Thanks", Message = string.Empty, Picture = "check", ShowClose = true }
+            ThankYou = new SaveSurveyThankYouDto { Heading = "Thanks", Message = string.Empty, Picture = "check", ShowClose = true }
         };
     }
 }

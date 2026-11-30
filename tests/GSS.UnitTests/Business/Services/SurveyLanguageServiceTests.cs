@@ -1,5 +1,6 @@
 using FluentAssertions;
 using GSS.Business.DTOs;
+using GSS.Business.Helpers;
 using GSS.Business.Services;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
@@ -20,9 +21,17 @@ public class SurveyLanguageServiceTests
     private const int Gujarati = 65;
     private const string Stored = """{"gu":{"Name":"n","Description":"d"}}""";
 
+    private const string StoredPage =
+        """{"heading":"Thanks","message":"Done.","picture":"none","showClose":false,"translations":{"gu":{"heading":"આભાર","message":"સંદેશ"}}}""";
+
     private readonly Mock<ISurveyRepository> _surveys = new();
+    private readonly Mock<ISurveyDesignRepository> _designs = new();
     private readonly Survey _survey = new() { SurveyId = SurveyId };
     private readonly SurveyLanguageService _service;
+
+    private SurveyDesign? _stored;
+    private SurveyDesign? _added;
+    private SurveyDesign? _updated;
 
     public SurveyLanguageServiceTests()
     {
@@ -35,10 +44,17 @@ public class SurveyLanguageServiceTests
             new SurveyCode { GroupName = "PrimaryLanguageId", CodeId = Gujarati, Name = "Gujarati" },
             new SurveyCode { GroupName = "ActionId", CodeId = 30, Name = "Show" }
         ]);
+        _designs.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _stored);
+        _designs.Setup(r => r.AddAsync(It.IsAny<SurveyDesign>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SurveyDesign design, CancellationToken _) => _added = design);
+        _designs.Setup(r => r.UpdateAsync(It.IsAny<SurveyDesign>(), It.IsAny<CancellationToken>()))
+            .Callback((SurveyDesign design, CancellationToken _) => _updated = design)
+            .ReturnsAsync(true);
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
-        _service = new SurveyLanguageService(_surveys.Object, unitOfWork.Object, NullLogger<SurveyLanguageService>.Instance);
+        _service = new SurveyLanguageService(
+            _surveys.Object, _designs.Object, unitOfWork.Object, NullLogger<SurveyLanguageService>.Instance);
     }
 
     [Fact]
@@ -59,6 +75,19 @@ public class SurveyLanguageServiceTests
         languages.EnableMultiLanguage.Should().BeTrue();
         languages.PrimaryLanguageId.Should().Be(English);
         languages.Translations["gu"].Name.Should().Be("n");
+        languages.ThankYouTranslations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAsync_ReturnsTheThankYouPagesTranslations()
+    {
+        Enabled();
+        _stored = new SurveyDesign { SurveyDesignId = 12, SurveyId = SurveyId, ThankYouJson = StoredPage };
+
+        var languages = (await _service.GetAsync(SurveyId)).Value;
+
+        languages.ThankYouTranslations.Should().ContainSingle()
+            .Which.Value.Should().Be(new SurveyThankYouTranslationDto { Heading = "આભાર", Message = "સંદેશ" });
     }
 
     [Fact]
@@ -150,6 +179,85 @@ public class SurveyLanguageServiceTests
         (await _service.UpdateAsync(SurveyId, On(English, "n", "d"))).IsNotFound.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task UpdateAsync_ThankYouTranslations_AreStoredInTheDesign_KeepingTheRestOfThePage()
+    {
+        Enabled();
+        _stored = new SurveyDesign { SurveyDesignId = 12, SurveyId = SurveyId, SurveyThemeId = 4, ThankYouJson = StoredPage };
+
+        (await _service.UpdateAsync(SurveyId, On(English, "n", "d") with { ThankYouTranslations = ThankYou("નવો આભાર", "") }))
+            .IsSuccess.Should().BeTrue();
+
+        (_updated!.SurveyDesignId, _updated.SurveyThemeId).Should().Be((12, (int?)4));
+        var page = SurveyThankYou.Parse(_updated.ThankYouJson);
+        (page.Heading, page.Message, page.Picture, page.ShowClose).Should().Be(("Thanks", "Done.", "none", false));
+        page.Translations["gu"].Should().Be(new SurveyThankYouTranslationDto { Heading = "નવો આભાર", Message = string.Empty });
+        VerifyNoSurveyWrite();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ThankYouTranslations_WithoutADesign_AddTheDefaultDesign()
+    {
+        await _service.UpdateAsync(SurveyId, On(English, "n", "d") with { ThankYouTranslations = ThankYou("આભાર", "સંદેશ") });
+
+        (_added!.SurveyId, _added.SurveyThemeId, _added.OverridesJson).Should().Be((SurveyId, (int?)null, "{}"));
+        var page = SurveyThankYou.Parse(_added.ThankYouJson);
+        page.Should().BeEquivalentTo(SurveyThankYou.Default, o => o.Excluding(p => p.Translations));
+        page.Translations["gu"].Heading.Should().Be("આભાર");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NoThankYouTranslations_WithoutADesign_AddsNone()
+    {
+        await _service.UpdateAsync(SurveyId, On(English, "n", "d") with { ThankYouTranslations = ThankYou() });
+
+        VerifyNoDesignWrite();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ThankYouTranslationsLeftOut_KeepsThem()
+    {
+        Enabled();
+        _stored = new SurveyDesign { SurveyDesignId = 12, SurveyId = SurveyId, ThankYouJson = StoredPage };
+
+        await _service.UpdateAsync(SurveyId, On(Gujarati, "n", "d"));
+
+        VerifyNoDesignWrite();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_SameThankYouTranslations_WritesNothing()
+    {
+        Enabled();
+        _stored = new SurveyDesign { SurveyDesignId = 12, SurveyId = SurveyId, ThankYouJson = StoredPage };
+
+        await _service.UpdateAsync(SurveyId, On(English, "n", "d") with { ThankYouTranslations = ThankYou("આભાર", "સંદેશ") });
+
+        VerifyNoWrite();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_SwitchingOff_ClearsTheThankYouTranslations()
+    {
+        Enabled();
+        _stored = new SurveyDesign { SurveyDesignId = 12, SurveyId = SurveyId, ThankYouJson = StoredPage };
+
+        await _service.UpdateAsync(SurveyId, Off() with { ThankYouTranslations = ThankYou("ignored", "ignored") });
+
+        var page = SurveyThankYou.Parse(_updated!.ThankYouJson);
+        (page.Heading, page.Translations.Count).Should().Be(("Thanks", 0));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_SwitchingOff_WithoutADesign_AddsNone()
+    {
+        Enabled();
+
+        await _service.UpdateAsync(SurveyId, Off());
+
+        VerifyNoDesignWrite();
+    }
+
     private void Enabled()
     {
         _survey.EnableMultiLanguage = true;
@@ -159,7 +267,28 @@ public class SurveyLanguageServiceTests
 
     private void VerifyNoWrite()
     {
+        VerifyNoSurveyWrite();
+        VerifyNoDesignWrite();
+    }
+
+    private void VerifyNoSurveyWrite()
+    {
         _surveys.Verify(r => r.UpdateLanguagesAsync(It.IsAny<Survey>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void VerifyNoDesignWrite()
+    {
+        (_added, _updated).Should().Be(((SurveyDesign?)null, (SurveyDesign?)null));
+    }
+
+    private static Dictionary<string, SurveyThankYouTranslationDto> ThankYou()
+    {
+        return [];
+    }
+
+    private static Dictionary<string, SurveyThankYouTranslationDto> ThankYou(string heading, string message)
+    {
+        return new() { ["gu"] = new() { Heading = heading, Message = message } };
     }
 
     private static UpdateSurveyLanguagesDto Off()

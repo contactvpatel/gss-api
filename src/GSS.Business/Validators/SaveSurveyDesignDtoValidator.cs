@@ -40,7 +40,7 @@ public class SaveSurveyDesignDtoValidator : AbstractValidator<SaveSurveyDesignDt
             .WithMessage("Thank-you page is required.");
 
         RuleFor(x => x.ThankYou!)
-            .SetValidator(new SurveyThankYouDtoValidator())
+            .SetValidator(new SaveSurveyThankYouDtoValidator())
             .When(x => x.ThankYou is not null);
     }
 }

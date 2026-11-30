@@ -77,6 +77,50 @@ public class UpdateSurveyLanguagesValidatorTests
         IsValid(Enabled("n", new string('d', 513))).Should().BeFalse();
     }
 
+    [Fact]
+    public void ThankYouTranslations_AreOptional_AndMayBeEmpty()
+    {
+        IsValid(Enabled() with { ThankYouTranslations = null }).Should().BeTrue();
+        IsValid(Enabled() with { ThankYouTranslations = new Dictionary<string, SurveyThankYouTranslationDto>() }).Should().BeTrue();
+        IsValid(ThankYou("gu", "આભાર", string.Empty)).Should().BeTrue();
+        IsValid(ThankYou("gu", new string('h', 120), new string('m', 1000))).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ThankYouTranslations_NeedASupportedLanguageAHeadingAndAMessage()
+    {
+        IsValid(ThankYou("hi", "h", "m")).Should().BeFalse();
+        IsValid(ThankYou("gu", " ", "m")).Should().BeFalse();
+        IsValid(ThankYou("gu", null!, "m")).Should().BeFalse();
+        IsValid(ThankYou("gu", "h", null!)).Should().BeFalse();
+        IsValid(Enabled() with { ThankYouTranslations = new Dictionary<string, SurveyThankYouTranslationDto> { ["gu"] = null! } })
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void ThankYouTranslations_AreBounded()
+    {
+        IsValid(ThankYou("gu", new string('h', 121), "m")).Should().BeFalse();
+        IsValid(ThankYou("gu", "h", new string('m', 1001))).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ThankYouTranslations_AreNotCheckedWhenOff()
+    {
+        IsValid(ThankYou("hi", " ", "m") with { EnableMultiLanguage = false }).Should().BeTrue();
+    }
+
+    private static UpdateSurveyLanguagesDto ThankYou(string language, string heading, string message)
+    {
+        return Enabled() with
+        {
+            ThankYouTranslations = new Dictionary<string, SurveyThankYouTranslationDto>
+            {
+                [language] = new() { Heading = heading, Message = message }
+            }
+        };
+    }
+
     private bool IsValid(UpdateSurveyLanguagesDto dto)
     {
         return _validator.Validate(dto).IsValid;

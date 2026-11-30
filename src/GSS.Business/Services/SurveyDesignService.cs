@@ -119,12 +119,23 @@ public class SurveyDesignService(
         int surveyId,
         int? themeId,
         IReadOnlyDictionary<string, JsonElement> overrides,
-        SurveyThankYouDto thankYou,
+        SaveSurveyThankYouDto thankYou,
         CancellationToken cancellationToken)
     {
         string overridesJson = SurveyThemeTokens.Serialize(overrides);
-        string thankYouJson = SurveyThankYou.Serialize(thankYou);
         var current = await designRepository.GetBySurveyAsync(surveyId, cancellationToken).ConfigureAwait(false);
+
+        // The translations belong to the Languages step, so they are kept as stored.
+        string thankYouJson = SurveyThankYou.Serialize(new SurveyThankYouDto
+        {
+            Heading = thankYou.Heading,
+            Message = thankYou.Message,
+            Picture = thankYou.Picture,
+            ShowClose = thankYou.ShowClose,
+            Translations = current is null
+                ? new Dictionary<string, SurveyThankYouTranslationDto>()
+                : SurveyThankYou.Parse(current.ThankYouJson).Translations
+        });
         if (current is null)
         {
             await designRepository.AddAsync(

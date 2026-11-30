@@ -17,7 +17,7 @@ namespace GSS.IntegrationTests.API;
 [Trait("Category", TestCategories.Integration)]
 public class SurveyDesignApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTestBase(factory)
 {
-    private sealed record Seed(int SubType, int Assignment, int Anonymous, int Gss, int Brand, int Other);
+    private sealed record Seed(int SubType, int Assignment, int Anonymous, int English, int Gss, int Brand, int Other);
 
     [Fact]
     public async Task Design_IsListedSavedReadAndCloned()
@@ -42,26 +42,36 @@ public class SurveyDesignApiIntegrationTests(WebAppFactory factory) : ApiIntegra
         {
             SurveyThemeId = seed.Brand,
             Overrides = Tokens(("density", "\"compact\""), ("background.color", "\"#fbf1ee\""), ("font.family", "\"Ovo\"")),
-            ThankYou = new SurveyThankYouDto
+            ThankYou = new SaveSurveyThankYouDto
             {
                 Heading = "Thank you",
                 Message = "Submitted.\nSee My reports.",
                 Picture = "header",
-                ShowClose = false,
-                Translations = new Dictionary<string, SurveyThankYouTranslationDto>
-                {
-                    ["gu"] = new() { Heading = "આભાર", Message = "સબમિટ થયું." }
-                }
+                ShowClose = false
             }
         };
         await PutAsync(client, designUrl, save);
         await PutAsync(client, designUrl, save);
+
+        // The Languages step sets the page's translations, and saving the design again keeps them.
+        Dictionary<string, SurveyThankYouTranslationDto> gujarati = new() { ["gu"] = new() { Heading = "આભાર", Message = "સબમિટ થયું." } };
+        await PutAsync(client, $"/api/v1/surveys/{survey.SurveyId}/languages", new UpdateSurveyLanguagesDto
+        {
+            EnableMultiLanguage = true,
+            PrimaryLanguageId = seed.English,
+            Translations = new Dictionary<string, SurveyTranslationDto> { ["gu"] = new() { Name = "નામ", Description = "વર્ણન" } },
+            ThankYouTranslations = gujarati
+        });
+        await PutAsync(client, designUrl, save);
+        (await GetAsync<SurveyLanguagesDto>(client, $"/api/v1/surveys/{survey.SurveyId}/languages"))
+            .ThankYouTranslations.Should().BeEquivalentTo(gujarati);
 
         var saved = await GetAsync<SurveyDesignDto>(client, designUrl);
         (saved.IsSaved, saved.Theme.SurveyThemeId, saved.Theme.Version).Should().Be((true, seed.Brand, 2));
         saved.Overrides.Keys.Should().BeEquivalentTo("density", "background.color");
         saved.Overrides["background.color"].GetString().Should().Be("#FBF1EE");
         saved.ThankYou.Should().BeEquivalentTo(save.ThankYou);
+        saved.ThankYou.Translations.Should().BeEquivalentTo(gujarati);
         (await ScalarAsync<int>($"SELECT COUNT(*) FROM [dbo].[SurveyDesign] WHERE [SurveyId] = {survey.SurveyId}")).Should().Be(1);
         (await ScalarAsync<string>($"SELECT [OverridesJson] FROM [dbo].[SurveyDesign] WHERE [SurveyId] = {survey.SurveyId}"))
             .Should().Be("""{"background.color":"#FBF1EE","density":"compact"}""");
@@ -85,7 +95,7 @@ public class SurveyDesignApiIntegrationTests(WebAppFactory factory) : ApiIntegra
         {
             SurveyThemeId = seed.Brand,
             Overrides = Tokens(),
-            ThankYou = new SurveyThankYouDto { Heading = "Thanks", Message = string.Empty, Picture = "check", ShowClose = true }
+            ThankYou = new SaveSurveyThankYouDto { Heading = "Thanks", Message = string.Empty, Picture = "check", ShowClose = true }
         };
 
         await ExpectAsync(client, designUrl, save with { Overrides = Tokens(("color.primary", "\"#1F5FBF\"")) },
@@ -134,6 +144,7 @@ public class SurveyDesignApiIntegrationTests(WebAppFactory factory) : ApiIntegra
             $"INSERT INTO [dbo].[SurveySubType] ([SurveyTypeId], [Name], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES ({surveyType}, 's', 0, 1, 1)");
         int assignment = await InsertCodeAsync("SurveyAssignmentTypeId", "Event");
         int anonymous = await InsertCodeAsync("SurveyAnonymousTypeId", "No");
+        int english = await InsertCodeAsync("PrimaryLanguageId", "English");
         int gss = await InsertThemeAsync("NULL", "Ocean", """{"color.primary":"#1F5FBF"}""", "[]");
         int brand = await InsertThemeAsync(
             Department.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -141,7 +152,7 @@ public class SurveyDesignApiIntegrationTests(WebAppFactory factory) : ApiIntegra
             """{"color.primary":"#A33A3A","font.family":"Ovo"}""",
             """["color.primary"]""");
         int other = await InsertThemeAsync("31", "Other", "{}", "[]");
-        return new Seed(subType, assignment, anonymous, gss, brand, other);
+        return new Seed(subType, assignment, anonymous, english, gss, brand, other);
     }
 
     private static Task<int> InsertThemeAsync(string departmentId, string name, string tokens, string locks)

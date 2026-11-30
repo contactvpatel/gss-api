@@ -14,4 +14,8 @@ public sealed record SurveyLanguagesDto
     /// <summary>Translations by language code, e.g. <c>gu</c>.</summary>
     public IReadOnlyDictionary<string, SurveyTranslationDto> Translations { get; init; } =
         new Dictionary<string, SurveyTranslationDto>();
+
+    /// <summary>The thank-you page's heading and message by language code, e.g. <c>gu</c>.</summary>
+    public IReadOnlyDictionary<string, SurveyThankYouTranslationDto> ThankYouTranslations { get; init; } =
+        new Dictionary<string, SurveyThankYouTranslationDto>();
 }

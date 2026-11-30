@@ -130,7 +130,7 @@ Each write changes only its own columns (plus the audit columns), so it never pu
 | Question settings | `SurveyTemplate`: `IsMandatory`, `Remarks` |
 | Adding questions (rows moved down) | `SurveyTemplate`: `QuestionOrder` |
 | Layout | `SurveyTemplate`: `QuestionOrder`, `SectionId`, `LayoutRow` |
-| Languages | `Survey`: `EnableMultiLanguage`, `PrimaryLanguageId`, `LanguageMetadata` |
+| Languages | `Survey`: `EnableMultiLanguage`, `PrimaryLanguageId`, `LanguageMetadata`; `SurveyDesign`: the `translations` of `ThankYouJson` |
 | Publish, unpublish | `Survey`: `IsActive` |
 | Schedule | `SurveySchedule`: every column of the survey's one schedule |
 | Owners, coverage | Rows are added and soft-deleted, never rewritten |
@@ -172,7 +172,9 @@ A rule can be switched off instead of deleted: `.../disable` sets `IsActive = 0`
 
 `PUT` sends `enableMultiLanguage` and, when true, `primaryLanguageId` (an active `PrimaryLanguageId` code, checked when changed) and `translations` (required, may be empty): only `gu`, with `name` (250) and `description` (512), both required. A translation is allowed whatever the primary language is.
 
-`Survey.LanguageMetadata` holds the legacy JSON `{"gu":{"Name":"...","Description":"..."}}`, with Gujarati and markup unescaped. Languages and properties the API does not know are kept. Text that cannot be read (not JSON, not an object, a repeated property, or half of a Unicode character pair anywhere in it) reads as no translations and is replaced by the next save. Switching multi-language off clears the primary language and stores `{}`.
+`thankYouTranslations` (optional) is the thank-you page's text: only `gu`, with `heading` (required, 120) and `message` (1000, may be empty). Left out or null, the stored ones are kept; `{}` removes them. They are stored in the survey's design (`SurveyDesign.ThankYouJson`, [survey-design-feature.md](survey-design-feature.md)), whose `PUT` keeps them. A survey without a design gets the default one with them, so its `design` step reads `complete`. `GET` returns them, `{}` when there are none.
+
+`Survey.LanguageMetadata` holds the legacy JSON `{"gu":{"Name":"...","Description":"..."}}`, with Gujarati and markup unescaped. Languages and properties the API does not know are kept. Text that cannot be read (not JSON, not an object, a repeated property, or half of a Unicode character pair anywhere in it) reads as no translations and is replaced by the next save. Switching multi-language off clears the primary language, stores `{}` and removes the thank-you translations.
 
 ## Schedule
 

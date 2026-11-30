@@ -13,6 +13,6 @@ public sealed record SaveSurveyDesignDto
     /// <summary>The settings to change from the theme, by setting name (required; send an empty object for none).</summary>
     public IReadOnlyDictionary<string, JsonElement>? Overrides { get; init; }
 
-    /// <summary>The thank-you page (required).</summary>
-    public SurveyThankYouDto? ThankYou { get; init; }
+    /// <summary>The thank-you page (required). Its translations are kept: the Languages step sets them.</summary>
+    public SaveSurveyThankYouDto? ThankYou { get; init; }
 }

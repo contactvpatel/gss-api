@@ -204,7 +204,7 @@ public class SurveyThemeApiIntegrationTests(WebAppFactory factory) : ApiIntegrat
         {
             SurveyThemeId = themeId,
             Overrides = Tokens(overrides),
-            ThankYou = new SurveyThankYouDto { Heading = "Thanks", Message = string.Empty, Picture = "check", ShowClose = true }
+            ThankYou = new SaveSurveyThankYouDto { Heading = "Thanks", Message = string.Empty, Picture = "check", ShowClose = true }
         };
     }
 

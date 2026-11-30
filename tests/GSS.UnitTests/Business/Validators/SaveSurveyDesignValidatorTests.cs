@@ -68,29 +68,9 @@ public class SaveSurveyDesignValidatorTests
         IsValid(Design() with { ThankYou = ThankYou() with { Message = string.Empty } }).Should().BeTrue();
     }
 
-    [Fact]
-    public void ThankYouTranslations_NeedASupportedLanguageAndAHeading()
-    {
-        IsValid(Translated("gu", new SurveyThankYouTranslationDto { Heading = "આભાર", Message = string.Empty })).Should().BeTrue();
-        IsValid(Translated("hi", new SurveyThankYouTranslationDto { Heading = "h", Message = "m" })).Should().BeFalse();
-        IsValid(Translated("gu", new SurveyThankYouTranslationDto { Heading = " ", Message = "m" })).Should().BeFalse();
-        IsValid(Translated("gu", new SurveyThankYouTranslationDto { Heading = "h", Message = new string('m', 1001) })).Should().BeFalse();
-    }
-
     private bool IsValid(SaveSurveyDesignDto dto)
     {
         return _validator.Validate(dto).IsValid;
-    }
-
-    private static SaveSurveyDesignDto Translated(string language, SurveyThankYouTranslationDto translation)
-    {
-        return Design() with
-        {
-            ThankYou = ThankYou() with
-            {
-                Translations = new Dictionary<string, SurveyThankYouTranslationDto> { [language] = translation }
-            }
-        };
     }
 
     private static SaveSurveyDesignDto Design()
@@ -103,9 +83,9 @@ public class SaveSurveyDesignValidatorTests
         };
     }
 
-    private static SurveyThankYouDto ThankYou()
+    private static SaveSurveyThankYouDto ThankYou()
     {
-        return new SurveyThankYouDto { Heading = "Thank you", Message = "Done.", Picture = "check", ShowClose = true };
+        return new SaveSurveyThankYouDto { Heading = "Thank you", Message = "Done.", Picture = "check", ShowClose = true };
     }
 
     private static JsonElement Value(string json)

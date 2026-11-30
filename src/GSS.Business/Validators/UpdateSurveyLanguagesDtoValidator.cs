@@ -32,6 +32,10 @@ public class UpdateSurveyLanguagesDtoValidator : AbstractValidator<UpdateSurveyL
             RuleFor(x => x.Translations)
                 .SetValidator(new SurveyTranslationsValidator()!)
                 .When(x => x.Translations != null, ApplyConditionTo.CurrentValidator);
+
+            RuleFor(x => x.ThankYouTranslations)
+                .SetValidator(new SurveyThankYouTranslationsValidator()!)
+                .When(x => x.ThankYouTranslations != null, ApplyConditionTo.CurrentValidator);
         });
     }
 }
