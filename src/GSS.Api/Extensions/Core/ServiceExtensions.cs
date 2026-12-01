@@ -49,6 +49,7 @@ public static class ServiceExtensions
         // Registered first so the DB connection is validated before other hosted services.
         services.AddHostedService<HostedServices.DatabaseConnectionValidationHostedService>();
         services.AddHostedService<HostedServices.IdempotencyCleanupHostedService>();
+        services.AddHostedService<HostedServices.SurveyCompletionOutboxHostedService>();
 
         services.AddInfrastructure(configuration);
     }

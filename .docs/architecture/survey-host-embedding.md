@@ -11,6 +11,7 @@
 - [Gaps Before a Host Can Switch](#gaps-before-a-host-can-switch)
 - [Options Considered](#options-considered)
 - [Recommendation](#recommendation)
+- [Interim: the Legacy Survey Entry](#interim-the-legacy-survey-entry)
 - [Proposed Flow](#proposed-flow)
 - [Step-by-Step Plan](#step-by-step-plan)
 - [Context Mapping From the Legacy URL](#context-mapping-from-the-legacy-url)
@@ -21,7 +22,7 @@
 
 ## Overview
 
-EMS (`ems-ui` + `ems-api`) and ERS (`ers-ui` + `ers-api`) both show GSS surveys by putting the **legacy GSS MVC page** (`GSS.UI`, `SurveyEntry/Detail`) in an iframe, with the respondent's identity and context in the URL. This document analyses that integration, compares it with the embedding the new GSS already ships (`/embed/surveys/{id}` and `<gss-survey>`, see gss-ui `docs/embedding.md`), and proposes a step-by-step path to the new way. Everything under [Proposed Flow](#proposed-flow) and [Step-by-Step Plan](#step-by-step-plan) is a **proposal**: the endpoints, tables and configuration keys it names do not exist yet. Paths in other repositories are written as inline code relative to `~/Projects/`. Analysed on 2026-11-30.
+EMS (`ems-ui` + `ems-api`) and ERS (`ers-ui` + `ers-api`) both show GSS surveys by putting the **legacy GSS MVC page** (`GSS.UI`, `SurveyEntry/Detail`) in an iframe, with the respondent's identity and context in the URL. This document analyses that integration, compares it with the embedding the new GSS already ships (`/embed/surveys/{id}` and `<gss-survey>`, see gss-ui `docs/embedding.md`), and proposes a step-by-step path to the new way. Everything under [Proposed Flow](#proposed-flow) and [Step-by-Step Plan](#step-by-step-plan) is a **proposal** except where it says *built*: the shared building blocks (launch and outbox tables, launch service, MIS options, completion callback, respond mode) exist since the [legacy survey entry](#interim-the-legacy-survey-entry); the host-launch endpoints, app-to-app authentication and `SurveyHosts` settings do not. Paths in other repositories are written as inline code relative to `~/Projects/`. Analysed on 2026-11-30.
 
 ## How EMS and ERS Show a Survey Today
 
@@ -97,24 +98,26 @@ Verified in this repository and gss-ui:
 - **Iframe**: gss-ui `/embed/surveys/{id}` with a versioned `postMessage` protocol: `gss:ready` → `gss:init { token, position, language }` → `gss:resize`, `gss:submitted`, `gss:close`, `gss:error`. The token stays in the frame's memory, never in the URL. Allowed hosts: `embedOrigins` and `frame-ancestors` per environment.
 - **Custom element**: `<gss-survey survey-id>` served from `/embed/element/v1/gss-survey.js`, Shadow DOM, a `credentials` property and `gss-*` events. Its bundle is zoneless (no zone.js polyfill).
 - **Screenshot tests** keeping Preview, Design step, iframe and element identical.
+- **Legacy survey entry** (interim, [survey-legacy-url-compatibility.md](survey-legacy-url-compatibility.md)): gss-ui `/embed/legacy/{id}` and `/embed/legacy/encrypted/{id}` answer today's EMS and ERS links without sign-in, through gss-api `LegacySurveyEntryController` (`api/v1/survey-launches/legacy/...`).
+- **Shared respondent building blocks**, built with that entry and reused by host launches: `dbo.SurveyLaunch` and `dbo.SurveyCompletionOutbox` (`GSS-014`); `SurveyLaunchService` (form with existing answers, prefill and MIS options; save into the legacy tables; access per launch source and user through `SurveyLaunchAccess`); `SurveyExternalOptionsService` (MIS drop-downs); `SurveyCompletionService` and its hosted service (old `EventSurveyCompletion` body, retried); respond mode of gss-ui's `SurveyPreviewComponent` with the old answer formats; `gss:submitted` carrying `surveyResponseId`.
 
 ## Gaps Before a Host Can Switch
 
-| # | Gap | Why it blocks EMS / ERS |
-|---|-----|-------------------------|
-| G1 | **No answer submission.** Plan Decision 4: `gss:submitted` only means the answers passed client checks; nothing is saved. | Both hosts exist to collect answers. |
-| G2 | **Only managers can draw a survey.** The render endpoint needs ASM `SUR` View and the survey's department in scope; `gss:init` requires a full position. | EMS survey owners may lack `SUR`; ERS respondents are members, usually with no GSS position at all. |
-| G3 | **No respondent context.** Nothing carries event, entity, occurrence, subject person (family member), centre, host application or prefill. | Responses must land on the right event/occurrence/person, and the host must be told. |
-| G4 | **No existing answers / view-only.** | EMS and ERS reopen completed surveys to edit or view. |
-| G5 | **MIS drop-downs are placeholders.** The renderer draws `external-dropdown` as an empty select. | Region/Center/Zone/KathaSevak/Saint questions are used in event surveys. |
-| G6 | **No completion callback.** | `EventSurveyCompletion` drives EMS/ERS status, dashboards and reports. |
-| G7 | **Host origins not configured.** `embedOrigins` is empty in every environment. | The frame ignores EMS/ERS messages until listed. |
+| # | Gap | Why it blocks EMS / ERS | Status |
+|---|-----|-------------------------|--------|
+| G1 | **No answer submission.** Plan Decision 4: `gss:submitted` only means the answers passed client checks; nothing is saved. | Both hosts exist to collect answers. | Built for launches (`SurveyLaunchService` save); `/embed/surveys` still has to call it for host launches |
+| G2 | **Only managers can draw a survey.** The render endpoint needs ASM `SUR` View and the survey's department in scope; `gss:init` requires a full position. | EMS survey owners may lack `SUR`; ERS respondents are members, usually with no GSS position at all. | Open for host launches (signed-in respondent endpoints); the legacy entry answers without sign-in |
+| G3 | **No respondent context.** Nothing carries event, entity, occurrence, subject person (family member), centre, host application or prefill. | Responses must land on the right event/occurrence/person, and the host must be told. | Built: `dbo.SurveyLaunch` holds it; only the host-minted launch is missing |
+| G4 | **No existing answers / view-only.** | EMS and ERS reopen completed surveys to edit or view. | Built (form answers, `Mode = View`, respond mode) |
+| G5 | **MIS drop-downs are placeholders.** The renderer draws `external-dropdown` as an empty select. | Region/Center/Zone/KathaSevak/Saint questions are used in event surveys. | Built (`SurveyExternalOptionsService`, choices returned with the form) |
+| G6 | **No completion callback.** | `EventSurveyCompletion` drives EMS/ERS status, dashboards and reports. | Built (outbox, retried) |
+| G7 | **Host origins not configured.** `embedOrigins` is empty in every environment. | The frame ignores EMS/ERS messages until listed. | Open: per environment, for `/embed/legacy/*` and `/embed/surveys*` |
 
 ## Options Considered
 
 | Option | Pros | Cons | Verdict |
 |--------|------|------|---------|
-| **A. Keep the legacy page, harden it** | Smallest change | Keeps MVC renderer, no themes, two renderers to maintain | Only as a stop-gap for the security items |
+| **A. Keep the legacy page, harden it** | Smallest change | Keeps MVC renderer, no themes, two renderers to maintain | Superseded by the [legacy survey entry](#interim-the-legacy-survey-entry): same links served by gss-ui, MVC retired |
 | **B. Iframe `/embed/surveys/{id}` + launch ticket** | Full isolation from host Angular 12/15, CSS and zone.js; host CSP needs only `frame-src`; no gss-api CORS change for host origins; same dialog UX hosts have today; token never in a URL | Needs `frame-ancestors` per environment; frame height via `gss:resize` | **Recommended** |
 | **C. `<gss-survey>` element + launch ticket** | No iframe, natural height | A second Angular runtime (21) on a page already running Angular 12/15 with zone.js, which patches the element's async work and triggers host change detection; host CSP must allow GSS scripts, styles, fonts, `connect-src` and `style-src 'unsafe-inline'`; gss-api CORS must list each host | Later, for hosts on current Angular; needs a spike in ems-ui first |
 | **D. Shared Angular library (npm)** | Native components | Locks GSS to each host's Angular version (12, 15, 21) | Rejected |
@@ -127,6 +130,25 @@ Verified in this repository and gss-ui:
 3. **Add a respondent API** in gss-api (form read, answers, submit) authorised by *SSO user + launch*, not ASM `SUR`, so members without a GSS position can answer.
 4. **Deliver completions through an outbox** with retries, keeping the existing `EventSurveyCompletion` JSON so ems-api and ers-api need no change on day one.
 5. **Write the same legacy tables** (`dbo.SurveyResponse`, `dbo.SurveyResponseAnswer`, created by `GSS-002`) with the same columns, so existing data dumps and reports keep working and legacy and new paths can run side by side per host.
+
+## Interim: the Legacy Survey Entry
+
+The MVC app is retired before the hosts change any code: EMS and ERS point their `Gss:SurveyUrl` at gss-ui, which answers the same links ([survey-legacy-url-compatibility.md](survey-legacy-url-compatibility.md)). The hosts then move to launches one at a time, and the legacy entry is deleted when none uses it.
+
+```mermaid
+flowchart LR
+    T["Today<br/>iframe: MVC surveyEntry/...<br/>identity in the URL"] -->|"hosts change Gss:SurveyUrl"| V["Interim: legacy entry<br/>iframe: gss-ui /embed/legacy/...<br/>identity in the URL"]
+    V -->|"host mints launches,<br/>per host"| N["Target: host launch<br/>iframe: gss-ui /embed/surveys/{id}<br/>SSO token + launch"]
+    N -->|"no host left on /embed/legacy"| X["Delete the legacy entry"]
+```
+
+| Phase | EMS setting | ERS setting | gss-api routes |
+|-------|-------------|-------------|----------------|
+| Today | `Gss:SurveyUrl = .../gss/surveyEntry/detail/` | `Gss:SurveyUrl = .../gss/surveyEntry/surveydetail/` + `SecretKey` | none (MVC) |
+| Interim (built) | `Gss:SurveyUrl = https://<gss ui>/embed/legacy/` | `Gss:SurveyUrl = https://<gss ui>/embed/legacy/encrypted/` + `SecretKey` | `survey-launches/legacy/...`, anonymous |
+| Target (proposed) | `Gss:UiUrl`, `Gss:ApiUrl`, app credentials | same; `SecretKey` and `Gss:SurveyUrl` deleted | `POST survey-launches` (host scheme), `survey-launches/{launchId}/...` (SSO) |
+
+Both kinds of launch share `dbo.SurveyLaunch` (`Source = LegacyUrl` or `HostApi`) and `SurveyLaunchService`; they differ only in who mints the launch and how its routes are authorised. Each kind has its own controller, and the service serves a launch only to the routes of its source, so a host launch is never readable through the anonymous legacy routes and deleting the legacy controller leaves host launches untouched.
 
 ## Proposed Flow
 
@@ -188,16 +210,16 @@ sequenceDiagram
 
 ### Rules the proposal relies on
 
-- **Launch** rows (`dbo.SurveyLaunch`, proposed) are opaque GUIDs, short-lived, cleaned up by a hosted service like `IdempotencyCleanupHostedService`. A stored id, not a signed token, so it can be revoked and needs no key shared with hosts.
+- **Launch** rows (`dbo.SurveyLaunch`, built in `GSS-014`; host launches use `Source = HostApi`) are opaque GUIDs, short-lived, cleaned up hourly by `SurveyCompletionOutboxHostedService`. A stored id, not a signed token, so it can be revoked and needs no key shared with hosts.
 - **Host registry** (proposed `SurveyHosts` section): per host its app id, secret (environment variable only), callback base URL and allowed origins. One list feeds the app-to-app authentication handler, the callback client and the per-environment origin lists in gss-ui.
-- **Respondent endpoints** use `[Authorize]` (SSO) plus the launch check, never `[AsmAuthorize]`, and need no `x-app-*` headers. A launch for another user is answered as not found (404).
-- **Submit** validates server-side with the same required/regex/field-rule semantics as the renderer, and writes answers and the outbox row in one Unit of Work. MIS calls happen before the transaction (`HttpServiceBase` refuses to send inside one).
-- **Completion outbox** delivered by a hosted service through a typed client with HttpResilience.NET; the body keeps today's `EventSurveyCompletion` shape. Hosts should upsert by `SurveyResponseId` so redelivery is harmless.
-- **MIS options** for external drop-downs are resolved by gss-api from the launch's `positionId` / `departmentId` and returned with the form; the browser never chooses the position.
+- **Respondent endpoints** use `[Authorize]` (SSO) plus the launch check, never `[AsmAuthorize]`, and need no `x-app-*` headers. A launch for another user is answered as not found (404). They live in their own controller under `survey-launches/{launchId}/...`, separate from the anonymous `survey-launches/legacy/...`, and call `SurveyLaunchService` with `new SurveyLaunchAccess(SurveyLaunchSources.HostApi, userId)`.
+- **Submit** (save built in `SurveyLaunchService`: structural checks now, required checks logged only) validates server-side with the same required/regex/field-rule semantics as the renderer, and writes answers and the outbox row in one Unit of Work. MIS calls happen before the transaction (`HttpServiceBase` refuses to send inside one).
+- **Completion outbox** (built: `SurveyCompletionService`, `SurveyCallbackService`, `SurveyCallbacks` settings) delivered by a hosted service through a typed client with HttpResilience.NET; the body keeps today's `EventSurveyCompletion` shape. Hosts should upsert by `SurveyResponseId` so redelivery is harmless.
+- **MIS options** for external drop-downs (built: `SurveyExternalOptionsService`, settings `SurveyDropDowns`) are resolved by gss-api from the launch's `positionId` / `departmentId` and returned with the form; the browser never chooses the position.
 
 ## Step-by-Step Plan
 
-Each phase ends usable; hosts switch per environment with a flag, so legacy stays as fallback until the last phase.
+Each phase ends usable; hosts switch per environment with a flag, so the legacy entry stays as fallback until the last phase. Before Phase 3, both hosts already run on the [legacy survey entry](#interim-the-legacy-survey-entry) instead of the MVC page.
 
 ### Phase 0: Decisions and quick security fixes (legacy, now)
 
@@ -210,25 +232,25 @@ Each phase ends usable; hosts switch per environment with a flag, so legacy stay
 
 1. Add `SurveyHosts` configuration with startup validation (`[ExternalHttpsUrl]` callback URLs, required ids, secrets via environment).
 2. Add an app-to-app authentication scheme for host APIs (`x-baps-auth-app-id` / `x-baps-auth-app-secret`, constant-time compare) as a second scheme; the SSO fallback policy stays the default.
-3. Migration `GSS-0xx`: `dbo.SurveyLaunch` (+ cleanup hosted service). Add the script and its hash to `KnownScripts`.
+3. *Built*: migration `GSS-014`, `dbo.SurveyLaunch` and `dbo.SurveyCompletionOutbox`, with hourly launch cleanup.
 4. `POST /api/v1/survey-launches` (`[Idempotent]`, host scheme): validate survey is published and in its window, store the launch, return `launchId`.
-5. `GET /api/v1/survey-launches/{launchId}/form` (SSO): render DTO + existing answers (by survey, application, event, occurrence, subject person, as legacy `SurveyResponseRepository.Get` does) + resolved MIS options + mode + prefill.
-6. `PUT /api/v1/survey-launches/{launchId}/response` (SSO): server validation, upsert `dbo.SurveyResponse` / `dbo.SurveyResponseAnswer` (anonymous surveys store no person), outbox row, return `surveyResponseId`.
-7. Completion outbox table + delivery hosted service + typed client; keep the legacy JSON body.
+5. `GET /api/v1/survey-launches/{launchId}/form` (SSO, new controller over the built `SurveyLaunchService.GetFormAsync`): render DTO + existing answers (by survey, application, event, occurrence, subject person, as legacy `SurveyResponseRepository.Get` does) + resolved MIS options + mode + prefill.
+6. `PUT /api/v1/survey-launches/{launchId}/response` (SSO, over the built `SurveyLaunchService.SaveResponseAsync`): server validation, upsert `dbo.SurveyResponse` / `dbo.SurveyResponseAnswer` (anonymous surveys store no person), outbox row, return `surveyResponseId`.
+7. *Built*: completion outbox, delivery hosted service and typed client, keeping the legacy JSON body.
 8. Unit and integration tests for: wrong user (404), expired launch, view mode refuses PUT, anonymous survey, retry of a failed callback.
 
 ### Phase 2: gss-ui respond mode
 
 1. Extend `gss:init` additively: `launch` (string) instead of `position`; the frame uses the launch endpoints when it is present. Same for the element's `credentials`.
-2. Bind inputs, load existing answers and prefill, draw MIS options, show `view` mode read-only.
-3. Submit calls the PUT; `gss:submitted` gains `surveyResponseId`; show the thank-you page only after the save succeeds; map 401/403 to `gss:error` so the host re-sends `gss:init` with a renewed token.
-4. Add EMS and ERS origins to `embedOrigins` and the `/embed/surveys*` `frame-ancestors` rule per environment.
-5. Extend the embed demo page and e2e tests with a respond-mode launch.
+2. *Built in `SurveyPreviewComponent` respond mode* (used by the legacy entry page): bind inputs, load existing answers and prefill, draw MIS options, show `view` mode read-only. `/embed/surveys` still has to switch to it when a launch is given.
+3. Submit calls the PUT; `gss:submitted` gains `surveyResponseId` (*built* in the protocol); show the thank-you page only after the save succeeds; map 401/403 to `gss:error` so the host re-sends `gss:init` with a renewed token.
+4. Add EMS and ERS origins to `embedOrigins` and the `/embed/surveys*` `frame-ancestors` rule per environment (the `/embed/legacy/*` rule already needs them).
+5. Extend the embed demo page and e2e tests with a respond-mode launch (the `gss-host` demo app has a placeholder page for it).
 
 ### Phase 3: EMS
 
 1. **ems-api**: add a typed `GssSurveyClient` (app credentials from environment) and one endpoint, e.g. `POST Event/{eventId}/Survey/{surveyId}/Launch`, that runs today's owner checks and mints a launch **on click** (no launch per list row). Mint for Karyakar report rows with `surveyOccurrenceId`.
-2. Stop building `SurveyUrl` in `EventService` (3 sites), `SurveyKaryakarReportService` and `GetEventPermissions` (new migration altering the procedure) once the flag is on; return a `canFill` flag instead.
+2. Stop building `SurveyUrl` (by then `https://<gss ui>/embed/legacy/...`) in `EventService` (3 sites), `SurveyKaryakarReportService` and `GetEventPermissions` (new migration altering the procedure) once the flag is on; return a `canFill` flag instead.
 3. **ems-ui**: one shared `GssSurveyDialogComponent` (iframe + message listener checking `event.origin` and `event.source`, `gss:init` with the SSO token from the existing auth service, height from `gss:resize`, close on `gss:close`, token renewal on `gss:error` 401) replacing the three iframe dialogs in `event`, `event-detail` and `personal-reports-list`. Drop `&theme=EMS` (the survey's design applies) and `bypassSecurityTrustResourceUrl` of API-supplied URLs (build the frame URL from `environment.GSSUrl` + numeric id).
 4. Keep `HookController` unchanged; later require the host-registry credentials on it.
 5. Point the admin link (`event-template-survey.component.ts:409`) at the new gss-ui.
@@ -239,12 +261,15 @@ Each phase ends usable; hosts switch per environment with a flag, so legacy stay
 1. **ers-api**: replace the eight encrypt-and-concatenate sites with one `GssLaunchService`; mint per member / family member on click (`subjectPersonId` = `MisId`, `personEntityId` = `CenterId`, `hostReference.eventSurveyId`); move `familyinfo` into `prefill`.
 2. **ers-ui**: `PreEventSurveyComponent` becomes the frame host (same pattern as EMS); on `gss:submitted` update the survey row immediately; keep `CheckSurveySubmission` on close as a fallback.
 3. Check the mobile app web view (`isViewHeader` paths) with the frame and `frame-ancestors`.
-4. Remove `SecretKey` / `CryptoHelperService` use for surveys once the flag is on in production.
+4. Remove `SecretKey` / `CryptoHelperService` use for surveys once the flag is on in production (`/embed/legacy/encrypted/` then gets no traffic from ERS).
 
-### Phase 5: Retire legacy
+### Phase 5: Retire the legacy entry
 
-1. Flags on in production for both hosts; monitor outbox failures and host status drift for one event cycle.
-2. Remove the legacy `SurveyEntry` anonymous actions and the `SurveyUrl` / `SurveyUrlAppId` / `SecretKey` settings from both host APIs.
+The MVC app is already gone (retired by the legacy entry); this phase removes the entry itself.
+
+1. Flags on in production for both hosts; monitor outbox failures and host status drift for one event cycle. Log EventId 3210 (a survey opened from a legacy link, with `ApplicationId`) must show no host's application.
+2. Set `LegacySurveyEntry:Enabled = false` for one more cycle (reversible), then delete the legacy-only code in gss-ui and gss-api by the delete list in [survey-legacy-url-compatibility.md](survey-legacy-url-compatibility.md#retiring-the-legacy-entry).
+3. Remove the `SurveyUrl` / `SurveyUrlAppId` / `SecretKey` settings from both host APIs.
 3. Move the remaining legacy GSS.Api calls the hosts use (`GSS/SurveyDataDump`, `GSS/SurveyFilledDataDump`, `GSS/KaryakarDataDump`, `GSS/KaryakarReport` in `ems-ui/.../api.constant.ts:224-228`) to gss-api as separate slices.
 
 ## Context Mapping From the Legacy URL
@@ -275,6 +300,7 @@ Each phase ends usable; hosts switch per environment with a flag, so legacy stay
 
 ## References
 
+- [survey-legacy-url-compatibility.md](survey-legacy-url-compatibility.md): the interim legacy survey entry (`/embed/legacy/...`) that retires the MVC app before the hosts change, and how it is retired in turn
 - gss-ui `docs/embedding.md` (iframe protocol, `<gss-survey>`, host setup) and `docs/superpowers/plans/2026-11-28-survey-designer-plan.md` (Phase 5, Decision 4)
 - [survey-design-feature.md](../features/survey-design-feature.md): render endpoint and its permission limit
 - [sso-authentication.md](sso-authentication.md): SSO scheme and token validation

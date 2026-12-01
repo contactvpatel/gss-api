@@ -50,4 +50,20 @@ public interface IMisService
 
     /// <summary>Gets a person's positions.</summary>
     Task<IReadOnlyList<PersonPositionModel>> GetPersonPositionsAsync(string personId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets a position with its holder, departments and assigned entities, or null.</summary>
+    Task<MisPositionDetailModel?> GetPositionDetailAsync(int positionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the positions of a role in the departments and entities, with their holders. No department or entity IDs,
+    /// or no positions, is an empty list.
+    /// </summary>
+    Task<IReadOnlyList<MisPositionDetailModel>> GetRolePositionsAsync(
+        IReadOnlyList<int> departmentIds, IReadOnlyList<int> entityIds, int roleId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the person IDs of a MIS person list; empty when it has none.</summary>
+    Task<IReadOnlyList<int>> GetPersonListIdsAsync(string listCode, int categoryId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the names of the persons. No person IDs is an empty list.</summary>
+    Task<IReadOnlyList<MisPersonModel>> GetPersonProfilesAsync(IReadOnlyList<int> personIds, CancellationToken cancellationToken = default);
 }

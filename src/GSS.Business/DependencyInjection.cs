@@ -55,6 +55,14 @@ public static class DependencyInjection
         services.AddScoped<IDesignAssetService, DesignAssetService>();
         services.AddScoped<ISurveyRenderService, SurveyRenderService>();
 
+        // Respondents: the legacy survey entry (old EMS/ERS survey URLs) and host completion callbacks
+        services.AddScoped<ISurveyExternalOptionsService, SurveyExternalOptionsService>();
+        services.AddScoped<ISurveyCompletionService, SurveyCompletionService>();
+        services.AddScoped<ISurveyLaunchService, SurveyLaunchService>();
+
+        // Legacy survey entry (old EMS/ERS survey links): remove with LegacySurveyEntryController to retire it.
+        services.AddScoped<ILegacySurveyEntryService, LegacySurveyEntryService>();
+
         return services;
     }
 }

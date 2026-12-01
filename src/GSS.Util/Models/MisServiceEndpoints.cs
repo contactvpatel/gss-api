@@ -70,4 +70,18 @@ public class MisServiceEndpoints
     [Required]
     [RelativePath]
     public string PersonPosition { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Endpoint for the person IDs of a person list (e.g. the Pujya Saints).
+    /// </summary>
+    [Required]
+    [RelativePath]
+    public string PersonList { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Endpoint for person profiles (names) by person ID.
+    /// </summary>
+    [Required]
+    [RelativePath]
+    public string PersonProfile { get; set; } = string.Empty;
 }

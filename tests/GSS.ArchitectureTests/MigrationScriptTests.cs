@@ -46,6 +46,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261129-090000-GSS-012-Design-Assets.sql", "23c71d6f5361e257ce438026267b2ce971c9e330fabfd0dbf356323b867db28c"),
         // Survey design history: dbo.SurveyDesignVersion, one row per Design step save.
         ("Migrations.20261130-090000-GSS-013-Survey-Design-Versions.sql", "687ce6209f06ec60e690ec281d8fbbb26e841e84891d75d300f5885d46905adf"),
+        // Legacy survey entry: dbo.SurveyLaunch (respondent context) and dbo.SurveyCompletionOutbox (host callbacks).
+        ("Migrations.20261130-120000-GSS-014-Survey-Launch-And-Completion-Outbox.sql", "4d3cbabbbfa821ba17bc54259778b5a20045772204e02f6b42c5231da1561e2e"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

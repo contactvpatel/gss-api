@@ -34,6 +34,9 @@ namespace GSS.Infrastructure.Helpers;
 [JsonSerializable(typeof(ExternalApiResponse<MisEntityTypeModel>))]
 [JsonSerializable(typeof(ExternalApiResponse<MisEntityModel>))]
 [JsonSerializable(typeof(ExternalApiResponse<MisOwnerPositionModel>))]
+[JsonSerializable(typeof(ExternalApiResponse<MisPositionDetailModel>))]
+[JsonSerializable(typeof(ExternalApiResponse<MisPersonModel>))]
+[JsonSerializable(typeof(ExternalApiResponse<int>))]
 public partial class JsonContext : JsonSerializerContext
 {
 }

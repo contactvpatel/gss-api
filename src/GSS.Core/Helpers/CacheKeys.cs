@@ -98,4 +98,18 @@ public static class CacheKeys
         ArgumentOutOfRangeException.ThrowIfLessThan(departmentId, 1, nameof(departmentId));
         return $"roles-department-{departmentId}";
     }
+
+    /// <summary>MIS position with holder, departments and assigned entities.</summary>
+    public static string PositionDetail(int positionId)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(positionId, 1, nameof(positionId));
+        return $"position-detail-{positionId}";
+    }
+
+    /// <summary>The persons (ID and name) of a MIS person list.</summary>
+    public static string PersonList(string listCode, int categoryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(listCode);
+        return $"person-list-{listCode.Trim().ToUpperInvariant()}-{categoryId}";
+    }
 }

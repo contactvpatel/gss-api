@@ -51,6 +51,72 @@ public class ServiceOptionsValidationTests
     }
 
     [Theory]
+    [InlineData("LegacySurveyEntry:SecretKey", "not-a-key", "*SecretKey*AES*")]
+    [InlineData("LegacySurveyEntry:SecretKey", "AAAA", "*SecretKey*AES*")]
+    [InlineData("LegacySurveyEntry:LaunchLifetime", "00:01:00", "*LaunchLifetime*")]
+    public void LegacySurveyEntry_BadSetting_FailsNamingTheKey(string key, string value, string message)
+    {
+        var settings = ValidSettings();
+        settings[key] = value;
+
+        Action act = () => Resolve<LegacySurveyEntryOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage(message);
+    }
+
+    [Fact]
+    public void LegacySurveyEntry_Defaults_AreValid_AndAKeyIsAccepted()
+    {
+        var settings = ValidSettings();
+        settings["LegacySurveyEntry:SecretKey"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+        var options = Resolve<LegacySurveyEntryOptions>(settings);
+
+        (options.Enabled, options.LaunchLifetime).Should().Be((false, TimeSpan.FromHours(12)));
+    }
+
+    [Fact]
+    public void SurveyDropDowns_Defaults_AreValid_AndABlankListCodeFailsNamingTheKey()
+    {
+        var settings = ValidSettings();
+
+        Resolve<SurveyDropDownOptions>(settings).PujyaSaintListCode.Should().Be("NA201");
+
+        settings["SurveyDropDowns:PujyaSaintListCode"] = "";
+        Action act = () => Resolve<SurveyDropDownOptions>(settings);
+        act.Should().Throw<OptionsValidationException>().WithMessage("*PujyaSaintListCode*");
+    }
+
+    [Theory]
+    [InlineData("http://27.116.48.86/ems.api/", "Hook/EventSurveyCompletion", "*Url*HTTPS URL to an external host*")]
+    [InlineData("https://ems.example.com/api/", "/Hook/EventSurveyCompletion", "*Endpoint*relative*")]
+    public void SurveyCallback_BadApplication_FailsNamingTheKey(string url, string endpoint, string message)
+    {
+        var settings = ValidSettings();
+        settings["SurveyCallbacks:Applications:0:ApplicationId"] = "BAB84BB7-FAB3-4A1C-B6FD-7125C9E63500";
+        settings["SurveyCallbacks:Applications:0:Url"] = url;
+        settings["SurveyCallbacks:Applications:0:Endpoint"] = endpoint;
+
+        Action act = () => Resolve<SurveyCallbackOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage(message);
+    }
+
+    [Fact]
+    public void SurveyCallback_ValidApplication_Binds()
+    {
+        var settings = ValidSettings();
+        settings["SurveyCallbacks:Applications:0:ApplicationId"] = "BAB84BB7-FAB3-4A1C-B6FD-7125C9E63500";
+        settings["SurveyCallbacks:Applications:0:Url"] = "https://ems.example.com/api/";
+        settings["SurveyCallbacks:Applications:0:Endpoint"] = "Hook/EventSurveyCompletion";
+        settings["SurveyCallbacks:Applications:0:Headers:x-baps-auth-app-id"] = "ems";
+
+        var options = Resolve<SurveyCallbackOptions>(settings);
+
+        options.Applications.Should().ContainSingle().Which.Headers.Should().ContainKey("x-baps-auth-app-id");
+    }
+
+    [Theory]
     [InlineData("/user/validate/token")]
     [InlineData("\\user\\validate\\token")]
     [InlineData("https://elsewhere.example.com/collect")]
@@ -168,6 +234,9 @@ public class ServiceOptionsValidationTests
             ["MisService:Endpoint:Role"] = "Role",
             ["MisService:Endpoint:Position"] = "Position",
             ["MisService:Endpoint:PersonPosition"] = "Person/Position",
+            ["MisService:Endpoint:PersonList"] = "PersonList/GetPersonIds",
+            ["MisService:Endpoint:PersonProfile"] = "Person/Profile",
+            ["LegacySurveyEntry:DefaultApplicationId"] = "E4E2E4C7-856E-4881-8C1C-4F90CB01DEDA",
             ["AsmService:Url"] = "https://asm.example.com/api/v2/",
             ["AsmService:Headers:AuthAppId"] = "asm-app",
             ["AsmService:Headers:AuthAppSecret"] = "asm-secret",

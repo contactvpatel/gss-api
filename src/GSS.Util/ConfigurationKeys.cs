@@ -31,4 +31,13 @@ public static class ConfigurationKeys
 
     /// <summary>ASM service.</summary>
     public const string AsmService = "AsmService";
+
+    /// <summary>Legacy survey entry (old EMS/ERS survey URLs).</summary>
+    public const string LegacySurveyEntry = "LegacySurveyEntry";
+
+    /// <summary>Survey drop downs filled from MIS.</summary>
+    public const string SurveyDropDowns = "SurveyDropDowns";
+
+    /// <summary>Survey completion callbacks to host applications.</summary>
+    public const string SurveyCallbacks = "SurveyCallbacks";
 }

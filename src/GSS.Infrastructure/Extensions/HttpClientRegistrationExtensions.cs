@@ -21,6 +21,7 @@ public static class HttpClientRegistrationExtensions
     private const string AsmServiceName = "AsmService";
     private const string MisServiceName = "MisService";
     private const string SsoServiceName = "SsoService";
+    private const string SurveyCallbackServiceName = "SurveyCallbackService";
 
     // Responses are buffered (ResponseContentRead), so this caps memory per response.
     private const long MaxResponseBytes = 10 * 1024 * 1024;
@@ -50,6 +51,10 @@ public static class HttpClientRegistrationExtensions
                 ValidateAndSetBaseAddress(client, options.Url, AsmServiceName, sp);
                 ConfigureAuthHeaders(client, AsmServiceName, HttpHeaderNames.AsmAuthAppId, HttpHeaderNames.AsmAuthAppSecret, options.Headers.AuthAppId, options.Headers.AuthAppSecret);
             });
+
+        // Host completion hooks: absolute URLs per call (validated at startup by SurveyCallbackOptions), no base address.
+        RegisterHttpClient<ISurveyCallbackService, SurveyCallbackService, SurveyCallbackOptions>(services, SurveyCallbackServiceName,
+            (_, _, _) => { });
 
         services.AddScoped<IUserContext, UserContext>();
 

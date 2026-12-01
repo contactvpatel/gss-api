@@ -94,7 +94,11 @@ $allowedSqlArtifacts = @(
     # Survey design: themes and each survey's design.
     'src/GSS.Infrastructure/DbUp/Migrations/20261128-180000-GSS-011-Survey-Design.sql',
     # Survey design images, and one theme name per department.
-    'src/GSS.Infrastructure/DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261129-090000-GSS-012-Design-Assets.sql',
+    # Survey design history: one row per Design step save.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261130-090000-GSS-013-Survey-Design-Versions.sql',
+    # Legacy survey entry: survey launches and the completion outbox.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261130-120000-GSS-014-Survey-Launch-And-Completion-Outbox.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts

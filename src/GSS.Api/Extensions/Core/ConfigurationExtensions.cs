@@ -31,5 +31,20 @@ public static class ConfigurationExtensions
             .Bind(configuration.GetSection(ConfigurationKeys.AsmService))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+
+        services.AddOptions<LegacySurveyEntryOptions>()
+            .Bind(configuration.GetSection(ConfigurationKeys.LegacySurveyEntry))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<SurveyDropDownOptions>()
+            .Bind(configuration.GetSection(ConfigurationKeys.SurveyDropDowns))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<SurveyCallbackOptions>()
+            .Bind(configuration.GetSection(ConfigurationKeys.SurveyCallbacks))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
     }
 }

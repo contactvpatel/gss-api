@@ -109,6 +109,43 @@ public sealed class FakeMisService : IMisService
         throw new NotSupportedException();
     }
 
+    /// <summary>A position (<see cref="Position"/>) held by <see cref="PositionHolder"/>, looking after the region.</summary>
+    public const int Position = 900;
+    public const int PositionHolder = 4242;
+    public const int PositionRole = 77;
+
+    public Task<MisPositionDetailModel?> GetPositionDetailAsync(int positionId, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(positionId == Position
+            ? new MisPositionDetailModel
+            {
+                PositionId = Position,
+                RoleId = PositionRole,
+                PersonId = PositionHolder,
+                Departments = [new DepartmentModel { DepartmentId = SurveyApi.Department, DivisionId = Division, DepartmentName = "Survey" }],
+                AssignedEntities = [new MisEntityModel { DivisionId = Division, EntityId = Region, GeoLevelId = RegionLevel, Name = "North" }]
+            }
+            : null);
+    }
+
+    public Task<IReadOnlyList<MisPositionDetailModel>> GetRolePositionsAsync(
+        IReadOnlyList<int> departmentIds, IReadOnlyList<int> entityIds, int roleId, CancellationToken cancellationToken = default)
+    {
+        return List<MisPositionDetailModel>();
+    }
+
+    public Task<IReadOnlyList<int>> GetPersonListIdsAsync(string listCode, int categoryId, CancellationToken cancellationToken = default)
+    {
+        return List(7001, 7002);
+    }
+
+    public Task<IReadOnlyList<MisPersonModel>> GetPersonProfilesAsync(IReadOnlyList<int> personIds, CancellationToken cancellationToken = default)
+    {
+        return List(
+            new MisPersonModel { PersonId = 7002, FirstName = "Bhakti", LastName = "Swami" },
+            new MisPersonModel { PersonId = 7001, FirstName = "Atma", LastName = "Swami" });
+    }
+
     private static Task<IReadOnlyList<T>> List<T>(params T[] items)
     {
         return Task.FromResult<IReadOnlyList<T>>(items);
