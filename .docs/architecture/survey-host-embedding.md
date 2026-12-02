@@ -22,7 +22,7 @@
 
 ## Overview
 
-EMS (`ems-ui` + `ems-api`) and ERS (`ers-ui` + `ers-api`) both show GSS surveys by putting the **legacy GSS MVC page** (`GSS.UI`, `SurveyEntry/Detail`) in an iframe, with the respondent's identity and context in the URL. This document analyses that integration, compares it with the embedding the new GSS already ships (`/embed/surveys/{id}` and `<gss-survey>`, see gss-ui `docs/embedding.md`), and proposes a step-by-step path to the new way. Everything under [Proposed Flow](#proposed-flow) and [Step-by-Step Plan](#step-by-step-plan) is a **proposal** except where it says *built*: the shared building blocks (launch and outbox tables, launch service, MIS options, completion callback, respond mode) exist since the [legacy survey entry](#interim-the-legacy-survey-entry); the host-launch endpoints, app-to-app authentication and `SurveyHosts` settings do not. Paths in other repositories are written as inline code relative to `~/Projects/`. Analysed on 2026-11-30.
+EMS (`ems-ui` + `ems-api`) and ERS (`ers-ui` + `ers-api`) both show GSS surveys by putting the **legacy GSS MVC page** (`GSS.UI`, `SurveyEntry/Detail`) in an iframe, with the respondent's identity and context in the URL. This document analyses that integration, compares it with the embedding the new GSS already ships (`/embed/surveys/{id}` and `<gss-survey>`, see gss-ui `docs/embedding.md`), and proposes a step-by-step path to the new way. Everything under [Proposed Flow](#proposed-flow) and [Step-by-Step Plan](#step-by-step-plan) is a **proposal** except where it says *built*: the shared building blocks (launch and outbox tables, launch service, MIS options, completion callback, hosted survey) exist since the [legacy survey entry](#interim-the-legacy-survey-entry); the host-launch endpoints, app-to-app authentication and `SurveyHosts` settings do not. Paths in other repositories are written as inline code relative to `~/Projects/`. Analysed on 2026-11-30.
 
 ## How EMS and ERS Show a Survey Today
 
@@ -99,7 +99,7 @@ Verified in this repository and gss-ui:
 - **Custom element**: `<gss-survey survey-id>` served from `/embed/element/v1/gss-survey.js`, Shadow DOM, a `credentials` property and `gss-*` events. Its bundle is zoneless (no zone.js polyfill).
 - **Screenshot tests** keeping Preview, Design step, iframe and element identical.
 - **Legacy survey entry** (interim, [survey-legacy-url-compatibility.md](survey-legacy-url-compatibility.md)): gss-ui `/embed/legacy/{id}` and `/embed/legacy/encrypted/{id}` answer today's EMS and ERS links without sign-in, through gss-api `LegacySurveyEntryController` (`api/v1/survey-launches/legacy/...`).
-- **Shared respondent building blocks**, built with that entry and reused by host launches: `dbo.SurveyLaunch` and `dbo.SurveyCompletionOutbox` (`GSS-014`); `SurveyLaunchService` (form with existing answers, prefill and MIS options; save into the legacy tables; access per launch source and user through `SurveyLaunchAccess`); `SurveyExternalOptionsService` (MIS drop-downs); `SurveyCompletionService` and its hosted service (old `EventSurveyCompletion` body, retried); respond mode of gss-ui's `SurveyPreviewComponent` with the old answer formats; `gss:submitted` carrying `surveyResponseId`.
+- **Shared respondent building blocks**, built with that entry and reused by host launches: `dbo.SurveyLaunch` and `dbo.SurveyCompletionOutbox` (`GSS-014`); `SurveyLaunchService` (form with existing answers, prefill and MIS options; save into the legacy tables; access per launch source and user through `SurveyLaunchAccess`); `SurveyExternalOptionsService` (MIS drop-downs); `SurveyCompletionService` and its hosted service (old `EventSurveyCompletion` body, retried); `HostedSurveyComponent` of gss-ui (over the shared `SurveyRenderComponent`) with the old answer formats; `gss:submitted` carrying `surveyResponseId`.
 
 ## Gaps Before a Host Can Switch
 
@@ -108,7 +108,7 @@ Verified in this repository and gss-ui:
 | G1 | **No answer submission.** Plan Decision 4: `gss:submitted` only means the answers passed client checks; nothing is saved. | Both hosts exist to collect answers. | Built for launches (`SurveyLaunchService` save); `/embed/surveys` still has to call it for host launches |
 | G2 | **Only managers can draw a survey.** The render endpoint needs ASM `SUR` View and the survey's department in scope; `gss:init` requires a full position. | EMS survey owners may lack `SUR`; ERS respondents are members, usually with no GSS position at all. | Open for host launches (signed-in respondent endpoints); the legacy entry answers without sign-in |
 | G3 | **No respondent context.** Nothing carries event, entity, occurrence, subject person (family member), centre, host application or prefill. | Responses must land on the right event/occurrence/person, and the host must be told. | Built: `dbo.SurveyLaunch` holds it; only the host-minted launch is missing |
-| G4 | **No existing answers / view-only.** | EMS and ERS reopen completed surveys to edit or view. | Built (form answers, `Mode = View`, respond mode) |
+| G4 | **No existing answers / view-only.** | EMS and ERS reopen completed surveys to edit or view. | Built (form answers, `Mode = View`, `HostedSurveyComponent`) |
 | G5 | **MIS drop-downs are placeholders.** The renderer draws `external-dropdown` as an empty select. | Region/Center/Zone/KathaSevak/Saint questions are used in event surveys. | Built (`SurveyExternalOptionsService`, choices returned with the form) |
 | G6 | **No completion callback.** | `EventSurveyCompletion` drives EMS/ERS status, dashboards and reports. | Built (outbox, retried) |
 | G7 | **Host origins not configured.** `embedOrigins` is empty in every environment. | The frame ignores EMS/ERS messages until listed. | Open: per environment, for `/embed/legacy/*` and `/embed/surveys*` |
@@ -239,13 +239,13 @@ Each phase ends usable; hosts switch per environment with a flag, so the legacy 
 7. *Built*: completion outbox, delivery hosted service and typed client, keeping the legacy JSON body.
 8. Unit and integration tests for: wrong user (404), expired launch, view mode refuses PUT, anonymous survey, retry of a failed callback.
 
-### Phase 2: gss-ui respond mode
+### Phase 2: gss-ui hosted survey
 
 1. Extend `gss:init` additively: `launch` (string) instead of `position`; the frame uses the launch endpoints when it is present. Same for the element's `credentials`.
-2. *Built in `SurveyPreviewComponent` respond mode* (used by the legacy entry page): bind inputs, load existing answers and prefill, draw MIS options, show `view` mode read-only. `/embed/surveys` still has to switch to it when a launch is given.
+2. *Built as `HostedSurveyComponent`* (gss-ui, over the shared `SurveyRenderComponent`; the page passes `save`, the thank-you page follows a successful save, and the completion webhook is sent by the outbox; used by the legacy entry page): bind inputs, load existing answers and prefill, draw MIS options, show `view` mode read-only. `/embed/surveys` still has to switch to it when a launch is given.
 3. Submit calls the PUT; `gss:submitted` gains `surveyResponseId` (*built* in the protocol); show the thank-you page only after the save succeeds; map 401/403 to `gss:error` so the host re-sends `gss:init` with a renewed token.
 4. Add EMS and ERS origins to `embedOrigins` and the `/embed/surveys*` `frame-ancestors` rule per environment (the `/embed/legacy/*` rule already needs them).
-5. Extend the embed demo page and e2e tests with a respond-mode launch (the `gss-host` demo app has a placeholder page for it).
+5. Extend the embed demo page and e2e tests with a hosted-survey launch (the `gss-host` demo app has a placeholder page for it).
 
 ### Phase 3: EMS
 

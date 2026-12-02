@@ -25,7 +25,7 @@
 
 ## Overview
 
-EMS and ERS open GSS surveys by putting a legacy GSS MVC URL (`GSS.UI`, `SurveyEntry/Detail` and `SurveyEntry/SurveyDetail`) in an iframe ([survey-host-embedding.md](survey-host-embedding.md) describes that integration). This document plans, and records the build of, a **v1 survey entry in gss-ui that answers those same URLs**, so the MVC app can be switched off with no code change in ems-api, ems-ui, ers-api or ers-ui: each host changes one setting, its `Gss:SurveyUrl`, to point at gss-ui's `/embed/legacy/` (EMS) or `/embed/legacy/encrypted/` (ERS). It reuses the building blocks of the long-term plan (launch rows, respondent endpoints, completion outbox, respond mode in the renderer), so the hosts can still move to launch tickets later without throwing this work away, and it is built so that retiring it afterwards is a deletion (see [Retiring the Legacy Entry](#retiring-the-legacy-entry)). [Implementation Status](#implementation-status) lists what is built; anything not listed there is still a proposal. Paths in other repositories are inline code relative to `~/Projects/`; `gss/` is the legacy MVC solution. Analysed on 2026-11-30.
+EMS and ERS open GSS surveys by putting a legacy GSS MVC URL (`GSS.UI`, `SurveyEntry/Detail` and `SurveyEntry/SurveyDetail`) in an iframe ([survey-host-embedding.md](survey-host-embedding.md) describes that integration). This document plans, and records the build of, a **v1 survey entry in gss-ui that answers those same URLs**, so the MVC app can be switched off with no code change in ems-api, ems-ui, ers-api or ers-ui: each host changes one setting, its `Gss:SurveyUrl`, to point at gss-ui's `/embed/legacy/` (EMS) or `/embed/legacy/encrypted/` (ERS). It reuses the building blocks of the long-term plan (launch rows, respondent endpoints, completion outbox, `HostedSurveyComponent` over the renderer), so the hosts can still move to launch tickets later without throwing this work away, and it is built so that retiring it afterwards is a deletion (see [Retiring the Legacy Entry](#retiring-the-legacy-entry)). [Implementation Status](#implementation-status) lists what is built; anything not listed there is still a proposal. Paths in other repositories are inline code relative to `~/Projects/`; `gss/` is the legacy MVC solution. Analysed on 2026-11-30.
 
 ## Goal and Non-Goals
 
@@ -175,7 +175,7 @@ flowchart TB
     subgraph UI["gss-ui"]
         M["LegacyLinkUrlSerializer<br/>keeps the raw query"]
         P["LegacySurveyEntryPage"]
-        SP["SurveyPreviewComponent<br/>respond mode"]
+        SP["HostedSurveyComponent<br/>over SurveyRenderComponent"]
         H["_redirects and _headers<br/>frame-ancestors, no-referrer"]
     end
     subgraph API["gss-api"]
@@ -213,7 +213,7 @@ flowchart TB
     CB --> HostApi
 ```
 
-Legacy-only parts are the gss-ui page with its serializer and routes, and in gss-api `LegacySurveyEntryController`, `LegacySurveyEntryService` and `LegacySurveyQuery`. Everything else (respond mode, launch service, form builder, MIS options, outbox, callback client, tables) is shared with host launches and stays when the legacy entry is retired.
+Legacy-only parts are the gss-ui page with its serializer and routes, and in gss-api `LegacySurveyEntryController`, `LegacySurveyEntryService` and `LegacySurveyQuery`. Everything else (hosted survey, launch service, form builder, MIS options, outbox, callback client, tables) is shared with host launches and stays when the legacy entry is retired.
 
 Why a launch row instead of posting the context back on save like legacy did: the context is fixed at load time on the server, so the save body cannot retarget another event, person or response (Q6); the row can expire and be revoked; and it is the same `dbo.SurveyLaunch` the long-term plan uses, with `Source = LegacyUrl` instead of `HostApi`.
 
@@ -268,7 +268,7 @@ The address per phase:
 1. **Routes** (outside the shell, no auth guard): `embed/legacy/:id` and `embed/legacy/encrypted/:id` with a `UrlMatcher`, lazily loading `LegacySurveyEntryPage` from `features/surveys/legacy-entry/`. The app takes them in through `LEGACY_ENTRY_ROUTES` (`app.routes.ts`) and the serializer through `provideLegacyEntry()` (`app.config.ts`), both from `legacy-entry/legacy-entry.ts`: one line each. `public/_redirects` rewrites `/embed/legacy/*` to `/index.html` with `200`.
 2. **Raw query**: `LegacyLinkUrlSerializer` (the app's `UrlSerializer`) keeps a legacy link's query out of the router's parameters and writes it back unchanged, so the address bar, and a reload, keep the cipher; the page reads it from `location.search`. Never read the cipher through `ActivatedRoute.queryParams`: the router's parser treats Base64 `+`/`=` as separators.
 3. **Load**: `POST /api/v1/survey-launches/legacy` with `{ surveyId, format: 'plain' | 'encrypted', query }`, then `GET`/`PUT` under `/api/v1/survey-launches/legacy/{launchId}/` (`LegacyEntryApi`). The page parses nothing itself; gss-api owns the one parser.
-4. **Render** with `SurveyPreviewComponent` in respond mode (the work listed as Phase 2 in [survey-host-embedding.md](survey-host-embedding.md#phase-2-gss-ui-respond-mode)): bound inputs, existing answers, prefill, MIS options for `external-dropdown`, view-only, anonymous tick box when the survey allows it, language toggle.
+4. **Render** with `HostedSurveyComponent` over `SurveyRenderComponent` (the work listed as Phase 2 in [survey-host-embedding.md](survey-host-embedding.md#phase-2-gss-ui-hosted-survey)): bound inputs, existing answers, prefill, MIS options for `external-dropdown`, view-only, anonymous tick box when the survey allows it, language toggle.
 5. **Values**: serialize each control to exactly the legacy `Value` format (see [Parity Testing](#parity-testing)); keep the "event date → event day" behaviour as a rule of the renderer for questions with those normalized names.
 6. **Look**: the survey's saved design applies. `theme=EMS` (passed through in the form response as `hostTheme`) adds an `ems` class that ports the few overrides of `ems-style.css` (spacing, header), so an EMS dialog looks close to today; drop it once EMS moves to launch tickets.
 7. **Result**: after the save succeeds, show the survey's thank-you page (or a default "Survey is successfully submitted.") with **no Close button** (the host owns the dialog). On failure show the legacy-style error ("Survey has some issues. Please reach out to technical support team.") plus the correlation id.
@@ -404,7 +404,7 @@ flowchart LR
         S2["Step 2<br/>Legacy entry<br/>parser, endpoints,<br/>MIS options, tests"]
     end
     subgraph UiTrack["gss-ui track"]
-        S3["Step 3<br/>Respond mode<br/>bindings, answers,<br/>value formats"]
+        S3["Step 3<br/>Hosted survey<br/>bindings, answers,<br/>value formats"]
         S4["Step 4<br/>Legacy entry page<br/>routes, raw query,<br/>headers, e2e"]
     end
     S5["Step 5<br/>Parity on QA"]
@@ -440,9 +440,9 @@ flowchart LR
 4. Server validation: structural always; required/regex log-only behind a switch.
 5. Integration tests: create, update, view mode refuses save, anonymous survey, occurrence (no callback), double submit (one row), expired launch, decrypt failure, callback retry.
 
-### Step 3: gss-ui respond mode
+### Step 3: gss-ui hosted survey
 
-1. Respond mode in `SurveyPreviewComponent` (bindings, existing answers, prefill, external options, view-only, anonymous option, value serialization). Shared with the long-term embed plan.
+1. `HostedSurveyComponent` over `SurveyRenderComponent` (bindings, existing answers, prefill, external options, view-only, anonymous option, value serialization). Shared with the long-term embed plan.
 2. Screenshot tests keep Preview, Design step, `/embed/surveys` and the new page identical in survey mode.
 
 ### Step 4: gss-ui legacy entry page
@@ -517,7 +517,7 @@ flowchart LR
 |------|--------|---------|
 | One way in | `...LEGACY_ENTRY_ROUTES` in `app.routes.ts`, `provideLegacyEntry()` in `app.config.ts` | `LegacySurveyEntryController` (all anonymous routes, `survey-launches/legacy`), one DI line for `LegacySurveyEntryService` |
 | Legacy-only code named `Legacy*` and kept together | `features/surveys/legacy-entry/` (page, matcher, serializer, `LegacyEntryApi`), `mock/handlers/legacy-entry.handler.ts` | `LegacySurveyEntryController`, `LegacySurveyEntryService`, `LegacySurveyQuery`, `LegacySurveyContext`, `CreateLegacySurveyLaunchDto` and its validator, `LegacySurveyEntryOptions` |
-| Shared code knows no legacy names | Respond mode of `SurveyPreviewComponent`, `data/answer-values.ts`, `data/survey-launch.model.ts`, `DESIGN_IMAGE_LOADER` | `SurveyLaunchService` takes a `SurveyLaunchAccess` instead of checking `LegacyUrl`; MIS drop-down settings are `SurveyDropDowns`, not `LegacySurveyEntry`; `SurveyLaunchRecord.Source` has no default |
+| Shared code knows no legacy names | `HostedSurveyComponent`, `data/answer-values.ts`, `data/survey-launch.model.ts`, `DESIGN_IMAGE_LOADER` | `SurveyLaunchService` takes a `SurveyLaunchAccess` instead of checking `LegacyUrl`; MIS drop-down settings are `SurveyDropDowns`, not `LegacySurveyEntry`; `SurveyLaunchRecord.Source` has no default |
 | Hosting rules marked | One `/embed/legacy/*` line in `_redirects`, one marked block in `_headers` | One rate-limit policy, `legacy-entry` |
 | Kill switch | none needed (the API answers 404) | `LegacySurveyEntry:Enabled = false`: every legacy route answers 404, nothing else changes |
 | Usage signal | | Log EventId 3210 per survey open, with `ApplicationId`: a host whose application no longer appears has moved |
@@ -564,7 +564,7 @@ Built on 2026-11-30 (branch `vpatel/gssv2` in gss-api, working tree of gss-ui, n
 | MIS drop downs | `SurveyExternalOptionsService` | Region, Center, Zone (position's assigned entities walked down), KathaSevak (role holders), Pujya Saint (person list, cached) |
 | Callbacks | `SurveyCompletionService`, `SurveyCallbackService`, `SurveyCompletionOutboxHostedService` | Old `EventSurveyCompletion` body; one inline attempt, then retries (30 s doubling to 1 h, `MaxAttempts`); occurrence surveys send none |
 | Settings | `LegacySurveyEntry`, `SurveyDropDowns`, `SurveyCallbacks` | Key and callback headers through the environment only |
-| gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `SurveyPreviewComponent` respond mode, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count), view-only, anonymity, re-open on expiry, `_redirects`/`_headers`, mock backend for the endpoints (mock-data dev server), `npm run start:host-demo` against the local gss-api |
+| gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `HostedSurveyComponent`, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count), view-only, anonymity, re-open on expiry, `_redirects`/`_headers`, mock backend for the endpoints (mock-data dev server), `npm run start:host-demo` against the local gss-api |
 | Demo host | `~/Projects/gss-new/gss-host` | EMS and ERS legacy links (built as their code builds them), new iframe, `<gss-survey>`, planned launch ticket |
 | Tests | gss-api, gss-ui | Integration (EMS link save, update and callback; ERS decrypt, view-only, bad input; host down, entry off), parser with ERS's exact encryption code, `familyinfo` value types, payload, delivery, launch access by source and user, save lock name per lookup, save validator (null answers, repeats, sizes); gss-ui page, serializer, codecs, mock handler |
 
