@@ -1,8 +1,8 @@
 using Caching.NET.Extensions;
-using dotenv.net;
 using GSS.Api.Extensions.Core;
 using GSS.Api.Extensions.Features;
 using GSS.Api.Extensions.Middleware;
+using GSS.Api.Helpers;
 using OpenTelemetry.NET.Extensions;
 using Serilog;
 
@@ -15,16 +15,6 @@ public class Program
 {
     public static async Task Main(string[] args)
     {
-        // Load .env.local in debug mode only (debugger attached in IDE; never in production).
-        if (System.Diagnostics.Debugger.IsAttached)
-        {
-            string? envPath = FindEnvFile(".env.local");
-            if (envPath != null)
-            {
-                DotEnv.Load(options: new DotEnvOptions(envFilePaths: [envPath]));
-            }
-        }
-
         // Bootstrap logger so startup failures are logged before the real logger exists.
         Log.Logger = new LoggerConfiguration()
             .WriteTo.Console()
@@ -33,6 +23,13 @@ public class Program
         try
         {
             Log.Information("Starting GSS API");
+
+            // Local secrets (git-ignored .env); real environment variables win.
+            string? envFile = LocalEnvFile.LoadForApi();
+            if (envFile is not null)
+            {
+                Log.Information("Loaded local settings from {EnvFile}", envFile);
+            }
 
             // appsettings.json plus env var / command-line overrides; no per-environment files.
             var builder = WebApplication.CreateBuilder(args);
@@ -77,25 +74,5 @@ public class Program
         {
             Log.CloseAndFlush();
         }
-    }
-
-    /// <summary>
-    /// Search for .env.local starting from current directory, walking up to repo root.
-    /// </summary>
-    private static string? FindEnvFile(string fileName)
-    {
-        var current = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (current != null)
-        {
-            string envPath = Path.Combine(current.FullName, fileName);
-            if (File.Exists(envPath))
-            {
-                return envPath;
-            }
-
-            current = current.Parent;
-        }
-
-        return null;
     }
 }

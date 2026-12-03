@@ -78,7 +78,7 @@ docker compose up --build
 | Redis | `localhost:6380` |
 | Telemetry dashboard | `http://localhost:18888` |
 
-Ports and local credentials can be overridden in a `.env` file (see `.env.example`). See [docker-compose.md](.docs/guides/docker-compose.md).
+Copy `.env.example` to `.env` and set the SSO/MIS/ASM URLs and app credentials; the same file overrides ports and local credentials. See [docker-compose.md](.docs/guides/docker-compose.md).
 
 Use `docker compose up -d --build --wait` to wait for health checks and `docker compose logs -f api` to follow startup. The readiness probe uses a self-signed certificate, so local verification with curl requires `curl -k https://localhost:7109/internal/health/readiness`.
 
@@ -123,7 +123,7 @@ pwsh scripts/run-tests.ps1 -TestType Integration
 
 ## Configuration
 
-Settings live in `src/GSS.Api/appsettings.json`; secrets never do. Override with ASP.NET Core environment-variable syntax:
+Settings live in `src/GSS.Api/appsettings.json`; secrets never do. Locally put them in the git-ignored `.env` (`cp .env.example .env`), which the API loads at startup and Compose reads too; see [local-secrets.md](.docs/guides/local-secrets.md). Real environment variables win over the file:
 
 ```bash
 export DbConnectionSettings__Write__Password="<password>"

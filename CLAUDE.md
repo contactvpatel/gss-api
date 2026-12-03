@@ -35,7 +35,7 @@ dotnet test tests/GSS.IntegrationTests/GSS.IntegrationTests.csproj --no-restore
 
 - Use nullable reference types, async cancellation tokens, and immutable read models where practical.
 - Add behavior tests first. Keep unit tests independent of infrastructure and reserve database tests for integration tests.
-- Never place credentials in tracked files. Use environment variables, CI secrets, or Docker BuildKit secrets. Tracked settings hold placeholders only (`gss-local`, `set-via-environment`).
+- Never place credentials in tracked files. Use environment variables, CI secrets, or Docker BuildKit secrets. Tracked settings hold placeholders only (`gss-local`, `set-via-environment`). Local secrets live in one git-ignored `.env` (template `.env.example`), loaded by `Program` via `Api/Helpers/LocalEnvFile` (DotEnv.Net; nearest file up to the repo root, never overwrites a real environment variable, skipped under a test host) and read by Compose; see `.docs/guides/local-secrets.md`.
 - Keep `GSS.slnx` at the approved eight-project inventory unless an architecture change is explicitly approved.
 
 ## Build & Run

@@ -108,7 +108,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [docker-compose.md](guides/docker-compose.md) | Run the API with database, Redis and a telemetry dashboard in containers. |
 | [httpclient-factory.md](guides/httpclient-factory.md) | Typed `IHttpClientFactory` clients for SSO/MIS/ASM: registration, `HttpServiceBase`, headers, failure mapping, transaction rule. |
 | [hybrid-caching.md](guides/hybrid-caching.md) | Server-side caching (`Caching.NET`: InMemory, Redis, Hybrid). |
-| [local-secrets.md](guides/local-secrets.md) | Manage secrets in local development: `.env.local` setup, configuration hierarchy, debugging. |
+| [local-secrets.md](guides/local-secrets.md) | Local secrets in one git-ignored `.env` shared by the API and Compose: setup, precedence, troubleshooting. |
 | [mapster-code-generation-guide.md](guides/mapster-code-generation-guide.md) | Mapster mapping guide: `IRegister` configs compiled in strict mode at startup (the file name is historical; no code generation). |
 | [performance-optimization-guide.md](guides/performance-optimization-guide.md) | Measurement workflow and checklist for database, HTTP, caching and serialization tuning; no benchmark numbers are claimed. |
 | [sonarqube-setup-guide.md](guides/sonarqube-setup-guide.md) | Local SonarQube SAST (SonarCloud or self-hosted). |

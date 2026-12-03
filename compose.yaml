@@ -9,7 +9,7 @@
 # Database: This configuration uses SQL Server. See .docs/guides/docker-compose.md for details.
 #
 # Local development only: credentials below are throwaway defaults and every port binds to 127.0.0.1.
-# Override any value in a .env file next to this one (see .env.example).
+# Override any value in .env next to this one (cp .env.example .env; the same git-ignored file the API loads locally).
 #
 # Memory limits (~2.5 GB total) only stop one container starving the host; raise them for real data.
 

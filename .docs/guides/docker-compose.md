@@ -65,7 +65,7 @@ The API image uses the committed `appsettings.json`; `compose.yaml` overrides wh
 | `SsoService`, `MisService`, `AsmService` | URLs and the MIS/ASM app credentials come from `.env` (no default; Compose stops and names the missing key) |
 | Kestrel | HTTPS on 8443 with the generated certificate, plus a loopback-only HTTP probe listener on 8080 for the healthcheck |
 
-Copy [`.env.example`](../../.env.example) to `.env` and set the `SsoService`, `MisService` and `AsmService` URLs and the MIS/ASM `Headers` credentials: the API fails startup validation without them. The same file overrides database credentials and host ports. Keep `NUGET_AUTH_TOKEN` in your shell, not in `.env`.
+Copy [`.env.example`](../../.env.example) to `.env` (the same file the API loads locally; see [local-secrets.md](local-secrets.md)) and set the `SsoService`, `MisService` and `AsmService` URLs and the MIS/ASM `Headers` credentials: the API fails startup validation without them. The same file overrides database credentials and host ports. Keep `NUGET_AUTH_TOKEN` in your shell, not in `.env`.
 
 The token reaches the build as a BuildKit secret and is exposed to `dotnet restore` through the `NuGetPackageSourceCredentials_baps-apps-packages` variable for that single step. It is not written to any image layer.
 
