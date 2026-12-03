@@ -274,7 +274,7 @@ The address per phase:
 7. **Result**: after the save succeeds, show the survey's thank-you page (or a default "Survey is successfully submitted.") with **no Close button** (the host owns the dialog). On failure show the legacy-style error ("Survey has some issues. Please reach out to technical support team.") plus the correlation id.
 8. **Expiry**: when the launch is gone (404), mint again from the captured query and keep the typed answers.
 9. **Headers** for `/embed/legacy/*` in `public/_headers` (one marked block): `Cache-Control: no-store`; `Referrer-Policy: no-referrer` (the URL carries identity); a CSP like the `/embed/surveys*` rule with `frame-ancestors` listing the EMS and ERS origins of that environment (and `'self'`).
-10. **Optional messages**: post `gss:resize` and `gss:submitted` to the parent only when its origin is in `embedOrigins`; today's hosts ignore them, future hosts can use them.
+10. **Optional messages**: post `gss:resize` and `gss:submitted` to the parent only when its origin is the page's own (GSS UI's Survey Hosting pages frame the link from there) or in `embedOrigins`; today's hosts ignore them, future hosts can use them.
 
 ## gss-api: Legacy Entry Endpoints
 
