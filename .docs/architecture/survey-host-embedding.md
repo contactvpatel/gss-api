@@ -245,7 +245,7 @@ Each phase ends usable; hosts switch per environment with a flag, so the legacy 
 2. *Built as `HostedSurveyComponent`* (gss-ui, over the shared `SurveyRenderComponent`; the page passes `save`, the thank-you page follows a successful save, and the completion webhook is sent by the outbox; used by the legacy entry page): bind inputs, load existing answers and prefill, draw MIS options, show `view` mode read-only. `/embed/surveys` still has to switch to it when a launch is given.
 3. Submit calls the PUT; `gss:submitted` gains `surveyResponseId` (*built* in the protocol); show the thank-you page only after the save succeeds; map 401/403 to `gss:error` so the host re-sends `gss:init` with a renewed token.
 4. Add EMS and ERS origins to `embedOrigins` and the `/embed/surveys*` `frame-ancestors` rule per environment (the `/embed/legacy/*` rule already needs them).
-5. Extend gss-ui's Survey Hosting module (`/surveys/hosting`, ASM `SURHOST`; its Launch ticket page is a placeholder) and e2e tests with a hosted-survey launch (the `gss-host` demo app has a placeholder page for it too).
+5. Extend gss-ui's Survey Hosting module (`/surveys/hosting`, ASM `SURHOST`; its Launch ticket page is a placeholder; the module is a read-only sample, so its launches are View only) and e2e tests with a hosted-survey launch (the `gss-host` demo app has a placeholder page for it too).
 
 ### Phase 3: EMS
 
