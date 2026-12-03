@@ -270,7 +270,7 @@ The address per phase:
 3. **Load**: `POST /api/v1/survey-launches/legacy` with `{ surveyId, format: 'plain' | 'encrypted', query }`, then `GET`/`PUT` under `/api/v1/survey-launches/legacy/{launchId}/` (`LegacyEntryApi`). The page parses nothing itself; gss-api owns the one parser.
 4. **Render** with `HostedSurveyComponent` over `SurveyRenderComponent` (the work listed as Phase 2 in [survey-host-embedding.md](survey-host-embedding.md#phase-2-gss-ui-hosted-survey)): bound inputs, existing answers, prefill, MIS options for `external-dropdown`, view-only, anonymous tick box when the survey allows it, language toggle.
 5. **Values**: serialize each control to exactly the legacy `Value` format (see [Parity Testing](#parity-testing)); keep the "event date → event day" behaviour as a rule of the renderer for questions with those normalized names.
-6. **Look**: the survey's saved design applies. `theme=EMS` (passed through in the form response as `hostTheme`) adds an `ems` class that ports the few overrides of `ems-style.css` (spacing, header), so an EMS dialog looks close to today; drop it once EMS moves to launch tickets.
+6. **Look**: the survey's saved design applies, and only it. `theme=EMS` is still accepted, stored and returned in the form response as `hostTheme`, so EMS links need no change, but the GSS UI ignores it: the survey's design sets its look, and the old `ems-style.css` overrides are not ported.
 7. **Result**: after the save succeeds, show the survey's thank-you page (or a default "Survey is successfully submitted.") with **no Close button** (the host owns the dialog). On failure show the legacy-style error ("Survey has some issues. Please reach out to technical support team.") plus the correlation id.
 8. **Expiry**: when the launch is gone (404), mint again from the captured query and keep the typed answers.
 9. **Headers** for `/embed/legacy/*` in `public/_headers` (one marked block): `Cache-Control: no-store`; `Referrer-Policy: no-referrer` (the URL carries identity); a CSP like the `/embed/surveys*` rule with `frame-ancestors` listing the EMS and ERS origins of that environment (and `'self'`).
@@ -447,7 +447,7 @@ flowchart LR
 
 ### Step 4: gss-ui legacy entry page
 
-1. Routes, raw query capture, `LegacySurveyEntryPage`, result and error pages, re-mint on expiry, `theme=EMS` class, all behind `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`.
+1. Routes, raw query capture, `LegacySurveyEntryPage`, result and error pages, re-mint on expiry, all behind `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`.
 2. `_redirects` and `_headers` rules for `/embed/legacy/*` per environment.
 3. e2e tests with a plain EMS URL and an encrypted ERS URL against the mock backend; a test that the router never rewrites the raw query.
 
