@@ -75,13 +75,20 @@ public sealed class SurveyResponseAnswerRecord
 }
 
 /// <summary>
-/// Which existing response an opened survey shows and updates, by the old answer form's rules: same survey and
-/// application; with an event, also that event (and that person when one is named); with an occurrence, also that
-/// occurrence.
+/// Which existing response an opened survey shows and updates: same survey and application; with an event, also that
+/// event (and that person when one is named); with an occurrence, also that occurrence. Only a lookup that names an
+/// event or an occurrence finds one (<see cref="NamesAResponse"/>); the old answer form also matched any response of
+/// the survey without them (legacy quirk Q2, dropped).
 /// </summary>
 public sealed record SurveyResponseLookup(
     int SurveyId, Guid ApplicationId, int? EventId, int? SurveyOccurrenceId, int? PersonId)
 {
+    /// <summary>
+    /// Whether the link's own values name a response: an event or an occurrence. Without them nothing is loaded and a
+    /// save adds a new response, so a link never shows or overwrites answers someone else gave.
+    /// </summary>
+    public bool NamesAResponse => EventId is not null || SurveyOccurrenceId is not null;
+
     /// <summary>
     /// The name saves of this lookup are serialized under: exactly the values the lookup filters by, so two lookups
     /// that find the same response always share it. The person counts only with an event, as in the lookup.

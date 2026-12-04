@@ -92,7 +92,7 @@ Reproducing them is the safe default; each fix changes what a host sees. Recomme
 | # | Quirk | Effect | Recommendation |
 |---|-------|--------|----------------|
 | Q1 | Encrypted query is lower-cased as a whole | `surveyOccurrenceId` key never matches (always null for ERS); `familyinfo` values arrive lower-cased | Keep key matching case-insensitive (so occurrence works) but **keep the value lower-casing** only if ERS has no occurrence surveys; confirm with ERS |
-| Q2 | Existing-answer lookup without `eid` and without occurrence matches **any** response of the survey and application | Two respondents of a survey with no event share (and overwrite) one response | Keep for v1; log every such lookup; fix with the launch plan |
+| Q2 | Existing-answer lookup without `eid` and without occurrence matches **any** response of the survey and application | Two respondents of a survey with no event share (and overwrite) one response; a link with no values shows someone else's answers | **Fixed** (decided 2026-12-03): a lookup finds a response only when the link names an event or an occurrence (`SurveyResponseLookup.NamesAResponse`); otherwise nothing is loaded and a save adds a new response. Every such opening is still logged (EventId 3212). `surveyResponseId` in the link stays unused: the links need no sign-in, so it would let anyone read any response by its number |
 | Q3 | `Region Drop Down` is not in the view's `switch` | Legacy draws "(Region Drop Down) : TBD" | Draw it properly (the MIS list already exists in the controller); harmless improvement |
 | Q4 | Double submit creates two responses | Duplicate rows, two callbacks | Fix: lock the lookup key in the save transaction (see below) |
 | Q5 | No server-side validation of required / regex | Server accepts anything the client sends | Validate structure (question in survey, response in question, sizes) always; required/regex in **log-only** mode first, enforce after a clean cycle |
@@ -306,7 +306,7 @@ flowchart TD
     PID -->|no| U["UserId = uid<br/>RoleId = rid"]
     MP --> APP["ApplicationId = aid<br/>else configured default"]
     U --> APP
-    APP --> LK["Find existing response<br/>legacy lookup rules, Q2"]
+    APP --> LK["Find existing response<br/>only one the link names: event or occurrence (Q2 fixed)"]
     LK --> OPT["MIS options for<br/>external drop-downs"]
     OPT --> PF["Prefill from familyinfo<br/>when survey is listed"]
     PF --> ROW["Insert dbo.SurveyLaunch<br/>Source = LegacyUrl, ExpiresAt"]
@@ -355,7 +355,7 @@ flowchart TD
 ```
 
 1. MIS calls (none expected at save) happen before the Unit of Work (`HttpServiceBase` refuses to send inside one).
-2. In one transaction: lock the lookup key (`sp_getapplock` on survey + application + event + occurrence + person, fixing Q4); find the existing response with the legacy rules (Q2); insert or update `dbo.SurveyResponse`; upsert answers by `QuestionId` (none deleted, as legacy); write the completion outbox row (non-occurrence only); commit.
+2. In one transaction: lock the lookup key (`sp_getapplock` on survey + application + event + occurrence + person, fixing Q4); find the existing response the link names (event, and person when given, or occurrence; none without them, Q2 fixed); insert or update `dbo.SurveyResponse`; upsert answers by `QuestionId` (none deleted, as legacy); write the completion outbox row (non-occurrence only); commit.
 3. After commit, try the callback once inline with a short timeout so the host sees *Completed* when the user closes the dialog, as today; on failure the outbox hosted service retries with backoff. The body is serialized with explicit PascalCase names and UTC `CompletionDate`, matching Newtonsoft's output.
 
 ### Configuration
@@ -560,13 +560,13 @@ Built on 2026-11-30 (branch `vpatel/gssv2` in gss-api, working tree of gss-ui, n
 | Endpoints | `LegacySurveyEntryController` | `POST /api/v1/survey-launches/legacy`, `GET .../legacy/{launchId}/form`, `PUT .../legacy/{launchId}/response`, `GET .../legacy/{launchId}/assets/{assetId}`; anonymous, 404 while `LegacySurveyEntry:Enabled` is false, rate policy `legacy-entry` on the POST |
 | Opening | `LegacySurveyEntryService` | Link to launch: parse or decrypt, position holder and role from MIS, application default, prefill from `familyinfo`, log 3210 per application; form, save and images through `SurveyLaunchService` with `LegacyUrl` access only |
 | Link parsing | `LegacySurveyQuery` | Plain query with MVC binding rules; ERS cipher (IV + AES-CBC, Base64), lower-cased, keys case-insensitive (Q1 keeps value lower-casing, reads `surveyOccurrenceId`) |
-| Form and save (shared) | `SurveyLaunchService`, `SurveyLaunchAccess` | Legacy lookup (Q2 kept, logged), `sp_getapplock` per lookup (Q4 fixed), context from the launch only (Q6 fixed), structural checks, required checks log-only (Q5), anonymous Yes/Optional, stored prefill; serves only the launches the caller's access allows |
+| Form and save (shared) | `SurveyLaunchService`, `SurveyLaunchAccess` | Lookup only by the link's event or occurrence (Q2 fixed, still logged), `sp_getapplock` per lookup (Q4 fixed), context from the launch only (Q6 fixed), structural checks, required checks log-only (Q5), anonymous Yes/Optional, stored prefill; serves only the launches the caller's access allows |
 | MIS drop downs | `SurveyExternalOptionsService` | Region, Center, Zone (position's assigned entities walked down), KathaSevak (role holders), Pujya Saint (person list, cached) |
 | Callbacks | `SurveyCompletionService`, `SurveyCallbackService`, `SurveyCompletionOutboxHostedService` | Old `EventSurveyCompletion` body; one inline attempt, then retries (30 s doubling to 1 h, `MaxAttempts`); occurrence surveys send none |
 | Settings | `LegacySurveyEntry`, `SurveyDropDowns`, `SurveyCallbacks` | Key and callback headers through the environment only |
 | gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `HostedSurveyComponent`, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count), view-only, anonymity, re-open on expiry, `_redirects`/`_headers`, mock backend for the endpoints (mock-data dev server), `npm run start:host-demo` against the local gss-api |
 | Demo host | `~/Projects/gss-new/gss-host` | EMS and ERS legacy links (built as their code builds them), new iframe, `<gss-survey>`, planned launch ticket |
-| Survey Hosting | gss-ui `/surveys/hosting` (ASM `SURHOST`) | The same ways inside gss-ui, in every environment: EMS and ERS links (pasted, or built with a key the person types), iframe, in-page, `<gss-survey>`, planned launch ticket. A read-only sample: every legacy link opens View only (a pasted ERS link is decrypted with the typed key and made View only), so it shows a survey with its saved answers and never saves; the other ways are previews |
+| Survey Hosting | gss-ui `/surveys/hosting` (ASM `SURHOST`) | The same ways inside gss-ui, in every environment: EMS and ERS links (pasted, or built with a key the person types), iframe, in-page, `<gss-survey>`, planned launch ticket. A read-only sample: every legacy link is View only (a pasted ERS link is decrypted with the typed key and made View only), and the popup opens it as a preview: the saved answers of the response the link names, answers checked on Submit, the thank-you page, nothing sent (gss-api refuses a save on a View launch anyway); the other ways are previews too |
 | Tests | gss-api, gss-ui | Integration (EMS link save, update and callback; ERS decrypt, view-only, bad input; host down, entry off), parser with ERS's exact encryption code, `familyinfo` value types, payload, delivery, launch access by source and user, save lock name per lookup, save validator (null answers, repeats, sizes); gss-ui page, serializer, codecs, mock handler |
 
 Not built yet: parity fixtures from legacy on QA (Step 0 and 5), server-side enforcement of required and regex answers (Q5), reorderable lists (the renderer shows options in their stored order), the `ems` look beyond a smaller font, and the launch-ticket host endpoints.

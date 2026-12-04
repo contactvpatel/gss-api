@@ -14,6 +14,16 @@ public class SurveyResponseLockNameTests
     private static readonly Guid App = Guid.Parse("E4E2E4C7-856E-4881-8C1C-4F90CB01DEDA");
 
     [Fact]
+    public void OnlyAnEventOrAnOccurrence_NamesAResponse()
+    {
+        new SurveyResponseLookup(7, App, null, null, null).NamesAResponse.Should().BeFalse();
+        // A person alone names nothing: the lookup uses it only with an event.
+        new SurveyResponseLookup(7, App, null, null, 11).NamesAResponse.Should().BeFalse();
+        new SurveyResponseLookup(7, App, 5, null, null).NamesAResponse.Should().BeTrue();
+        new SurveyResponseLookup(7, App, null, 3, null).NamesAResponse.Should().BeTrue();
+    }
+
+    [Fact]
     public void WithoutAnEvent_ThePersonIsIgnored_AsTheLookupIgnoresIt()
     {
         new SurveyResponseLookup(7, App, null, null, 11).LockName()

@@ -99,6 +99,42 @@ public class LegacySurveyEntryApiIntegrationTests(WebAppFactory factory) : ApiIn
     }
 
     [Fact]
+    public async Task LinkWithoutEventOrOccurrence_LoadsNoSavedResponse_AndASaveAddsItsOwn()
+    {
+        var seed = await ArrangeAsync();
+        using var host = CreateLegacyHost(new RecordingHook());
+        using var anonymous = host.CreateClient();
+
+        // Someone answered for event 55.
+        var first = await OpenAsync(anonymous, seed.SurveyId, "plain", "eid=55&uid=11");
+        var saved = await SaveAsync(anonymous, first.LaunchId, new SaveSurveyLaunchResponseDto
+        {
+            Answers = [new() { QuestionId = seed.Name, Value = "Asha" }]
+        });
+
+        // A link naming no event or occurrence shows none of it, in either mode (the old page showed that response).
+        foreach (string query in new[] { "eid=&uid=12&surveyOccurrenceId=", "eid=&uid=12&isViewOnlyMode=true", "uid=12&prid=11" })
+        {
+            var form = await OpenAsync(anonymous, seed.SurveyId, "plain", query);
+            form.SurveyResponseId.Should().BeNull(query);
+            form.Answers.Should().BeEmpty(query);
+        }
+
+        // Its save adds a response of its own and leaves the other one alone.
+        var unnamed = await OpenAsync(anonymous, seed.SurveyId, "plain", "eid=&uid=12");
+        var added = await SaveAsync(anonymous, unnamed.LaunchId, new SaveSurveyLaunchResponseDto
+        {
+            Answers = [new() { QuestionId = seed.Name, Value = "Bhavin" }]
+        });
+        added.Created.Should().BeTrue();
+        added.SurveyResponseId.Should().NotBe(saved.SurveyResponseId);
+        (await AnswersAsync(saved.SurveyResponseId)).Should().Be($"{seed.Name}:null:Asha");
+
+        // The event's own link still finds its response.
+        (await OpenAsync(anonymous, seed.SurveyId, "plain", "eid=55&uid=11")).SurveyResponseId.Should().Be(saved.SurveyResponseId);
+    }
+
+    [Fact]
     public async Task ErsLink_IsDecrypted_ViewOnlyRefusesSaves_AndBadInputIsRefused()
     {
         var seed = await ArrangeAsync();
@@ -168,7 +204,9 @@ public class LegacySurveyEntryApiIntegrationTests(WebAppFactory factory) : ApiIn
             FROM [dbo].[SurveyCompletionOutbox]
             """)).Should().Be("1|pending|later");
 
-        using var off = CreateHost(Factory);
+        // Off explicitly: appsettings.json may turn the entry on for local runs.
+        using var off = CreateHost(Factory).WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["LegacySurveyEntry:Enabled"] = "false" })));
         using var offClient = off.CreateClient();
         await ExpectAsync(offClient, HttpMethod.Post, "/api/v1/survey-launches/legacy",
             new CreateLegacySurveyLaunchDto { SurveyId = seed.SurveyId, Format = "plain", Query = "uid=1" }, HttpStatusCode.NotFound, "Survey");

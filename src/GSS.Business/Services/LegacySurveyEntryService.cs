@@ -87,7 +87,7 @@ public partial class LegacySurveyEntryService(
 
         if (context.EventId is null && context.SurveyOccurrenceId is null)
         {
-            // Q2: such a lookup matches any response of the survey and application, as it always did.
+            // Q2 dropped: the old page showed any response of the survey here; now nothing is loaded and a save adds one.
             LogLookupWithoutEvent(dto.SurveyId, applicationId);
         }
 
@@ -190,7 +190,7 @@ public partial class LegacySurveyEntryService(
     private partial void LogUnreadableLink(int surveyId);
 
     [LoggerMessage(EventId = 3212, Level = LogLevel.Information,
-        Message = "Survey {SurveyId} opened for application {ApplicationId} without an event or occurrence: any response of the survey matches")]
+        Message = "Survey {SurveyId} opened for application {ApplicationId} without an event or occurrence: no saved response is loaded, and a save adds a new one")]
     private partial void LogLookupWithoutEvent(int surveyId, Guid applicationId);
 
     [LoggerMessage(EventId = 3216, Level = LogLevel.Warning, Message = "The familyinfo of a link to survey {SurveyId} is not a JSON object; nothing is prefilled")]

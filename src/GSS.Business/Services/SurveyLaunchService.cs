@@ -112,7 +112,7 @@ public partial class SurveyLaunchService(
         {
             DateTime now = timeProvider.GetUtcNow().UtcDateTime;
             await responseRepository.LockAsync(lookup, ct).ConfigureAwait(false);
-            var existing = await responseRepository.FindAsync(lookup, ct).ConfigureAwait(false);
+            var existing = await FindExistingAsync(lookup, ct).ConfigureAwait(false);
             bool created = existing is null;
             SurveyResponseRecord response;
             List<SurveyResponseAnswerRecord> answers = [];
@@ -250,7 +250,7 @@ public partial class SurveyLaunchService(
     private async Task<Result<SurveyLaunchFormDto>> BuildFormAsync(
         SurveyLaunchRecord launch, SurveyRenderDto survey, CancellationToken cancellationToken)
     {
-        var existing = await responseRepository.FindAsync(Lookup(launch), cancellationToken).ConfigureAwait(false);
+        var existing = await FindExistingAsync(Lookup(launch), cancellationToken).ConfigureAwait(false);
         var saved = existing is null
             ? []
             : await responseRepository.GetAnswersAsync(existing.SurveyResponseId, cancellationToken).ConfigureAwait(false);
@@ -334,6 +334,17 @@ public partial class SurveyLaunchService(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The response the launch shows and updates: only one its own values name (an event or an occurrence), never the
+    /// first response anyone gave the survey.
+    /// </summary>
+    private async Task<SurveyResponseRecord?> FindExistingAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken)
+    {
+        return lookup.NamesAResponse
+            ? await responseRepository.FindAsync(lookup, cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     private static SurveyResponseLookup Lookup(SurveyLaunchRecord launch)
