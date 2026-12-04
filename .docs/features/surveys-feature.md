@@ -43,7 +43,7 @@ The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns adde
 
 | Table | Use |
 | --- | --- |
-| `Survey` | Basic information. `IsActive = 0` for a new survey. `ShowSectionsAsSteps bit NOT NULL DEFAULT 0` (new): 1 shows one section at a time with Back and Next, 0 every section on one page. |
+| `Survey` | Basic information. `IsActive = 0` for a new survey. `ShowSectionsAsSteps bit NOT NULL DEFAULT 0` (new): 1 shows one section at a time with Back (from the second section) and Next, 0 every section on one page. |
 | `SurveyTemplate` | A question on a survey: `IsMandatory`, `Remarks` (`varchar(250)`), `SectionId`, `QuestionOrder`, and `LayoutRow int NULL` (new). |
 | `SurveyTemplateRegularExpression` | A validation of a survey question: expression and message. |
 | `Code`, `CodeGroup` | Picker values, matched by group name. |
@@ -161,7 +161,7 @@ Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `Sec
 
 Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Consecutive questions share a row, up to three, when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the legacy app cannot produce a row wider than three.
 
-Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job. So is `ShowSectionsAsSteps`: each section (the questions without one form their own) is a step, in the order the sections appear, and the client shows one at a time with Back and Next.
+Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job. So is `ShowSectionsAsSteps`: each section (the questions without one form their own) is a step, in the order the sections appear, and the client shows one at a time with Back and Next (GSS UI shows no Back on the first step).
 
 ### Field Rules
 
