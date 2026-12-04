@@ -93,6 +93,7 @@ A theme and a survey's overrides are both flat JSON objects of setting name to v
 | `background.imageAssetId`, `header.imageAssetId`, `header.logoAssetId` | An uploaded image's ID, or `null` for none |
 | `header.layout` | `banner`, `cover` or `plain` |
 | `header.align` | `left` or `center` |
+| `header.logoPosition` | `above` (over the survey's name), `beside` (before the name) or `right` (at the far side of the name) |
 | `font.family` | `Inter`, `Ovo`, `Noto Serif` or `Mukta` |
 | `font.size.heading` | 20 to 40 |
 | `font.size.question` | 14 to 22 |
