@@ -163,6 +163,65 @@ public class SsoControllerTests
         _mockSsoService.Verify(s => s.RenewTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>The new refresh token goes where script cannot read it, and only there.</summary>
+    [Fact]
+    public async Task RenewToken_PutsTheNewRefreshTokenInAnHttpOnlyCookie_NotInTheBody()
+    {
+        SetupRenewal("old-refresh", "new-refresh");
+
+        var result = await _controller.RenewToken(new SsoRenewTokenRequest { RefreshToken = "old-refresh" }, CancellationToken.None);
+
+        var response = (Response<SsoAuthResponse>)((OkObjectResult)result.Result!).Value!;
+        response.Data!.RefreshToken.Should().BeNull();
+        string cookie = _controller.HttpContext.Response.Headers.SetCookie.ToString();
+        cookie.Should().StartWith($"{SsoController.RefreshCookieName}=new-refresh;");
+        cookie.ToLowerInvariant().Should().ContainAll("httponly", "secure", "samesite=strict", "path=/api/v1/sso")
+            .And.NotContain("expires=", "it ends with the browser session");
+    }
+
+    [Fact]
+    public async Task RenewToken_WithoutABodyToken_UsesTheCookie()
+    {
+        SetupRenewal("cookie-refresh", "new-refresh");
+        _controller.HttpContext.Request.Headers.Cookie = $"{SsoController.RefreshCookieName}=cookie-refresh";
+
+        var result = await _controller.RenewToken(new SsoRenewTokenRequest(), CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    /// <summary>The body carries the token of a sign-in just made; an older session's cookie must not win.</summary>
+    [Fact]
+    public async Task RenewToken_BodyTokenWinsOverTheCookie()
+    {
+        SetupRenewal("body-refresh", "new-refresh");
+        _controller.HttpContext.Request.Headers.Cookie = $"{SsoController.RefreshCookieName}=cookie-refresh";
+
+        var result = await _controller.RenewToken(new SsoRenewTokenRequest { RefreshToken = "body-refresh" }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task RenewToken_NoRefreshTokenAnywhere_Returns401WithoutCallingSso()
+    {
+        SetBearer(AccessToken());
+
+        var result = await _controller.RenewToken(new SsoRenewTokenRequest(), CancellationToken.None);
+
+        result.Result.Should().BeOfType<UnauthorizedObjectResult>();
+        _mockSsoService.Verify(s => s.RenewTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void SetupRenewal(string sent, string returned)
+    {
+        string accessToken = AccessToken();
+        SetBearer(accessToken);
+        _mockSsoService
+            .Setup(s => s.RenewTokenAsync(accessToken, sent, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SsoAuthResponse { AccessToken = "new-access", RefreshToken = returned });
+    }
+
     #endregion
 
     #region Logout Tests
@@ -230,6 +289,46 @@ public class SsoControllerTests
         UnauthorizedObjectResult? unauthorizedResult = result.Result as UnauthorizedObjectResult;
         Response<bool>? response = unauthorizedResult!.Value as Response<bool>;
         response!.Succeeded.Should().BeFalse();
+    }
+
+    /// <summary>Cleared whatever SSO answers: the browser is signing out either way.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Logout_DeletesTheRefreshCookie(bool loggedOut)
+    {
+        SetBearer("valid-token");
+        _mockUserContext.Setup(u => u.GetToken()).Returns("valid-token");
+        _mockSsoService
+            .Setup(s => s.LogoutAsync("valid-token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(loggedOut);
+
+        await _controller.Logout(CancellationToken.None);
+
+        _controller.HttpContext.Response.Headers.SetCookie.ToString().Should()
+            .StartWith($"{SsoController.RefreshCookieName}=;")
+            .And.Contain("expires=Thu, 01 Jan 1970");
+    }
+
+    /// <summary>An expired token is refused by authentication, but its sign-out must still end the cookie.</summary>
+    [Fact]
+    public async Task Logout_RefusedToken_StillDeletesTheRefreshCookie()
+    {
+        SetBearer("expired-token");
+
+        await _controller.Logout(CancellationToken.None);
+
+        _controller.HttpContext.Response.Headers.SetCookie.ToString().Should()
+            .StartWith($"{SsoController.RefreshCookieName}=;");
+    }
+
+    /// <summary>Another site can post here, but cannot add the header without a preflight CORS refuses.</summary>
+    [Fact]
+    public async Task Logout_WithoutBearerHeader_LeavesTheRefreshCookie()
+    {
+        await _controller.Logout(CancellationToken.None);
+
+        _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
     }
 
     #endregion

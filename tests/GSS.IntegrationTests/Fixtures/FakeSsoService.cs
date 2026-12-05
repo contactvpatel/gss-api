@@ -13,6 +13,9 @@ public sealed class FakeSsoService : ISsoService
     /// <summary>pid claim of test tokens.</summary>
     public const string TestUserId = "900001";
 
+    /// <summary>The application the tokens are issued to; the factory configures GSS with it.</summary>
+    public const string ApplicationId = "98b29920-f543-48e1-83d0-afe545548dff";
+
     /// <summary>Token SSO accepts.</summary>
     public static readonly string ValidToken = CreateToken("valid");
 
@@ -72,6 +75,7 @@ public sealed class FakeSsoService : ISsoService
             Claims = new Dictionary<string, object>
             {
                 [JwtTokenHelper.ClaimTypeUserId] = TestUserId,
+                [JwtTokenHelper.ClaimTypeApplicationId] = ApplicationId,
                 [JwtRegisteredClaimNames.Jti] = tokenId
             },
             NotBefore = expires.AddHours(-2),

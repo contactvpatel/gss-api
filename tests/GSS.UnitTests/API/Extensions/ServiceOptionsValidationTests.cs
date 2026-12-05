@@ -131,6 +131,28 @@ public class ServiceOptionsValidationTests
         act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.ValidateToken*relative*");
     }
 
+    /// <summary>A missing or placeholder ID would reject every token at run time, so startup fails instead.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("set-via-environment")]
+    public void SsoApplicationId_MissingOrNotAGuid_FailsNamingTheKey(string? value)
+    {
+        var settings = ValidSettings();
+        if (value is null)
+        {
+            settings.Remove("SsoService:ApplicationId");
+        }
+        else
+        {
+            settings["SsoService:ApplicationId"] = value;
+        }
+
+        Action act = () => Resolve<SsoServiceOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*ApplicationId*");
+    }
+
     [Fact]
     public void MisEndpoint_LeadingSlash_Fails()
     {
@@ -219,6 +241,7 @@ public class ServiceOptionsValidationTests
         return new Dictionary<string, string?>
         {
             ["SsoService:Url"] = "https://sso.example.com/api/",
+            ["SsoService:ApplicationId"] = "98b29920-f543-48e1-83d0-afe545548dff",
             ["SsoService:Endpoint:ValidateToken"] = "user/validate/token",
             ["SsoService:Endpoint:RenewToken"] = "user/renewtoken",
             ["SsoService:Endpoint:Logout"] = "user/logout",

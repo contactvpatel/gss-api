@@ -66,6 +66,7 @@ public class WebAppFactory : WebApplicationFactory<Program>
             ["ApiPipeline:ForwardedHeaders:ClearDefaultProxies"] = "true",
             // External service URLs (mocked by FakeSsoService; still validated at startup)
             ["SsoService:Url"] = "https://sso.internal.example.com",
+            ["SsoService:ApplicationId"] = FakeSsoService.ApplicationId,
             ["MisService:Url"] = "https://mis.internal.example.com",
             ["AsmService:Url"] = "https://asm.internal.example.com",
         };

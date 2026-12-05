@@ -327,7 +327,7 @@ Layer 3: CSP (Browser-Side)
       "AllowedOrigins": [ "https://your-production-domain.com", "https://www.your-production-domain.com" ],
       "AllowedMethods": [ "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS" ],
       "AllowedHeaders": [ "*" ],
-      "AllowCredentials": false,
+      "AllowCredentials": true,
       "PreflightMaxAge": "01:00:00"
     }
     // 3. CSP and the other security headers - ApiPipeline.NET defaults, no section needed

@@ -6,6 +6,7 @@ using GSS.Api.Authentication;
 using GSS.Core.Exceptions;
 using GSS.Infrastructure.Services.Internal;
 using GSS.UnitTests.Common;
+using GSS.Util.Models;
 using GSS.Util.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -22,7 +23,35 @@ namespace GSS.UnitTests.API.Authentication;
 [Trait("Category", TestCategories.Unit)]
 public class SsoAuthenticationHandlerTests
 {
+    private const string ApplicationId = "98b29920-f543-48e1-83d0-afe545548dff";
+
     private readonly Mock<ISsoService> _mockSsoService = new();
+
+    /// <summary>A token SSO issued to another application is not a GSS credential, however valid SSO finds it.</summary>
+    [Theory]
+    [InlineData("11111111-1111-1111-1111-111111111111")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task Authenticate_TokenOfAnotherApplication_FailsWithoutCallingSso(string? applicationId)
+    {
+        SetupSso(true);
+        (var handler, var context) = await CreateHandlerAsync($"Bearer {CreateToken("42", applicationId: applicationId)}");
+
+        var result = await handler.AuthenticateAsync();
+
+        result.Failure!.Message.Should().Be("Token was issued to another application");
+        context.Items.Should().BeEmpty();
+        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Authenticate_ApplicationIdInAnotherCase_Succeeds()
+    {
+        SetupSso(true);
+        (var handler, _) = await CreateHandlerAsync($"Bearer {CreateToken("42", applicationId: ApplicationId.ToUpperInvariant())}");
+
+        (await handler.AuthenticateAsync()).Succeeded.Should().BeTrue();
+    }
 
     [Fact]
     public async Task Authenticate_NoAuthorizationHeader_ReturnsNoResult()
@@ -423,7 +452,8 @@ public class SsoAuthenticationHandlerTests
         options.Setup(o => o.Get(It.IsAny<string>())).Returns(new AuthenticationSchemeOptions { TimeProvider = timeProvider });
 
         SsoAuthenticationHandler handler = new(
-            options.Object, loggerFactory ?? NullLoggerFactory.Instance, UrlEncoder.Default, _mockSsoService.Object);
+            options.Object, loggerFactory ?? NullLoggerFactory.Instance, UrlEncoder.Default, _mockSsoService.Object,
+            Options.Create(new SsoServiceOptions { ApplicationId = ApplicationId }));
 
         DefaultHttpContext context = new();
         context.Response.Body = new MemoryStream();
@@ -454,11 +484,17 @@ public class SsoAuthenticationHandlerTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static string CreateToken(string userId, DateTime? expires = null)
+    private static string CreateToken(string userId, DateTime? expires = null, string? applicationId = ApplicationId)
     {
         var expiry = expires ?? DateTime.UtcNow.AddHours(1);
+        Dictionary<string, object> claims = new() { [JwtTokenHelper.ClaimTypeUserId] = userId };
+        if (applicationId != null)
+        {
+            claims[JwtTokenHelper.ClaimTypeApplicationId] = applicationId;
+        }
+
         return TestJwt.CreateWithFakeSignature(
-            new Dictionary<string, object> { [JwtTokenHelper.ClaimTypeUserId] = userId },
+            claims,
             expires: expiry,
             notBefore: expiry.AddHours(-2),
             issuer: "test",

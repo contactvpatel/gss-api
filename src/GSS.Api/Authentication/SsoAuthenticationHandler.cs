@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using GSS.Api.Helpers;
 using GSS.Api.Models;
 using GSS.Core.Exceptions;
+using GSS.Util.Models;
 using GSS.Util.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
@@ -21,7 +22,8 @@ public sealed class SsoAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
-    ISsoService ssoService) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
+    ISsoService ssoService,
+    IOptions<SsoServiceOptions> ssoOptions) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
 {
     private const string MissingTokenReason = "Token is missing or invalid";
     private const string SsoUnavailableMessage = "The authentication service is temporarily unavailable. Please try again later.";
@@ -66,6 +68,13 @@ public sealed class SsoAuthenticationHandler(
         if (!int.TryParse(userId, NumberStyles.None, CultureInfo.InvariantCulture, out _))
         {
             return Fail("Invalid token format");
+        }
+
+        // SSO issues tokens to every BAPS application and its validation does not say which one a token is for.
+        string? applicationId = JwtTokenHelper.GetClaimValue(jwtToken, JwtTokenHelper.ClaimTypeApplicationId);
+        if (!string.Equals(applicationId, ssoOptions.Value.ApplicationId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Fail("Token was issued to another application");
         }
 
         var ssoFailure = await ValidateWithSsoAsync(token, expiresAt.Value);

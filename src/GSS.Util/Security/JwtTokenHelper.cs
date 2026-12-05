@@ -15,6 +15,9 @@ public static class JwtTokenHelper
     /// <summary>User ID (person ID) claim.</summary>
     public const string ClaimTypeUserId = "pid";
 
+    /// <summary>Claim naming the application SSO issued the token to.</summary>
+    public const string ClaimTypeApplicationId = "aid";
+
     /// <summary>Expiry claim (Unix seconds).</summary>
     public const string ClaimTypeExpiration = "exp";
 

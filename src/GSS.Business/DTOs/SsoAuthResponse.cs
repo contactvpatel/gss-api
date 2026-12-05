@@ -14,9 +14,9 @@ public sealed record SsoAuthResponse
     public required string AccessToken { get; init; }
 
     /// <summary>
-    /// New refresh token.
+    /// New refresh token. Not in the response body: it is set as an HttpOnly cookie.
     /// </summary>
-    public required string RefreshToken { get; init; }
+    public string? RefreshToken { get; init; }
 
     /// <summary>
     /// Additional authentication information from SSO (JSON string).

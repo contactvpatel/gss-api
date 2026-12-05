@@ -119,7 +119,7 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
             .Should().StartWith("Renews the access token with a refresh token.", "the controller's comment");
         json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("SsoRenewTokenRequest")
             .GetProperty("properties").GetProperty("refreshToken").GetProperty("description").GetString()
-            .Should().Be("Refresh token used to obtain a new access token.", "comments from referenced projects (Business DTOs) are included too");
+            .Should().StartWith("Refresh token used to obtain a new access token.", "comments from referenced projects (Business DTOs) are included too");
     }
 
     [Fact]

@@ -182,6 +182,7 @@ services:
       # External services: no usable default exists (the URLs must be public HTTPS and the app credentials are secrets),
       # so set them in .env (see .env.example); compose stops with the key's name when one is missing.
       SsoService__Url: ${SsoService__Url:?set SsoService__Url in .env}
+      SsoService__ApplicationId: ${SsoService__ApplicationId:?set SsoService__ApplicationId in .env}
       MisService__Url: ${MisService__Url:?set MisService__Url in .env}
       AsmService__Url: ${AsmService__Url:?set AsmService__Url in .env}
       MisService__Headers__AuthAppId: ${MisService__Headers__AuthAppId:?set MisService__Headers__AuthAppId in .env}
