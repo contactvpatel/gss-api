@@ -213,6 +213,33 @@ public class LegacySurveyEntryApiIntegrationTests(WebAppFactory factory) : ApiIn
         await ExpectAsync(offClient, HttpMethod.Get, $"/api/v1/survey-launches/legacy/{form.LaunchId}/form", null, HttpStatusCode.NotFound, "not found");
     }
 
+    [Fact]
+    public async Task AnswerThatFailsItsPattern_IsRefused_AndNothingIsSaved()
+    {
+        var seed = await ArrangeAsync();
+        int expression = await InsertAsync(
+            "INSERT INTO [dbo].[RegularExpression] ([Name], [Pattern], [ValidationMessage], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES (N'Letters', N'^[A-Za-z]+$', N'Letters only.', 0, 1, 1)");
+        await InsertAsync($"""
+            INSERT INTO [dbo].[SurveyTemplateRegularExpression]
+                ([SurveyTemplateId], [RegularExpressionId], [ValidationMessage], [IsDeleted], [CreatedBy], [LastUpdatedBy])
+            SELECT [SurveyTemplateId], {expression}, N'Use letters only.', 0, 1, 1
+            FROM [dbo].[SurveyTemplate] WHERE [SurveyId] = {seed.SurveyId} AND [QuestionId] = {seed.Name}
+            """);
+        using var host = CreateLegacyHost(new RecordingHook());
+        using var anonymous = host.CreateClient();
+        var form = await OpenAsync(anonymous, seed.SurveyId, "plain", "eid=55&uid=11");
+
+        await ExpectAsync(anonymous, HttpMethod.Put, $"/api/v1/survey-launches/legacy/{form.LaunchId}/response",
+            new SaveSurveyLaunchResponseDto { Answers = [new() { QuestionId = seed.Name, Value = "R2D2" }] },
+            HttpStatusCode.BadRequest, "Use letters only.");
+        (await ScalarAsync<int>($"SELECT COUNT(*) FROM [dbo].[SurveyResponse] WHERE [SurveyId] = {seed.SurveyId}")).Should().Be(0);
+
+        await SaveAsync(anonymous, form.LaunchId, new SaveSurveyLaunchResponseDto
+        {
+            Answers = [new() { QuestionId = seed.Name, Value = "Ravi" }]
+        });
+    }
+
     private WebApplicationFactory<GSS.Api.Program> CreateLegacyHost(RecordingHook hook)
     {
         return CreateHost(Factory).WithWebHostBuilder(builder =>

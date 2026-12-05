@@ -95,7 +95,7 @@ Reproducing them is the safe default; each fix changes what a host sees. Recomme
 | Q2 | Existing-answer lookup without `eid` and without occurrence matches **any** response of the survey and application | Two respondents of a survey with no event share (and overwrite) one response; a link with no values shows someone else's answers | **Fixed** (decided 2026-12-03): a lookup finds a response only when the link names an event or an occurrence (`SurveyResponseLookup.NamesAResponse`); otherwise nothing is loaded and a save adds a new response. Every such opening is still logged (EventId 3212). `surveyResponseId` in the link stays unused: the links need no sign-in, so it would let anyone read any response by its number |
 | Q3 | `Region Drop Down` is not in the view's `switch` | Legacy draws "(Region Drop Down) : TBD" | Draw it properly (the MIS list already exists in the controller); harmless improvement |
 | Q4 | Double submit creates two responses | Duplicate rows, two callbacks | Fix: lock the lookup key in the save transaction (see below) |
-| Q5 | No server-side validation of required / regex | Server accepts anything the client sends | Validate structure (question in survey, response in question, sizes) always; required/regex in **log-only** mode first, enforce after a clean cycle |
+| Q5 | No server-side validation of required / regex | Server accepts anything the client sends | Validate structure (question in survey, response in question, sizes) always. **Regex enforced** (2026-12-05): a typed answer that fails a pattern of its question refuses the whole save (400, with the pattern's message); a pattern that does not compile is skipped, and one that cannot be matched within 250 ms counts as failed. Required stays **log-only** |
 | Q6 | Save trusts the posted `SurveyResponseId` and context hidden fields | Anyone can overwrite another response of the same survey | Fix: context and response id come from the server-side entry row, never from the save body |
 | Q7 | Survey state (published, schedule window, deleted) is not checked | A host can open a closed survey | Keep (hosts decide windows today); log |
 
@@ -335,7 +335,7 @@ flowchart TD
     L -->|no| X1(["404: page re-mints<br/>from captured query"])
     L -->|yes| V{"Mode = View?"}
     V -->|yes| X2(["Refused: read-only"])
-    V -->|no| C["Structural checks<br/>required and regex log-only, Q5"]
+    V -->|no| C["Structural checks<br/>regex enforced, required log-only, Q5"]
     C --> T["Begin transaction"]
     T --> AL["sp_getapplock on survey, app,<br/>event, occurrence, person, Q4"]
     AL --> LK{"Existing response?<br/>server lookup, Q6"}

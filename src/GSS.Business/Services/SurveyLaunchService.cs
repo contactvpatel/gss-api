@@ -331,6 +331,11 @@ public partial class SurveyLaunchService(
             {
                 return $"Option {responseId} is not a choice of question {answer.QuestionId}.";
             }
+
+            if (SurveyAnswerPatterns.Check(question, answer.Value) is { } message)
+            {
+                return $"Question {answer.QuestionId}: {message}";
+            }
         }
 
         return null;
