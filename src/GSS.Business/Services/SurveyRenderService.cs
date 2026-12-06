@@ -53,6 +53,7 @@ public class SurveyRenderService(
             Name = survey.Value.Name,
             Description = survey.Value.Description,
             ShowSectionsAsSteps = survey.Value.ShowSectionsAsSteps,
+            ShowQuestionsSideBySide = survey.Value.ShowQuestionsSideBySide,
             Questions = questions.Value,
             Sections = [.. sections
                 .OrderBy(s => s.SectionId)

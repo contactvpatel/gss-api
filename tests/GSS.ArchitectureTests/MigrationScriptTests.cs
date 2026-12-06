@@ -48,6 +48,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261130-090000-GSS-013-Survey-Design-Versions.sql", "687ce6209f06ec60e690ec281d8fbbb26e841e84891d75d300f5885d46905adf"),
         // Legacy survey entry: dbo.SurveyLaunch (respondent context) and dbo.SurveyCompletionOutbox (host callbacks).
         ("Migrations.20261130-120000-GSS-014-Survey-Launch-And-Completion-Outbox.sql", "4d3cbabbbfa821ba17bc54259778b5a20045772204e02f6b42c5231da1561e2e"),
+        // A survey can show each question beside its answer: Survey.ShowQuestionsSideBySide, default 0.
+        ("Migrations.20261206-140000-GSS-015-Survey-ShowQuestionsSideBySide.sql", "ff29a22f4501fa3b136dc3df49870647bb7f522ea163786f676b3db83188f9a0"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

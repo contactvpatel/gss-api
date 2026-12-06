@@ -32,7 +32,8 @@ public class SurveyRenderServiceTests
                 SurveyId = SurveyId,
                 Name = "Sabha report",
                 Description = "Weekly",
-                ShowSectionsAsSteps = true
+                ShowSectionsAsSteps = true,
+                ShowQuestionsSideBySide = true
             }));
         _surveys.Setup(s => s.GetLookupsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SurveyLookupsDto
         {
@@ -111,8 +112,8 @@ public class SurveyRenderServiceTests
     {
         var render = (await _service.GetAsync(SurveyId)).Value;
 
-        (render.SurveyId, render.Name, render.Description, render.ShowSectionsAsSteps)
-            .Should().Be((SurveyId, "Sabha report", "Weekly", true));
+        (render.SurveyId, render.Name, render.Description, render.ShowSectionsAsSteps, render.ShowQuestionsSideBySide)
+            .Should().Be((SurveyId, "Sabha report", "Weekly", true, true));
         render.Questions.Select(q => q.SurveyTemplateId).Should().Equal(1, 2, 3, 4);
         render.Sections.Select(s => (s.SectionId, s.Name, s.Description))
             .Should().Equal((4, "Venue", (string?)null), (7, "Attendance", "Who came"));

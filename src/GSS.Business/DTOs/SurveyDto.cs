@@ -44,6 +44,9 @@ public sealed record SurveyDto
     /// <summary>True when the survey shows one section at a time, with Back and Next; false when it shows every section on one page.</summary>
     public bool ShowSectionsAsSteps { get; init; }
 
+    /// <summary>True when every question shows its text beside its answer; false when the text is above the answer.</summary>
+    public bool ShowQuestionsSideBySide { get; init; }
+
     /// <summary>When the record was last changed (UTC).</summary>
     public DateTime LastUpdated { get; init; }
 }

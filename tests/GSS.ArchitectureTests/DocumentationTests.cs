@@ -26,6 +26,7 @@ public partial class DocumentationTests
         "architecture/security-configuration-comparison.md",
         "architecture/service-registration-layering.md",
         "architecture/sso-authentication.md",
+        "architecture/survey-feature-gap-analysis.md",
         "architecture/survey-host-embedding.md",
         "architecture/survey-legacy-url-compatibility.md",
         "architecture/validation-filter.md",

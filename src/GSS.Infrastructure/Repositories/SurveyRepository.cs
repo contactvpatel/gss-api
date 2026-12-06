@@ -23,7 +23,7 @@ public sealed class SurveyRepository(
     private const string Select = @"
         SELECT [SurveyId], [Name], [Description], [SurveySubTypeId], [DepartmentId], [SurveyAssignmentTypeId],
                [SurveyAnonymousTypeId], [IsActive], [EnableMultiLanguage], [PrimaryLanguageId], [LanguageMetadata],
-               [AllowDeletedQuestionResponseInDataDump], [ShowSectionsAsSteps], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
+               [AllowDeletedQuestionResponseInDataDump], [ShowSectionsAsSteps], [ShowQuestionsSideBySide], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
         FROM [dbo].[Survey]";
 
     /// <summary>
@@ -33,7 +33,7 @@ public sealed class SurveyRepository(
     private const string JoinedSelect = @"
         SELECT s.[SurveyId], s.[Name], s.[Description], s.[SurveySubTypeId], s.[DepartmentId], s.[SurveyAssignmentTypeId],
                s.[SurveyAnonymousTypeId], s.[IsActive], s.[EnableMultiLanguage], s.[PrimaryLanguageId], s.[LanguageMetadata],
-               s.[AllowDeletedQuestionResponseInDataDump], s.[ShowSectionsAsSteps], s.[IsDeleted], s.[Created], s.[CreatedBy], s.[LastUpdated], s.[LastUpdatedBy],
+               s.[AllowDeletedQuestionResponseInDataDump], s.[ShowSectionsAsSteps], s.[ShowQuestionsSideBySide], s.[IsDeleted], s.[Created], s.[CreatedBy], s.[LastUpdated], s.[LastUpdatedBy],
                st.[SurveyTypeId], st.[Name] AS [SurveySubTypeName], c.[Name] AS [AssignmentTypeName]
         FROM [dbo].[Survey] s
         LEFT JOIN [dbo].[SurveySubType] st ON st.[SurveySubTypeId] = s.[SurveySubTypeId]
@@ -46,7 +46,7 @@ public sealed class SurveyRepository(
     private static readonly string[] BasicInfoColumns =
     [
         "Name", "Description", "SurveySubTypeId", "DepartmentId", "SurveyAssignmentTypeId", "SurveyAnonymousTypeId",
-        "AllowDeletedQuestionResponseInDataDump", "ShowSectionsAsSteps"
+        "AllowDeletedQuestionResponseInDataDump", "ShowSectionsAsSteps", "ShowQuestionsSideBySide"
     ];
 
     private static readonly string[] LanguageColumns = ["EnableMultiLanguage", "PrimaryLanguageId", "LanguageMetadata"];
@@ -71,7 +71,8 @@ public sealed class SurveyRepository(
         Column("PrimaryLanguageId", e => e.PrimaryLanguageId),
         Column("LanguageMetadata", e => e.LanguageMetadata, "NVARCHAR(MAX)"),
         Column("AllowDeletedQuestionResponseInDataDump", e => e.AllowDeletedQuestionResponseInDataDump),
-        Column("ShowSectionsAsSteps", e => e.ShowSectionsAsSteps)
+        Column("ShowSectionsAsSteps", e => e.ShowSectionsAsSteps),
+        Column("ShowQuestionsSideBySide", e => e.ShowQuestionsSideBySide)
     ];
 
     protected override string BuildInsertSql()
@@ -80,11 +81,11 @@ public sealed class SurveyRepository(
             INSERT INTO [dbo].[Survey]
                 ([Name], [Description], [SurveySubTypeId], [DepartmentId], [SurveyAssignmentTypeId], [SurveyAnonymousTypeId],
                  [IsActive], [EnableMultiLanguage], [PrimaryLanguageId], [LanguageMetadata], [AllowDeletedQuestionResponseInDataDump],
-                 [ShowSectionsAsSteps], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
+                 [ShowSectionsAsSteps], [ShowQuestionsSideBySide], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
             VALUES
                 (@Name, @Description, @SurveySubTypeId, @DepartmentId, @SurveyAssignmentTypeId, @SurveyAnonymousTypeId,
                  @IsActive, @EnableMultiLanguage, @PrimaryLanguageId, @LanguageMetadata, @AllowDeletedQuestionResponseInDataDump,
-                 @ShowSectionsAsSteps, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
+                 @ShowSectionsAsSteps, @ShowQuestionsSideBySide, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
             SELECT CAST(SCOPE_IDENTITY() AS int)";
     }
 
@@ -96,6 +97,7 @@ public sealed class SurveyRepository(
                 [SurveyAssignmentTypeId] = @SurveyAssignmentTypeId, [SurveyAnonymousTypeId] = @SurveyAnonymousTypeId,
                 [AllowDeletedQuestionResponseInDataDump] = @AllowDeletedQuestionResponseInDataDump,
                 [ShowSectionsAsSteps] = @ShowSectionsAsSteps,
+                [ShowQuestionsSideBySide] = @ShowQuestionsSideBySide,
                 [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [SurveyId] = @SurveyId AND [IsDeleted] = 0";
     }

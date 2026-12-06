@@ -28,4 +28,7 @@ public sealed record CreateSurveyDto
 
     /// <summary>True to show one section at a time, with Back and Next; false (the default) to show every section on one page.</summary>
     public bool ShowSectionsAsSteps { get; init; }
+
+    /// <summary>True to show every question's text beside its answer; false (the default) to show it above the answer.</summary>
+    public bool ShowQuestionsSideBySide { get; init; }
 }

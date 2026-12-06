@@ -220,7 +220,8 @@ public class SurveyCloneService(
             PrimaryLanguageId = source.PrimaryLanguageId,
             LanguageMetadata = source.LanguageMetadata,
             AllowDeletedQuestionResponseInDataDump = source.AllowDeletedQuestionResponseInDataDump,
-            ShowSectionsAsSteps = source.ShowSectionsAsSteps
+            ShowSectionsAsSteps = source.ShowSectionsAsSteps,
+            ShowQuestionsSideBySide = source.ShowQuestionsSideBySide
         };
     }
 }

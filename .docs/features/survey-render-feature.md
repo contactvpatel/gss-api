@@ -36,7 +36,7 @@ The response holds:
 
 | Field | Content |
 | --- | --- |
-| `surveyId`, `name`, `description`, `showSectionsAsSteps` | Basic information |
+| `surveyId`, `name`, `description`, `showSectionsAsSteps`, `showQuestionsSideBySide` | Basic information |
 | `questions` | As `GET /surveys/{id}/questions`: layout order with `row` |
 | `sections` | `sectionId`, `name`, `description` and `translations` of the sections those questions are in, whatever department owns them |
 | `fieldRules` | The rules that are switched on |
@@ -72,6 +72,7 @@ GET /api/v1/surveys/12/render
     "surveyId": 12,
     "name": "Sabha report",
     "showSectionsAsSteps": false,
+    "showQuestionsSideBySide": false,
     "questions": [],
     "sections": [],
     "fieldRules": [],

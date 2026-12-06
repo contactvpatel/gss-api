@@ -92,6 +92,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [security-configuration-comparison.md](architecture/security-configuration-comparison.md) | AllowedHosts vs CSP vs CORS — when each applies. |
 | [service-registration-layering.md](architecture/service-registration-layering.md) | Dual SSO/MIS/ASM registration across Infrastructure and Business. |
 | [sso-authentication.md](architecture/sso-authentication.md) | SSO v1 authentication scheme, fallback policy, user context and anonymous endpoints. |
+| [survey-feature-gap-analysis.md](architecture/survey-feature-gap-analysis.md) | Features GSS lacks compared with Microsoft Forms, Google Forms and Zoho Forms, by area, with gap IDs, priorities, a phased roadmap and a status tracker. |
 | [survey-host-embedding.md](architecture/survey-host-embedding.md) | How EMS and ERS show surveys today, the interim legacy survey entry (`/embed/legacy`, built) and the step-by-step move to the new GSS embed with launch tickets (proposal; shared launch building blocks built). |
 | [survey-legacy-url-compatibility.md](architecture/survey-legacy-url-compatibility.md) | The gss-ui survey entry that answers the legacy GSS survey URLs (EMS and ERS change only their `Gss:SurveyUrl` setting), so the MVC app can be retired: plan, design, implementation status and how the entry itself is retired after the move to launches. |
 | [validation-filter.md](architecture/validation-filter.md) | Automatic FluentValidation pipeline for requests. |

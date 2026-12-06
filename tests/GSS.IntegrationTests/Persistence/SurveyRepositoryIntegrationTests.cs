@@ -45,6 +45,7 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         survey.LanguageMetadata = """{"gu":{"Name":"નિયમ"}}""";
         survey.AllowDeletedQuestionResponseInDataDump = true;
         survey.ShowSectionsAsSteps = true;
+        survey.ShowQuestionsSideBySide = true;
 
         await seed.Repository.AddAsync(survey);
 
@@ -55,12 +56,14 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         stored.Name = "Renamed";
         stored.AllowDeletedQuestionResponseInDataDump = false;
         stored.ShowSectionsAsSteps = false;
+        stored.ShowQuestionsSideBySide = false;
         (await seed.Repository.UpdateAsync(stored)).Should().BeTrue();
 
         var updated = (await seed.Repository.GetByIdAsync(survey.SurveyId))!;
         updated.Name.Should().Be("Renamed");
         updated.AllowDeletedQuestionResponseInDataDump.Should().BeFalse();
         updated.ShowSectionsAsSteps.Should().BeFalse();
+        updated.ShowQuestionsSideBySide.Should().BeFalse();
     }
 
     [Fact]
@@ -76,7 +79,9 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
             VALUES (N'Legacy', N'd', {seed.SubTypeA}, {DepartmentA}, {seed.AssignmentCode}, 62, 0, 0, 1, 1);
             SELECT CAST(SCOPE_IDENTITY() AS int)");
 
-        (await seed.Repository.GetByIdAsync(id))!.ShowSectionsAsSteps.Should().BeFalse();
+        var legacy = (await seed.Repository.GetByIdAsync(id))!;
+        legacy.ShowSectionsAsSteps.Should().BeFalse();
+        legacy.ShowQuestionsSideBySide.Should().BeFalse();
     }
 
     [Theory]
