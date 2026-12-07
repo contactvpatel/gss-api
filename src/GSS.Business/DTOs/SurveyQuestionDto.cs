@@ -23,6 +23,9 @@ public sealed record SurveyQuestionDto
     /// <summary>Question type name.</summary>
     public string QuestionTypeName { get; init; } = string.Empty;
 
+    /// <summary>Options of the question's type (decimal places, currency, consent terms); null when it has none.</summary>
+    public QuestionSettingsDto? Settings { get; init; }
+
     /// <summary>True when an answer is required.</summary>
     public bool IsMandatory { get; init; }
 

@@ -132,7 +132,7 @@ public class SurveyProgressServiceTests
     [InlineData("Single Checkbox")]
     [InlineData("Rating Options")]
     [InlineData("Rating Slider")]
-    [InlineData("Reorder Response Options")]
+    [InlineData("Ranking")]
     public async Task ChoiceQuestionWithoutResponses_Blocks(string type)
     {
         _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = type };

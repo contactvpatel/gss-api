@@ -472,7 +472,7 @@ Retiring the legacy entry itself, once the hosts are on launch tickets, is a sep
 
 Build a fixture set on QA **before** writing the save code, from legacy itself:
 
-- **Surveys**: one per question type (Text Box, Text Area, Date, Time, Drop Down, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider, Reorder Response Options, Center/Zone/Region/KathaSevak/Pujya Saint drop-downs), plus field rules, multi-language, anonymous Yes and Optional, a `FamilyInfoSurveyIds` survey, an occurrence survey.
+- **Surveys**: one per question type (Text Box, Text Area, Date, Time, Drop Down, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider, Ranking, Center/Zone/Region/KathaSevak/Pujya Saint drop-downs), plus field rules, multi-language, anonymous Yes and Optional, a `FamilyInfoSurveyIds` survey, an occurrence survey.
 - **URLs**: real EMS and ERS URLs for those surveys (with and without `eid`, `prid`, `pid`, occurrence, view mode).
 - **Expected output**: after submitting each through legacy, record the `dbo.SurveyResponse` / `dbo.SurveyResponseAnswer` rows (excluding identities and times) and the callback request (point a callback entry at a request recorder).
 
@@ -563,11 +563,11 @@ Built on 2026-11-30 (branch `vpatel/gssv2` in gss-api, working tree of gss-ui):
 | MIS drop downs | `SurveyExternalOptionsService` | Region, Center, Zone (position's assigned entities walked down), KathaSevak (role holders), Pujya Saint (person list, cached) |
 | Callbacks | `SurveyCompletionService`, `SurveyCallbackService`, `SurveyCompletionOutboxHostedService` | Old `EventSurveyCompletion` body; one inline attempt, then retries (30 s doubling to 1 h, `MaxAttempts`); occurrence surveys send none |
 | Settings | `LegacySurveyEntry`, `SurveyDropDowns`, `SurveyCallbacks` | Key and callback headers through the environment only |
-| gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `HostedSurveyComponent`, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count), view-only, anonymity, re-open on expiry, `_redirects`/`_headers` |
+| gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `HostedSurveyComponent`, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count; the formatted types' forms are in `answer-formats.ts`), view-only, anonymity, re-open on expiry, `_redirects`/`_headers` |
 | Survey Hosting | gss-ui `/surveys/hosting` (ASM `SURHOST`) | The same ways inside gss-ui, in every environment: legacy survey links (`/surveys/hosting/legacy`: one form of every parameter `LegacySurveyQuery` reads, loaded as a plain query or an encrypted one built with a key the person types; or pasted, either kind), iframe, in-page, `<gss-survey>`, planned launch ticket. A read-only sample: every legacy link is View only (a pasted encrypted link is decrypted with the typed key and made View only), and the popup opens it as a preview: the saved answers of the response the link names, answers checked on Submit, the thank-you page, nothing sent (gss-api refuses a save on a View launch anyway); the other ways are previews too |
 | Tests | gss-api, gss-ui | Integration (EMS link save, update and callback; ERS decrypt, view-only, bad input; host down, entry off), parser with ERS's exact encryption code, `familyinfo` value types, payload, delivery, launch access by source and user, save lock name per lookup, save validator (null answers, repeats, sizes); gss-ui page, serializer, codecs |
 
-Not built yet: parity fixtures from legacy on QA (Step 0 and 5), server-side enforcement of required and regex answers (Q5), reorderable lists (the renderer shows options in a saved answer's order, else their stored order, and saves that order back unchanged), the `ems` look beyond a smaller font, and the launch-ticket host endpoints.
+Not built yet: parity fixtures from legacy on QA (Step 0 and 5), server-side enforcement of required and regex answers (Q5), the `ems` look beyond a smaller font, and the launch-ticket host endpoints.
 
 ## References
 

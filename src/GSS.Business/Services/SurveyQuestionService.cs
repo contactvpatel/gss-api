@@ -383,6 +383,7 @@ public class SurveyQuestionService(
                 Translations = QuestionTranslations.Parse(question?.LanguageMetadata),
                 QuestionTypeId = question?.QuestionTypeId ?? 0,
                 QuestionTypeName = question?.QuestionTypeName ?? string.Empty,
+                Settings = QuestionSettings.Parse(question?.Settings),
                 IsMandatory = t.IsMandatory,
                 SectionId = t.SectionId,
                 Remarks = t.Remarks,

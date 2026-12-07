@@ -240,6 +240,39 @@ public class LegacySurveyEntryApiIntegrationTests(WebAppFactory factory) : ApiIn
         });
     }
 
+    [Fact]
+    public async Task AnswerNotInItsTypesFormat_IsRefused_AndTheTypesSettingsReachTheForm()
+    {
+        var seed = await ArrangeAsync();
+        int currency = await InsertCodeAsync("QuestionTypeId", QuestionTypeNames.Currency);
+        int amount = await InsertQuestionAsync("Donation", currency);
+        await ScalarAsync<int>(
+            $"UPDATE [dbo].[Question] SET [Settings] = N'{{\"decimalPlaces\":0,\"currencyCode\":\"INR\"}}' WHERE [QuestionId] = {amount}; SELECT 1");
+        using (var host = CreateHost(Factory))
+        {
+            using var client = host.CreateClient();
+            client.DefaultRequestHeaders.Authorization = Client.DefaultRequestHeaders.Authorization;
+            await PostAsync<IReadOnlyList<SurveyQuestionDto>>(client, $"/api/v1/surveys/{seed.SurveyId}/questions", "launch-currency",
+                new AddSurveyQuestionsDto { QuestionIds = [amount] });
+        }
+
+        using var legacy = CreateLegacyHost(new RecordingHook());
+        using var anonymous = legacy.CreateClient();
+        var form = await OpenAsync(anonymous, seed.SurveyId, "plain", "eid=56&uid=11");
+        form.Survey.Questions.Single(q => q.QuestionId == amount).Settings
+            .Should().Be(new QuestionSettingsDto { DecimalPlaces = 0, CurrencyCode = "INR" });
+
+        await ExpectAsync(anonymous, HttpMethod.Put, $"/api/v1/survey-launches/legacy/{form.LaunchId}/response",
+            new SaveSurveyLaunchResponseDto { Answers = [new() { QuestionId = amount, Value = "12.50" }] },
+            HttpStatusCode.BadRequest, "Enter a whole number.");
+        (await ScalarAsync<int>($"SELECT COUNT(*) FROM [dbo].[SurveyResponse] WHERE [SurveyId] = {seed.SurveyId}")).Should().Be(0);
+
+        await SaveAsync(anonymous, form.LaunchId, new SaveSurveyLaunchResponseDto
+        {
+            Answers = [new() { QuestionId = amount, Value = "1200" }]
+        });
+    }
+
     private WebApplicationFactory<GSS.Api.Program> CreateLegacyHost(RecordingHook hook)
     {
         return CreateHost(Factory).WithWebHostBuilder(builder =>

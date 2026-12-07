@@ -34,7 +34,7 @@ public class QuestionResponseService(
         QuestionService.SingleCheckBoxTypeName,
         "Rating Options",
         "Rating Slider",
-        "Reorder Response Options"
+        QuestionTypeNames.Ranking
     ];
 
     /// <inheritdoc />

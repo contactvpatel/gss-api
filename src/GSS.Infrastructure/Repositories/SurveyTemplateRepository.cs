@@ -28,7 +28,7 @@ public sealed class SurveyTemplateRepository(
     /// <summary>A question with its type's name; a left join, so a legacy type code that is gone leaves the name empty.</summary>
     private const string QuestionSelect = @"
         SELECT q.[QuestionId], q.[Name], q.[QuestionTypeId], ISNULL(c.[Name], '') AS [QuestionTypeName],
-               q.[DepartmentId], q.[IsDeleted], q.[LanguageMetadata]
+               q.[DepartmentId], q.[IsDeleted], q.[LanguageMetadata], q.[Settings]
         FROM [dbo].[Question] q
         LEFT JOIN [dbo].[Code] c ON c.[CodeId] = q.[QuestionTypeId]";
 

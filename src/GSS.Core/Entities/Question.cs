@@ -26,4 +26,7 @@ public class Question : EntityBase
 
     /// <summary>Translations as JSON, e.g. <c>{"gu":{"Name":"..."}}</c> (legacy format); null when none.</summary>
     public string? LanguageMetadata { get; set; }
+
+    /// <summary>Options of the question's type as JSON, e.g. <c>{"currencyCode":"INR"}</c>; null when none.</summary>
+    public string? Settings { get; set; }
 }

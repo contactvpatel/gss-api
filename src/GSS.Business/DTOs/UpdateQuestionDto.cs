@@ -16,4 +16,7 @@ public sealed record UpdateQuestionDto
 
     /// <summary>Translations by language code (only <c>gu</c> is supported). Omitted or null keeps the current ones; an empty object removes them.</summary>
     public IReadOnlyDictionary<string, QuestionTranslationDto>? Translations { get; init; }
+
+    /// <summary>Options of the question's type. Omitted or null keeps the current ones; an empty object removes them.</summary>
+    public QuestionSettingsDto? Settings { get; init; }
 }

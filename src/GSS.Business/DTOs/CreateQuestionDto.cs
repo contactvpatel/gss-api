@@ -16,4 +16,7 @@ public sealed record CreateQuestionDto
 
     /// <summary>Translations by language code (only <c>gu</c> is supported); omit or leave empty for none.</summary>
     public IReadOnlyDictionary<string, QuestionTranslationDto>? Translations { get; init; }
+
+    /// <summary>Options of the question's type (decimal places, currency, consent terms); omit for none.</summary>
+    public QuestionSettingsDto? Settings { get; init; }
 }

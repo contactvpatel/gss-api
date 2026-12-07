@@ -100,23 +100,23 @@ The render endpoint needs ASM `SUR` View and the survey's department in scope, s
 
 ### C. Question Types
 
-GSS has 17 types, mapped in gss-ui `src/app/features/surveys/data/question-types.ts`: Text Box, Text Area, Date, Time, Drop Down, five MIS drop-downs, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider and Reorder Response Options. New types are rows of the `QuestionTypeId` code group plus a renderer control.
+GSS has 25 types, mapped in gss-ui `src/app/features/surveys/data/question-types.ts`: Text Box, Text Area, Date, Time, Drop Down, five MIS drop-downs, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider and Ranking (named Reorder Response Options until the seed `GSS-020` renamed the code; the legacy app, gss-api, gss-ui and the `SurveyDataAnalysis` procedure all match the new name), plus the eight formatted types of [questions-feature.md](../features/questions-feature.md#formatted-question-types) (Number, Decimal, Currency, Email, Phone, Date Time, Signature, Consent). New types are rows of the `QuestionTypeId` code group plus a renderer control.
 
 | ID | Gap | MS | Google | Zoho | GSS today | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
 | C1 | File upload | ✅ | ✅ | ✅ | None; design images are the only uploads | P0 |
 | C2 | Likert or matrix grid (radio and checkbox rows) | ✅ | ✅ | ✅ | None | P0 |
-| C3 | Respondent can reorder a ranking question | ✅ | ❌ | ✅ | Reorder type exists but the renderer shows options in saved or stored order and saves that order back unchanged | P1 |
+| C3 | Respondent can reorder a ranking question | ✅ | ❌ | ✅ | Ranking: the respondent drags the options into order, or moves them with up and down buttons (keyboard and single tap); the answer is the response IDs in that order | P1 |
 | C4 | Net Promoter Score (0–10) | ✅ | ❌ | ✅ | None | P1 |
-| C5 | Linear scale with labeled ends | ✅ | ✅ | ✅ | Rating Options and Rating Slider; no end labels | P1 |
-| C6 | Dedicated Number, Email, Phone and URL types (right keypad, built-in checks) | ✅ | ✅ | ✅ | Text Box plus a regular expression | P1 |
+| C5 | Linear scale with labeled ends | ✅ | ✅ | ✅ | Rating Options (drawn in gss-ui as a scale: one row of equal places, its options in order) and Rating Slider; no end labels | P1 |
+| C6 | Dedicated Number, Email, Phone and URL types (right keypad, built-in checks) | ✅ | ✅ | ✅ | Number, Email and Phone types with their keypad, checked in the browser and on save; no URL type | P1 |
 | C7 | Text, image or video blocks that are not questions | ✅ | ✅ | ✅ | Section name and description only | P1 |
 | C8 | Images in a question or as choice options | ✅ | ✅ | ✅ | None | P1 |
-| C9 | Signature | ❌ | ❌ | ✅ | None | P2 |
-| C10 | Name, address, date-time, decimal and currency fields | ❌ | ❌ | ✅ | None | P2 |
+| C9 | Signature | ❌ | ❌ | ✅ | Signature type: a pad, stored as a PNG data URL (reports show "Signed") | P2 |
+| C10 | Name, address, date-time, decimal and currency fields | ❌ | ❌ | ✅ | Date Time, Decimal and Currency types; decimal places and currency code are question settings; Name and Address types *Won't do* (a Text Box per part covers them) | P2 |
 | C11 | Calculated (formula) field | ❌ | ❌ | ✅ | None | P2 |
-| C12 | Consent or terms checkbox with linked text | ❌ | ❌ | ✅ | Single Checkbox without rich text | P2 |
-| C13 | Geolocation and barcode scan (mobile) | ❌ | ❌ | ✅ | None | P2 |
+| C12 | Consent or terms checkbox with linked text | ❌ | ❌ | ✅ | Consent type: a check box with plain-text terms and an https link (settings) | P2 |
+| C13 | Geolocation and barcode scan (mobile) | ❌ | ❌ | ✅ | None: Geolocation and Barcode Scan *Won't do* (the browser's location permission, and the camera with the Barcode Detection API, missing in most browsers; a Text Box takes a typed place or code) | P2 |
 | C14 | Payment field | ❌ | ❌ | ✅ | None; likely *Won't do* | P2 |
 
 ### D. Answer Validation
@@ -291,7 +291,12 @@ Update this table when a gap changes status. Link the plan, ticket or pull reque
 | E3 | Open | |
 | C1 | Open | |
 | C2 | Open | |
-| C3 | Open | |
+| C3 | Done | gss-ui `survey-reorder.component.ts` (no API change) |
+| C6 | Partly done (no URL type) | Formatted question types (GSS-016 to GSS-018) |
+| C9 | Done | Formatted question types (GSS-016 to GSS-018) |
+| C10 | Partly done; Name and Address types Won't do (decided 2026-12-07) | Formatted question types (GSS-016 to GSS-018) |
+| C12 | Done | Formatted question types (GSS-016 to GSS-018) |
+| C13 | Won't do (decided 2026-12-07) | |
 | J1 | Open | |
 | J2 | Open | |
 | I1 | Open | |

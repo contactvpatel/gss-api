@@ -41,7 +41,7 @@ public partial class SurveyLaunchService(
     private const string ReadOnlyMessage = "This survey is open in read-only mode. Changes cannot be saved.";
 
     private static readonly HashSet<string> TypedAnswerTypes =
-        ["Text Box", "Text Area (Multiline Text Box)", "Date", "Time", "Rating Star", "Single Checkbox", "Multiple CheckBox", "Reorder Response Options"];
+        ["Text Box", "Text Area (Multiline Text Box)", "Date", "Time", "Rating Star", "Single Checkbox", "Multiple CheckBox", QuestionTypeNames.Ranking];
 
     /// <inheritdoc />
     public async Task<Result<SurveyLaunchFormDto>> CreateAsync(
@@ -335,6 +335,11 @@ public partial class SurveyLaunchService(
             if (SurveyAnswerPatterns.Check(question, answer.Value) is { } message)
             {
                 return $"Question {answer.QuestionId}: {message}";
+            }
+
+            if (SurveyAnswerFormats.Check(question, answer.Value) is { } formatMessage)
+            {
+                return $"Question {answer.QuestionId}: {formatMessage}";
             }
         }
 

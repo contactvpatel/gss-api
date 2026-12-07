@@ -20,6 +20,9 @@ public sealed record QuestionDto
     /// <summary>Translations by language code (e.g. <c>gu</c>); null when the question has none.</summary>
     public IReadOnlyDictionary<string, QuestionTranslationDto>? Translations { get; init; }
 
+    /// <summary>Options of the question's type (decimal places, currency, consent terms); null when it has none.</summary>
+    public QuestionSettingsDto? Settings { get; init; }
+
     /// <summary>When the record was last changed (UTC).</summary>
     public DateTime LastUpdated { get; init; }
 }

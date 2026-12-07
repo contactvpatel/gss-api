@@ -57,7 +57,7 @@ Every read (and the `POST` answer) returns display text with the IDs, so a grid 
 
 Enforced in `QuestionResponseService`:
 
-- **Option types only** (create, update): the question's type must be one of `Drop Down`, `Multiple CheckBox`, `Multiple Radio Button`, `Single Checkbox`, `Rating Options`, `Rating Slider` or `Reorder Response Options`, else 400.
+- **Option types only** (create, update): the question's type must be one of `Drop Down`, `Multiple CheckBox`, `Multiple Radio Button`, `Single Checkbox`, `Rating Options`, `Rating Slider` or `Ranking`, else 400.
 - **Same department**: every response must be an active response of the question's own department, else 400 naming the IDs.
 - **Create only once**: a question that already has responses answers 409; use `PUT`.
 - **Update replaces the set**: in one transaction, responses left out are soft-deleted, kept ones get their new `DisplayOrder`, new ones are added. A question without responses answers 404 on `PUT`.
