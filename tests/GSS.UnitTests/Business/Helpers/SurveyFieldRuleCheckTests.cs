@@ -22,6 +22,10 @@ public class SurveyFieldRuleCheckTests
     private const int Show = 30;
     private const int Hide = 31;
 
+    private const int First = 100;
+    private const int Second = 200;
+    private const int Third = 300;
+
     private static readonly SurveyFieldRuleContext Context = new(
         new Dictionary<int, string>
         {
@@ -36,7 +40,14 @@ public class SurveyFieldRuleCheckTests
             [DropDown] = new HashSet<int> { 3, 4 }
         },
         new Dictionary<int, string> { [Equal] = "Equal", [NotEqual] = "Not Equal", [Contains] = "Contains", [37] = "Not Contains" },
-        new HashSet<int> { Show, Hide });
+        new HashSet<int> { Show, Hide },
+        SurveySectionLayout.From(
+        [
+            new SurveyTemplate { SurveyTemplateId = 1, QuestionId = CheckBox, QuestionOrder = 1, SectionId = First },
+            new SurveyTemplate { SurveyTemplateId = 2, QuestionId = DropDown, QuestionOrder = 2, SectionId = First },
+            new SurveyTemplate { SurveyTemplateId = 3, QuestionId = TextBox, QuestionOrder = 3, SectionId = Second },
+            new SurveyTemplate { SurveyTemplateId = 4, QuestionId = Target, QuestionOrder = 4, SectionId = Third }
+        ]));
 
     [Fact]
     public void LegacyRowsSentUnchanged_AreNotChecked()
@@ -172,6 +183,109 @@ public class SurveyFieldRuleCheckTests
         var rule = Rule([Condition(questionId, operatorId, responseId, value)], [Action(Target, Show)]);
 
         SurveyFieldRuleCheck.Check(rule, SurveyFieldRuleCheck.Match(rule, [], []), Context).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("ShowSection", Second)]
+    [InlineData("HideSection", Third)]
+    [InlineData("GoToSection", Second)]
+    [InlineData("GoToSection", Third)]
+    public void NewBranch_FollowingTheRules_IsAccepted(string type, int sectionId)
+    {
+        var rule = Rule([Condition(DropDown, Equal, 3)], []) with { Branches = [Branch(type, sectionId)] };
+
+        SurveyFieldRuleCheck.Check(rule, SurveyFieldRuleCheck.Match(rule, [], []), Context).Should().BeNull();
+    }
+
+    [Fact]
+    public void GoTo_DecidedAtTheLastConditionsSection()
+    {
+        // A condition in the second section: the rule is decided there, so it can only go on to the third.
+        var rule = Rule([Condition(DropDown, Equal, 3), Condition(TextBox, Equal, null, "x")], [])
+            with
+        { Branches = [Branch("GoToSection", Second)] };
+
+        AssertInvalid(rule, "Section 200 does not come after the rule's questions, so the rule cannot go to it.");
+    }
+
+    [Fact]
+    public void TwoJumps_AreInvalid()
+    {
+        var rule = Rule([Condition(DropDown, Equal, 3)], [])
+            with
+        { Branches = [Branch("GoToSection", Third), Branch("EndSurvey", null)] };
+
+        AssertInvalid(rule, "A rule can go to one section or end the survey, not more.");
+    }
+
+    [Fact]
+    public void TwoBranchesOnASection_AreInvalid()
+    {
+        var rule = Rule([Condition(DropDown, Equal, 3)], [])
+            with
+        { Branches = [Branch("ShowSection", Third), Branch("GoToSection", Third)] };
+
+        AssertInvalid(rule, "Section 300 has more than one branch in the rule.");
+    }
+
+    [Fact]
+    public void ShowingTheConditionsSection_IsInvalid()
+    {
+        var rule = Rule([Condition(DropDown, Equal, 3)], []) with { Branches = [Branch("ShowSection", First)] };
+
+        AssertInvalid(rule, "Section 100 holds a question of the rule's conditions, so the rule cannot show or hide it.");
+    }
+
+    [Fact]
+    public void StoredBranchSentUnchanged_IsNotChecked()
+    {
+        SurveyFieldRuleCondition[] conditions = [Stored(1, DropDown, Equal, responseId: 3)];
+        SurveyFieldRuleBranch[] branches =
+        [
+            new() { SurveyFieldRuleBranchId = 5, BranchType = "ShowSection", SectionId = 999 },
+            new() { SurveyFieldRuleBranchId = 6, BranchType = "EndSurvey", EndingJson = SurveyRuleEndings.Serialize(Ending) }
+        ];
+        var rule = Rule([Condition(DropDown, Equal, 3)], [])
+            with
+        { Branches = [Branch("ShowSection", 999), Branch("EndSurvey", null) with { Ending = Ending }] };
+
+        var changes = SurveyFieldRuleCheck.Match(rule, conditions, [], branches);
+
+        changes.IsEmpty.Should().BeTrue();
+        SurveyFieldRuleCheck.Check(rule, changes, Context).Should().BeNull();
+    }
+
+    [Fact]
+    public void Match_ChangedEnding_IsNewAndTheStoredOneRemoved()
+    {
+        SurveyFieldRuleBranch stored = new() { SurveyFieldRuleBranchId = 6, BranchType = "EndSurvey", EndingJson = SurveyRuleEndings.Serialize(Ending) };
+        var rule = Rule([Condition(DropDown, Equal, 3)], [])
+            with
+        { Branches = [Branch("EndSurvey", null) with { Ending = Ending with { Message = "changed" } }] };
+
+        var changes = SurveyFieldRuleCheck.Match(rule, [], [], [stored]);
+
+        changes.NewBranches.Should().ContainSingle().Which.Ending!.Message.Should().Be("changed");
+        changes.RemovedBranches.Should().Equal(stored);
+    }
+
+    [Fact]
+    public void Match_WithoutRequestedBranches_KeepsTheStoredOnes()
+    {
+        SurveyFieldRuleBranch stored = new() { SurveyFieldRuleBranchId = 6, BranchType = "EndSurvey" };
+        var rule = Rule([Condition(DropDown, Equal, 3)], [Action(Target, Show)]);
+
+        var changes = SurveyFieldRuleCheck.Match(rule, [], [], [stored]);
+
+        changes.NewBranches.Should().BeEmpty();
+        changes.RemovedBranches.Should().BeEmpty();
+    }
+
+    private static readonly SurveyRuleEndingDto Ending = new() { Heading = "Done", Message = "Bye" };
+
+    private static SurveyFieldRuleBranchInputDto Branch(string type, int? sectionId)
+    {
+        return new SurveyFieldRuleBranchInputDto { Type = type, SectionId = sectionId };
     }
 
     private static void AssertInvalid(SaveSurveyFieldRuleDto rule, string message)

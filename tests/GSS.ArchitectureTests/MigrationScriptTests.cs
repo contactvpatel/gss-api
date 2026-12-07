@@ -56,6 +56,8 @@ public partial class MigrationScriptTests
         ("Migrations.20261206-150100-GSS-017-Report-Values-For-New-Question-Types.sql", "1308b77c00cd9ab03587700b0b7f0597ce0a0bae923e918a22d9afb213beacb3"),
         // "Reorder Response Options" is named "Ranking" (seed GSS-020): SurveyDataAnalysis matches the new name.
         ("Migrations.20261207-100000-GSS-019-Ranking-Question-Type.sql", "3b6e8cde6f883f54829ac2fb907ff82c1665e2cd53abf9275a53aad9d5dfcdab"),
+        // Logic and branching: dbo.SurveyFieldRuleBranch (show, hide or go to a section, end the survey); the legacy app never reads it.
+        ("Migrations.20261207-120000-GSS-021-SurveyFieldRule-Branches.sql", "a490d7d42eaed23f7d0c12d517619fb54de782bade818a53f2423761b8d5ca60"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

@@ -7,7 +7,8 @@ namespace GSS.Business.Validators;
 
 /// <summary>
 /// Validates <see cref="SaveSurveyFieldRuleDto"/>. Lengths match the <c>dbo.SurveyFieldRule</c> and
-/// <c>dbo.SurveyFieldRuleCondition</c> columns.
+/// <c>dbo.SurveyFieldRuleCondition</c> columns. A rule needs an action or a branch; without <c>branches</c> (the stored
+/// ones are kept) it needs an action here, and the service checks the stored branches.
 /// </summary>
 public class SaveSurveyFieldRuleDtoValidator : AbstractValidator<SaveSurveyFieldRuleDto>
 {
@@ -44,12 +45,53 @@ public class SaveSurveyFieldRuleDtoValidator : AbstractValidator<SaveSurveyField
 
         RuleFor(x => x.Actions)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty()
+            .NotNull()
+            .WithMessage("Actions are required.")
+            .Must((rule, rows) => rows.Count > 0 || rule.Branches is { Count: > 0 })
             .WithMessage("At least one action is required.")
             .Must(rows => rows.Count <= BatchLimits.MaxBatchSize)
             .WithMessage($"A rule can have at most {BatchLimits.MaxBatchSize} actions.")
             .Must(rows => rows.All(row => row is not null))
             .WithMessage("Actions cannot contain null.");
+
+        RuleFor(x => x.Branches)
+            .Cascade(CascadeMode.Stop)
+            .Must(rows => rows!.Count <= BatchLimits.MaxBatchSize)
+            .WithMessage($"A rule can have at most {BatchLimits.MaxBatchSize} branches.")
+            .Must(rows => rows!.All(row => row is not null))
+            .WithMessage("Branches cannot contain null.")
+            .When(x => x.Branches is not null);
+
+        RuleForEach(x => x.Branches)
+            .ChildRules(row =>
+            {
+                row.RuleFor(b => b.Type)
+                    .Must(type => SurveyRuleBranchTypes.All.Contains(type, StringComparer.Ordinal))
+                    .WithMessage($"Branch type must be one of: {string.Join(", ", SurveyRuleBranchTypes.All)}.");
+
+                row.RuleFor(b => b.SectionId)
+                    .Cascade(CascadeMode.Stop)
+                    .NotNull()
+                    .WithMessage("Section is required.")
+                    .GreaterThan(0)
+                    .WithMessage("Section must be a valid ID.")
+                    .When(b => b.Type != SurveyRuleBranchTypes.EndSurvey);
+
+                row.RuleFor(b => b.SectionId)
+                    .Null()
+                    .WithMessage("Ending the survey takes no section.")
+                    .When(b => b.Type == SurveyRuleBranchTypes.EndSurvey);
+
+                row.RuleFor(b => b.Ending)
+                    .Null()
+                    .WithMessage("Only ending the survey takes an ending page.")
+                    .When(b => b.Type != SurveyRuleBranchTypes.EndSurvey);
+
+                row.RuleFor(b => b.Ending!)
+                    .SetValidator(new SurveyRuleEndingValidator())
+                    .When(b => b.Ending is not null);
+            })
+            .When(x => x.Branches is not null && x.Branches.All(row => row is not null));
 
         RuleForEach(x => x.Conditions)
             .ChildRules(row =>

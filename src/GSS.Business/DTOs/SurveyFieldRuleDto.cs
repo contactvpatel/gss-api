@@ -1,7 +1,8 @@
 namespace GSS.Business.DTOs;
 
 /// <summary>
-/// A field rule of a survey: conditions on answers that show or hide questions.
+/// A field rule of a survey: conditions on answers that show or hide questions and sections, go to a later section or
+/// end the survey.
 /// </summary>
 public sealed record SurveyFieldRuleDto
 {
@@ -20,6 +21,9 @@ public sealed record SurveyFieldRuleDto
     /// <summary>The conditions.</summary>
     public IReadOnlyList<SurveyFieldRuleConditionDto> Conditions { get; init; } = [];
 
-    /// <summary>The actions.</summary>
+    /// <summary>The questions shown or hidden.</summary>
     public IReadOnlyList<SurveyFieldRuleActionDto> Actions { get; init; } = [];
+
+    /// <summary>The sections shown, hidden or gone to, and the end of the survey.</summary>
+    public IReadOnlyList<SurveyFieldRuleBranchDto> Branches { get; init; } = [];
 }

@@ -106,6 +106,87 @@ public class SurveyPublishApiIntegrationTests(WebAppFactory factory) : ApiIntegr
         (await GetAsync<SurveyDto>(client, surveyUrl)).IsActive.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Branches_AreSaved_Drawn_Kept_AndChecked()
+    {
+        var seed = await ArrangeAsync();
+        int matchAll = await InsertCodeAsync("LogicalOperatorId", "Match All");
+        int equal = await InsertCodeAsync("ComparisonOperatorId", "Equal");
+        using var host = CreateHost(Factory);
+        using var client = CreateClient(host);
+        var survey = await CreateSurveyAsync(client, seed);
+        string surveyUrl = $"/api/v1/surveys/{survey.SurveyId}";
+        await PostAsync<IReadOnlyList<SurveyQuestionDto>>(
+            client, $"{surveyUrl}/questions", "questions-1", new AddSurveyQuestionsDto { QuestionIds = [seed.DropDown, seed.TextBox] });
+        int first = await InsertSectionAsync("First");
+        int second = await InsertSectionAsync("Second");
+        await ScalarAsync<int>($@"
+            UPDATE [dbo].[SurveyTemplate] SET [SectionId] = {first}, [QuestionOrder] = 1 WHERE [SurveyId] = {survey.SurveyId} AND [QuestionId] = {seed.DropDown};
+            UPDATE [dbo].[SurveyTemplate] SET [SectionId] = {second}, [QuestionOrder] = 2 WHERE [SurveyId] = {survey.SurveyId} AND [QuestionId] = {seed.TextBox};
+            SELECT 1");
+        SurveyFieldRuleConditionInputDto[] conditions =
+            [new() { QuestionId = seed.DropDown, ComparisonOperatorId = equal, ResponseId = seed.Response }];
+        SaveSurveyFieldRuleDto end = new()
+        {
+            Name = "Not attending",
+            LogicalOperatorId = matchAll,
+            Conditions = conditions,
+            Branches =
+            [
+                new SurveyFieldRuleBranchInputDto
+                {
+                    Type = "EndSurvey",
+                    Ending = new SurveyRuleEndingDto
+                    {
+                        Heading = "Thanks",
+                        Message = "Nothing more to ask.",
+                        Translations = new Dictionary<string, SurveyThankYouTranslationDto> { ["gu"] = new() { Heading = "આભાર", Message = "" } }
+                    }
+                }
+            ]
+        };
+
+        var created = await PostAsync<SurveyFieldRuleDto>(client, $"{surveyUrl}/rules", "rule-end", end);
+        created.Actions.Should().BeEmpty();
+        created.Branches.Should().ContainSingle().Which.Ending!.Translations["gu"].Heading.Should().Be("આભાર");
+        (await ScalarAsync<string>($"SELECT [EndingJson] FROM [dbo].[SurveyFieldRuleBranch] WHERE [SurveyFieldRuleId] = {created.SurveyFieldRuleId}"))
+            .Should().Contain("આભાર");
+
+        // A client that sends no branches keeps them.
+        using var renamed = await client.PutAsJsonAsync(
+            $"{surveyUrl}/rules/{created.SurveyFieldRuleId}",
+            new { name = "Renamed", logicalOperatorId = matchAll, conditions, actions = new[] { new { questionId = seed.TextBox, actionId = await InsertCodeAsync("ActionId", "Show") } } });
+        renamed.StatusCode.Should().Be(HttpStatusCode.NoContent, await renamed.Content.ReadAsStringAsync());
+
+        var goTo = end with
+        {
+            Name = "Skip",
+            Branches = [new SurveyFieldRuleBranchInputDto { Type = "GoToSection", SectionId = second }]
+        };
+        await PostAsync<SurveyFieldRuleDto>(client, $"{surveyUrl}/rules", "rule-goto", goTo);
+        using var backwards = await client.PostAsJsonAsync(
+            $"{surveyUrl}/rules", goTo with { Branches = [new SurveyFieldRuleBranchInputDto { Type = "GoToSection", SectionId = first }] });
+        backwards.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await backwards.Content.ReadAsStringAsync()).Should().Contain("does not come after");
+
+        var render = await GetAsync<SurveyRenderDto>(client, $"{surveyUrl}/render");
+        render.FieldRules.Select(r => (r.Name, r.Actions.Count, r.Branches.Single().Type, r.Branches.Single().SectionName))
+            .Should().Equal(("Renamed", 1, "EndSurvey", null), ("Skip", 0, "GoToSection", "Second"));
+        (await GetAsync<SurveyProgressDto>(client, $"{surveyUrl}/progress")).CanPublish.Should().BeTrue();
+
+        // The questions moved: the go-to now points back, which blocks publishing until the rule is fixed.
+        await ScalarAsync<int>($"UPDATE [dbo].[SurveyTemplate] SET [QuestionOrder] = 0 WHERE [SurveyId] = {survey.SurveyId} AND [QuestionId] = {seed.TextBox}; SELECT 1");
+        var progress = await GetAsync<SurveyProgressDto>(client, $"{surveyUrl}/progress");
+        progress.CanPublish.Should().BeFalse();
+        progress.Steps.Single(s => s.Key == "rules").Issues.Should().Equal("Rule 'Skip' goes to a section that does not come after its questions.");
+    }
+
+    private static Task<int> InsertSectionAsync(string name)
+    {
+        return InsertAsync(
+            $"INSERT INTO [dbo].[Section] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES (N'{name}', {Department}, 0, 1, 1)");
+    }
+
     [Theory]
     [InlineData("POST", "rules", """{"name":"r","logicalOperatorId":1,"conditions":[null],"actions":[{"questionId":1,"actionId":1}]}""")]
     [InlineData("POST", "rules", """{"name":"r","logicalOperatorId":1,"conditions":[{"questionId":1,"comparisonOperatorId":1}],"actions":null}""")]

@@ -39,7 +39,7 @@ The response holds:
 | `surveyId`, `name`, `description`, `showSectionsAsSteps`, `showQuestionsSideBySide` | Basic information |
 | `questions` | As `GET /surveys/{id}/questions`: layout order with `row` |
 | `sections` | `sectionId`, `name`, `description` and `translations` of the sections those questions are in, whatever department owns them |
-| `fieldRules` | The rules that are switched on |
+| `fieldRules` | The rules that are switched on, each with its `conditions`, `actions` and `branches` (show or hide a section, go to a later section, end the survey with an optional ending) |
 | `ruleLookups` | `actions`, `logicalOperators`, `comparisonOperators` codes the rules use |
 | `design` | As `GET /surveys/{id}/design`: theme, overrides and thank-you page |
 | `languages` | `enableMultiLanguage`, `primaryLanguage` (`en`, or `gu` when Gujarati is the primary language) and the survey's name and description `translations`; questions and options carry their own `translations` |
@@ -49,6 +49,7 @@ The response holds:
 - Read only; writes nothing.
 - The reads run one after another, outside a transaction. A survey deleted between them answers 404; one edited between them is drawn as it is next time.
 - Rules switched off (`isActive = false`) are left out.
+- The renderer applies branches from the answers given: a hidden section's questions are not asked; a go-to skips the sections between the rule's last condition question and the target; an end stops the survey there and shows the rule's ending (or the survey's thank-you page when it has none). Questions skipped this way are not required.
 - A survey whose design was never saved gets the GSS default design.
 - A single-language survey has `enableMultiLanguage` false, `primaryLanguage` `en` and no translations. The renderer then shows no language switch.
 

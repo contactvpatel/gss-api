@@ -172,6 +172,57 @@ public class SurveyFieldRuleRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
+    public async Task Branches_RoundTrip_WithUnicodeEndings_AndSkipDeleted()
+    {
+        var seed = await ArrangeAsync();
+        int section = await InsertAsync(
+            $"INSERT INTO [dbo].[Section] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES (N'Follow-up', {Department}, 0, 1, 1)");
+        SurveyFieldRule rule = NewRule(seed.Survey, "a");
+        await seed.Rules.AddAsync(rule);
+        var branches = fixture.CreateRepository<SurveyFieldRuleBranchRepository>();
+        SurveyFieldRuleBranch show = new() { SurveyFieldRuleId = rule.Id, BranchType = "ShowSection", SectionId = section };
+        SurveyFieldRuleBranch goTo = new() { SurveyFieldRuleId = rule.Id, BranchType = "GoToSection", SectionId = section };
+        SurveyFieldRuleBranch end = new()
+        {
+            SurveyFieldRuleId = rule.Id,
+            BranchType = "EndSurvey",
+            EndingJson = """{"heading":"આભાર","message":"","translations":{}}"""
+        };
+
+        await branches.AddRangeAsync([show, goTo, end]);
+        await branches.DeleteAsync(goTo);
+
+        (await branches.GetByRulesAsync([rule.Id])).Should().BeEquivalentTo(
+            [show, end], o => o.WithStrictOrdering().Excluding(b => b.Created).Excluding(b => b.LastUpdated));
+        (await branches.GetByRulesAsync([])).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("EndSurvey", true, null)]
+    [InlineData("ShowSection", false, null)]
+    [InlineData("ShowSection", true, """{"heading":"x"}""")]
+    [InlineData("Jump", true, null)]
+    public async Task Branches_TheTableRefusesABrokenRow(string type, bool withSection, string? endingJson)
+    {
+        var seed = await ArrangeAsync();
+        int section = await InsertAsync(
+            $"INSERT INTO [dbo].[Section] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES (N's', {Department}, 0, 1, 1)");
+        SurveyFieldRule rule = NewRule(seed.Survey, "a");
+        await seed.Rules.AddAsync(rule);
+        var branches = fixture.CreateRepository<SurveyFieldRuleBranchRepository>();
+
+        var add = () => branches.AddAsync(new SurveyFieldRuleBranch
+        {
+            SurveyFieldRuleId = rule.Id,
+            BranchType = type,
+            SectionId = withSection ? section : null,
+            EndingJson = endingJson
+        });
+
+        (await add.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(547);
+    }
+
+    [Fact]
     public async Task GetByRulesAsync_ReturnsActiveRowsOfTheRules()
     {
         var seed = await ArrangeAsync();

@@ -131,18 +131,18 @@ GSS has 25 types, mapped in gss-ui `src/app/features/surveys/data/question-types
 
 ### E. Logic and Branching
 
-Field rules can only show or hide questions, with Equal, Not Equal, Contains and Not Contains, combined with match any or all ([surveys-feature.md](../features/surveys-feature.md#field-rules)).
+Field rules show or hide questions, with Equal, Not Equal, Contains and Not Contains, combined with match any or all ([surveys-feature.md](../features/surveys-feature.md#field-rules)). Since GSS-021 a rule can also show or hide a section, go to a later section or end the survey with its own ending ([Branches](../features/surveys-feature.md#branches-logic-and-branching)).
 
 | ID | Gap | MS | Google | Zoho | GSS today | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
-| E1 | Go to a section or page based on an answer | ✅ | ✅ | ✅ | None | P0 |
-| E2 | End the survey early or route to a specific ending | ✅ | ✅ | ✅ | None | P1 |
-| E3 | Show or hide a whole section | ◐ | ✅ | ✅ | Questions only | P1 |
+| E1 | Go to a section or page based on an answer | ✅ | ✅ | ✅ | Built: a rule goes to a later section (GSS-021) | P0 |
+| E2 | End the survey early or route to a specific ending | ✅ | ✅ | ✅ | Built: a rule ends the survey, with its own ending or the thank-you page (GSS-021) | P1 |
+| E3 | Show or hide a whole section | ◐ | ✅ | ✅ | Built: a rule shows or hides a section (GSS-021) | P1 |
 | E4 | Numeric and date operators (greater, less, between, is empty) | ❌ | ❌ | ✅ | Four operators only | P1 |
 | E5 | Shuffle question or option order | ✅ | ✅ | ✅ | None | P1 |
 | E6 | Rule actions beyond show and hide (require, enable, disable, set value) | ❌ | ❌ | ✅ | Show and Hide only | P2 |
 | E7 | Answer piping ("Thanks, {name}") | ❌ | ❌ | ✅ | None | P2 |
-| E8 | Conditional thank-you page or redirect | ❌ | ❌ | ✅ | One thank-you page per survey | P2 |
+| E8 | Conditional thank-you page or redirect | ❌ | ❌ | ✅ | An ending rule shows its own heading and message (E2); no redirect | P2 |
 
 ### F. Quiz and Scoring
 
@@ -287,8 +287,9 @@ Update this table when a gap changes status. Link the plan, ticket or pull reque
 | G2 | Open | |
 | G3 | Open | |
 | G6 | Open | |
-| E1 | Open | |
-| E3 | Open | |
+| E1 | Done | Rule branches (GSS-021) |
+| E2 | Done | Rule branches (GSS-021) |
+| E3 | Done | Rule branches (GSS-021) |
 | C1 | Open | |
 | C2 | Open | |
 | C3 | Done | gss-ui `survey-reorder.component.ts` (no API change) |

@@ -22,6 +22,7 @@ public class SurveyCloneService(
     ISurveyFieldRuleRepository ruleRepository,
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
+    ISurveyFieldRuleBranchRepository branchRepository,
     ISurveyScheduleRepository scheduleRepository,
     ISurveyOwnerRepository ownerRepository,
     ISurveyEntityRepository entityRepository,
@@ -137,6 +138,19 @@ public class SurveyCloneService(
                     SurveyFieldRuleId = copies[a.SurveyFieldRuleId].Id,
                     ActionId = a.ActionId,
                     QuestionId = a.QuestionId
+                })
+            ],
+            cancellationToken).ConfigureAwait(false);
+
+        var branches = await branchRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
+        await branchRepository.AddInChunksAsync(
+            [
+                .. branches.Select(b => new SurveyFieldRuleBranch
+                {
+                    SurveyFieldRuleId = copies[b.SurveyFieldRuleId].Id,
+                    BranchType = b.BranchType,
+                    SectionId = b.SectionId,
+                    EndingJson = b.EndingJson
                 })
             ],
             cancellationToken).ConfigureAwait(false);

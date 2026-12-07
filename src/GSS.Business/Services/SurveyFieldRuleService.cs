@@ -15,7 +15,9 @@ namespace GSS.Business.Services;
 /// A survey's field rules. Reads use a fixed number of queries, whatever the number of rules. Each write runs in a
 /// transaction that first locks the survey. The rows of a rule are never updated in place: a save keeps the rows sent
 /// unchanged, deletes the others and inserts the new ones, and never switches the rule on or off (only
-/// <see cref="SetActiveAsync"/> does). <c>SurveyTemplate.IsConditional</c> is never written.
+/// <see cref="SetActiveAsync"/> does). <c>SurveyTemplate.IsConditional</c> is never written. Branches (sections shown,
+/// hidden or gone to, and the end of the survey) live in <c>dbo.SurveyFieldRuleBranch</c>, which the legacy app never
+/// reads; a save without branches keeps the stored ones.
 /// </summary>
 public class SurveyFieldRuleService(
     ISurveyRepository surveyRepository,
@@ -24,6 +26,8 @@ public class SurveyFieldRuleService(
     ISurveyFieldRuleRepository ruleRepository,
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
+    ISurveyFieldRuleBranchRepository branchRepository,
+    ISectionRepository sectionRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyFieldRuleService> logger)
     : ISurveyFieldRuleService
@@ -50,9 +54,10 @@ public class SurveyFieldRuleService(
         int[] ruleIds = [.. rules.Select(r => r.Id)];
         var conditions = await conditionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
         var actions = await actionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
+        var branches = await branchRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
 
         return Result<IReadOnlyList<SurveyFieldRuleDto>>.Success(
-            await BuildAsync(rules, conditions, actions, cancellationToken).ConfigureAwait(false));
+            await BuildAsync(rules, conditions, actions, branches, cancellationToken).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
@@ -70,7 +75,8 @@ public class SurveyFieldRuleService(
                 }
 
                 var codes = await surveyRepository.GetCodesAsync(ct).ConfigureAwait(false);
-                var changes = SurveyFieldRuleCheck.Match(dto, [], []);
+                dto = dto with { Branches = dto.Branches ?? [] };
+                var changes = SurveyFieldRuleCheck.Match(dto, [], [], []);
                 var violation = CheckLogicalOperator(dto.LogicalOperatorId, codes)
                     ?? SurveyFieldRuleCheck.Check(dto, changes, await GetContextAsync(surveyId, codes, ct).ConfigureAwait(false));
                 if (violation is not null)
@@ -80,10 +86,10 @@ public class SurveyFieldRuleService(
 
                 SurveyFieldRule rule = new() { SurveyId = surveyId, Name = dto.Name, LogicalOperatorId = dto.LogicalOperatorId };
                 await ruleRepository.AddAsync(rule, ct).ConfigureAwait(false);
-                var (conditions, actions) = await AddRowsAsync(rule.Id, changes, ct).ConfigureAwait(false);
+                var (conditions, actions, branches) = await AddRowsAsync(rule.Id, changes, ct).ConfigureAwait(false);
                 logger.LogInformation("Survey {SurveyId} field rule {SurveyFieldRuleId} created", surveyId, rule.Id);
 
-                var built = await BuildAsync([rule], conditions, actions, ct).ConfigureAwait(false);
+                var built = await BuildAsync([rule], conditions, actions, branches, ct).ConfigureAwait(false);
                 return Result<SurveyFieldRuleDto>.Success(built[0]);
             },
             logger,
@@ -112,25 +118,32 @@ public class SurveyFieldRuleService(
 
                 var conditions = await conditionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var actions = await actionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
+                var branches = await branchRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var codes = await surveyRepository.GetCodesAsync(ct).ConfigureAwait(false);
-                var changes = SurveyFieldRuleCheck.Match(dto, conditions, actions);
+                var changes = SurveyFieldRuleCheck.Match(dto, conditions, actions, branches);
+
+                // Without branches in the request the stored ones stay, and are what the rule is checked with.
+                var whole = dto with { Branches = dto.Branches ?? [.. branches.Select(ToInput)] };
+                if (whole.Actions.Count == 0 && whole.Branches!.Count == 0)
+                {
+                    return Result<int>.Failure("At least one action is required.");
+                }
+
                 var violation = (dto.LogicalOperatorId == rule.LogicalOperatorId
                         ? null
                         : CheckLogicalOperator(dto.LogicalOperatorId, codes))
-                    ?? SurveyFieldRuleCheck.Check(dto, changes, await GetContextAsync(surveyId, codes, ct).ConfigureAwait(false));
+                    ?? SurveyFieldRuleCheck.Check(whole, changes, await GetContextAsync(surveyId, codes, ct).ConfigureAwait(false));
                 if (violation is not null)
                 {
                     return violation.ToResult<int>();
                 }
 
-                if (dto.Name == rule.Name && dto.LogicalOperatorId == rule.LogicalOperatorId
-                    && changes.NewConditions.Count == 0 && changes.NewActions.Count == 0
-                    && changes.RemovedConditions.Count == 0 && changes.RemovedActions.Count == 0)
+                if (dto.Name == rule.Name && dto.LogicalOperatorId == rule.LogicalOperatorId && changes.IsEmpty)
                 {
                     return Result<int>.Success(surveyFieldRuleId);
                 }
 
-                await DeleteRowsAsync(changes.RemovedConditions, changes.RemovedActions, ct).ConfigureAwait(false);
+                await DeleteRowsAsync(changes.RemovedConditions, changes.RemovedActions, changes.RemovedBranches, ct).ConfigureAwait(false);
                 await AddRowsAsync(surveyFieldRuleId, changes, ct).ConfigureAwait(false);
 
                 // Written even when only rows changed, so the rule's audit stamp shows the save.
@@ -212,7 +225,8 @@ public class SurveyFieldRuleService(
 
                 var conditions = await conditionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var actions = await actionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
-                await DeleteRowsAsync(conditions, actions, ct).ConfigureAwait(false);
+                var branches = await branchRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
+                await DeleteRowsAsync(conditions, actions, branches, ct).ConfigureAwait(false);
                 await ruleRepository.DeleteAsync(rule, ct).ConfigureAwait(false);
                 logger.LogInformation("Survey {SurveyId} field rule {SurveyFieldRuleId} deleted", surveyId, surveyFieldRuleId);
                 return Result<int>.Success(surveyFieldRuleId);
@@ -243,10 +257,22 @@ public class SurveyFieldRuleService(
             options.GroupBy(o => o.QuestionId)
                 .ToDictionary(g => g.Key, g => (IReadOnlySet<int>)g.Select(o => o.ResponseId).ToHashSet()),
             codes.Where(c => c.GroupName == ComparisonOperatorGroup).ToDictionary(c => c.CodeId, c => c.Name),
-            codes.Where(c => c.GroupName == ActionGroup).Select(c => c.CodeId).ToHashSet());
+            codes.Where(c => c.GroupName == ActionGroup).Select(c => c.CodeId).ToHashSet(),
+            SurveySectionLayout.From(templates));
     }
 
-    private async Task<(IReadOnlyList<SurveyFieldRuleCondition> Conditions, IReadOnlyList<SurveyFieldRuleAction> Actions)> AddRowsAsync(
+    private static SurveyFieldRuleBranchInputDto ToInput(SurveyFieldRuleBranch branch)
+    {
+        return new SurveyFieldRuleBranchInputDto
+        {
+            Type = branch.BranchType,
+            SectionId = branch.SectionId,
+            Ending = SurveyRuleEndings.Parse(branch.EndingJson)
+        };
+    }
+
+    private async Task<(IReadOnlyList<SurveyFieldRuleCondition> Conditions, IReadOnlyList<SurveyFieldRuleAction> Actions,
+        IReadOnlyList<SurveyFieldRuleBranch> Branches)> AddRowsAsync(
         int surveyFieldRuleId, SurveyFieldRuleChanges changes, CancellationToken cancellationToken)
     {
         List<SurveyFieldRuleCondition> conditions = [.. changes.NewConditions.Select(c => new SurveyFieldRuleCondition
@@ -274,13 +300,26 @@ public class SurveyFieldRuleService(
             await actionRepository.AddRangeAsync(actions, cancellationToken).ConfigureAwait(false);
         }
 
-        return (conditions, actions);
+        List<SurveyFieldRuleBranch> branches = [.. changes.NewBranches.Select(b => new SurveyFieldRuleBranch
+        {
+            SurveyFieldRuleId = surveyFieldRuleId,
+            BranchType = b.Type,
+            SectionId = b.SectionId,
+            EndingJson = SurveyRuleEndings.Serialize(b.Ending)
+        })];
+        if (branches.Count > 0)
+        {
+            await branchRepository.AddRangeAsync(branches, cancellationToken).ConfigureAwait(false);
+        }
+
+        return (conditions, actions, branches);
     }
 
     /// <summary>Soft-deletes the rows, in batches: only a rule written by the legacy app can hold more than one batch.</summary>
     private async Task DeleteRowsAsync(
         IReadOnlyList<SurveyFieldRuleCondition> conditions,
         IReadOnlyList<SurveyFieldRuleAction> actions,
+        IReadOnlyList<SurveyFieldRuleBranch> branches,
         CancellationToken cancellationToken)
     {
         foreach (var batch in conditions.Chunk(BatchLimits.MaxBatchSize))
@@ -292,6 +331,11 @@ public class SurveyFieldRuleService(
         {
             await actionRepository.DeleteRangeAsync(batch, cancellationToken).ConfigureAwait(false);
         }
+
+        if (branches.Count > 0)
+        {
+            await branchRepository.DeleteRangeAsync(branches, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The rules as DTOs, in the given order, with question and response names (deleted questions included).</summary>
@@ -299,8 +343,15 @@ public class SurveyFieldRuleService(
         IReadOnlyList<SurveyFieldRule> rules,
         IReadOnlyList<SurveyFieldRuleCondition> conditions,
         IReadOnlyList<SurveyFieldRuleAction> actions,
+        IReadOnlyList<SurveyFieldRuleBranch> branches,
         CancellationToken cancellationToken)
     {
+        int[] sectionIds = [.. branches.Select(b => b.SectionId).OfType<int>().Distinct()];
+        var sections = sectionIds.Length == 0
+            ? new Dictionary<int, string>()
+            : (await sectionRepository.FindByIdsAsync(sectionIds, cancellationToken).ConfigureAwait(false))
+                .ToDictionary(s => s.Id, s => s.Name);
+        var branchesByRule = branches.ToLookup(b => b.SurveyFieldRuleId);
         int[] questionIds = [.. conditions.Select(c => c.QuestionId).Concat(actions.Select(a => a.QuestionId)).Distinct()];
         var questions = (await surveyTemplateRepository.GetQuestionInfosAsync(questionIds, cancellationToken).ConfigureAwait(false))
             .ToDictionary(q => q.QuestionId, q => q.Name);
@@ -332,6 +383,14 @@ public class SurveyFieldRuleService(
                 QuestionId = a.QuestionId,
                 QuestionName = questions.GetValueOrDefault(a.QuestionId, string.Empty),
                 ActionId = a.ActionId
+            })],
+            Branches = [.. branchesByRule[rule.Id].Select(b => new SurveyFieldRuleBranchDto
+            {
+                SurveyFieldRuleBranchId = b.Id,
+                Type = b.BranchType,
+                SectionId = b.SectionId,
+                SectionName = b.SectionId is { } sectionId ? sections.GetValueOrDefault(sectionId, string.Empty) : null,
+                Ending = SurveyRuleEndings.Parse(b.EndingJson)
             })]
         })];
     }
