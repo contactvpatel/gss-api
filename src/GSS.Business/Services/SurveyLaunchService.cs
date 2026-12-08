@@ -297,13 +297,7 @@ public partial class SurveyLaunchService(
         }
 
         var lookups = await surveyService.GetLookupsAsync(cancellationToken).ConfigureAwait(false);
-        string? name = lookups.AnonymousTypes.FirstOrDefault(t => t.CodeId == survey.Value.SurveyAnonymousTypeId)?.Name?.Trim();
-        return name switch
-        {
-            _ when string.Equals(name, SurveyAnonymity.Yes, StringComparison.OrdinalIgnoreCase) => SurveyAnonymity.Yes,
-            _ when string.Equals(name, SurveyAnonymity.Optional, StringComparison.OrdinalIgnoreCase) => SurveyAnonymity.Optional,
-            _ => SurveyAnonymity.No
-        };
+        return SurveyAnonymity.FromCodeName(lookups.AnonymousTypes.FirstOrDefault(t => t.CodeId == survey.Value.SurveyAnonymousTypeId)?.Name);
     }
 
     private static Dictionary<int, string> ReadPrefill(string? prefillJson)
