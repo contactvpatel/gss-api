@@ -63,8 +63,8 @@ Indexes: `(SurveyId, RequestedBy)` for the list (also the foreign key), `NextAtt
 
 ### People
 
-- `Name` is the MIS name of `CreatedBy`; `For` the MIS name of `PersonId` when it is set and differs; `Entity` the `dbo.MisEntity` name of `EntityId`, else `PersonEntityId` (as [survey-responses-feature.md](survey-responses-feature.md)).
-- A person MIS has no name for is `Name not found`; `CreatedBy` 0 leaves `Name` empty.
+- `Name` is the MIS name of the respondent (`CreatedBy`, or `PersonId` when `CreatedBy` is 0); `For` the MIS name of `PersonId` when it is set and differs from the respondent; `Entity` the `dbo.MisEntity` name of `EntityId`, else `PersonEntityId` (as [survey-responses-feature.md](survey-responses-feature.md)).
+- A person MIS has no name for is `Name not found`; a response with neither `CreatedBy` nor `PersonId` leaves `Name` empty.
 - Anonymous responses (the survey is `Yes`, or `Optional` with no `PersonId`) have `Name` = `Anonymous`, `For` and `Entity` empty, and both dates cut to their UTC day; their people are never sent to MIS.
 - No person, position or role ID is ever written.
 - Every name is asked of MIS once per export. If MIS fails, there is no file: Download now answers with the external-service status, and a background export is tried again. A file never leaves names out.

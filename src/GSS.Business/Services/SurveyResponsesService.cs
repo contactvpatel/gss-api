@@ -175,8 +175,8 @@ public partial class SurveyResponsesService(
             SurveyResponseId = row.SurveyResponseId,
             Number = number,
             Anonymous = anonymous,
-            Name = anonymous ? null : names?.GetValueOrDefault(row.CreatedBy),
-            SubjectName = anonymous || row.PersonId is not { } subject || subject == row.CreatedBy ? null : names?.GetValueOrDefault(subject),
+            Name = anonymous ? null : names?.GetValueOrDefault(SurveyRespondents.RespondentId(row)),
+            SubjectName = anonymous || SurveyRespondents.SubjectId(row) is not { } subject ? null : names?.GetValueOrDefault(subject),
             EntityName = anonymous ? null : row.EntityName,
             // Legacy datetime as stored, sent as UTC (as the answer records are).
             // An anonymous response gives the day only: the host is told the exact time of every save with the person,

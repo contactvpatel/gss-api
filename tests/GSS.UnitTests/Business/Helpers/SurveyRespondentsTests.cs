@@ -45,6 +45,20 @@ public class SurveyRespondentsTests
         SurveyRespondents.PersonIdsToName(rows, SurveyAnonymity.Optional).Should().BeEquivalentTo([9, 7]);
     }
 
+    [Theory]
+    [InlineData(7, 9, 7, 9)]
+    [InlineData(7, 7, 7, null)]
+    [InlineData(7, null, 7, null)]
+    [InlineData(0, 9, 9, null)]
+    [InlineData(0, null, 0, null)]
+    public void RespondentAndSubject_WithoutAFiller_ThePersonItIsAboutAnswered(int createdBy, int? personId, int respondent, int? subject)
+    {
+        var row = new SurveyResponseRow { CreatedBy = createdBy, PersonId = personId };
+
+        SurveyRespondents.RespondentId(row).Should().Be(respondent);
+        SurveyRespondents.SubjectId(row).Should().Be(subject);
+    }
+
     [Fact]
     public void FullName_SkipsBlankParts()
     {

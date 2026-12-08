@@ -185,6 +185,15 @@ public class SurveyExportValuesTests
             .Should().Be(ExportCell.Empty);
     }
 
+    [Fact]
+    public void Row_WithoutAFiller_NamesThePersonItIsAbout()
+    {
+        var cells = Row(new SurveyResponseRow { CreatedBy = 0, PersonId = 7002, Created = Created, LastUpdated = Updated }, SurveyAnonymity.No);
+
+        cells[3].Should().Be(ExportCell.FromText("Bhakti Swami"));
+        cells[4].Should().Be(ExportCell.Empty);
+    }
+
     [Theory]
     [InlineData(SurveyAnonymity.Yes, 7002)]
     [InlineData(SurveyAnonymity.Optional, null)]

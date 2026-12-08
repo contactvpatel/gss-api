@@ -119,7 +119,9 @@ $allowedSqlArtifacts = @(
     # Field rule branches: show or hide a section, go to a section, end the survey.
     'src/GSS.Infrastructure/DbUp/Migrations/20261207-120000-GSS-021-SurveyFieldRule-Branches.sql',
     # Field rule effects: require, enable, disable or set the answer of a question.
-    'src/GSS.Infrastructure/DbUp/Migrations/20261207-140000-GSS-022-SurveyFieldRule-Effects.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261207-140000-GSS-022-SurveyFieldRule-Effects.sql',
+    # Survey response exports prepared in the background.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261208-100000-GSS-023-Survey-Response-Export.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts

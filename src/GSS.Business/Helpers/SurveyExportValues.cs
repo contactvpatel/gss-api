@@ -79,8 +79,8 @@ public static class SurveyExportValues
             ExportCell.FromNumber(number),
             anonymous ? ExportCell.FromDate(created) : ExportCell.FromDateTime(created),
             anonymous ? ExportCell.FromDate(updated) : ExportCell.FromDateTime(updated),
-            ExportCell.FromText(anonymous ? Anonymous : PersonName(row.CreatedBy, names)),
-            anonymous || row.PersonId is not { } subject || subject == row.CreatedBy
+            ExportCell.FromText(anonymous ? Anonymous : PersonName(SurveyRespondents.RespondentId(row), names)),
+            anonymous || SurveyRespondents.SubjectId(row) is not { } subject
                 ? ExportCell.Empty
                 : ExportCell.FromText(PersonName(subject, names)),
             anonymous ? ExportCell.Empty : ExportCell.FromText(row.EntityName?.Trim())

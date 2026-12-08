@@ -50,8 +50,8 @@ A respondent (list item) holds `surveyResponseId`, `number` (place in arrival or
 
 ### Who Answered
 
-- `name` is the MIS name of `CreatedBy` ("First Middle Last", blank parts left out); null when `CreatedBy` is 0 or MIS has no such person.
-- `subjectName` is the MIS name of `PersonId` when it is set and differs from `CreatedBy` (an ERS answer about a family member); else null.
+- `name` is the MIS name of the respondent ("First Middle Last", blank parts left out): `CreatedBy`, or `PersonId` when `CreatedBy` is 0 (a link without a `uid`: the person the response is about is taken as having answered, rather than shown as unknown); null when neither is set or MIS has no such person.
+- `subjectName` is the MIS name of `PersonId` when it is set and differs from the respondent (an ERS answer about a family member); else null.
 - `entityName` is the `dbo.MisEntity` name of `EntityId`, else of `PersonEntityId`.
 - Names are asked of MIS once per request, after the database reads and outside any transaction. If MIS fails, the names are null, `namesUnavailable` is true, the failure is logged once at Warning (EventId 3217) and the request still succeeds.
 
@@ -130,7 +130,7 @@ New in GSS: the legacy app has no response browser; owners read answers in data 
 
 ## Testing
 
-- Unit: `SurveyRespondentsTests` (anonymity by setting and row, IDs sent to MIS, names), `SurveyResponsesServiceTests` (names, subjects, anonymous and optional surveys, `CreatedBy` 0, MIS failure, place, answers, drop-down labels).
+- Unit: `SurveyRespondentsTests` (anonymity by setting and row, respondent and subject, IDs sent to MIS, names), `SurveyResponsesServiceTests` (names, subjects, anonymous and optional surveys, `CreatedBy` 0, MIS failure, place, answers, drop-down labels).
 - Integration: `SurveyResponseBrowseRepositoryIntegrationTests` (order, total, entity fallback, place and neighbours, other survey and deleted rows), `SurveyResponsesApiIntegrationTests` (page, paging limits, one response, another survey's response, no person IDs in any response).
 
 ## Known Limits

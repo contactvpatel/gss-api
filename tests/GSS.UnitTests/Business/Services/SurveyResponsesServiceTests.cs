@@ -160,6 +160,16 @@ public class SurveyResponsesServiceTests
     }
 
     [Fact]
+    public async Task GetPage_CreatedByZero_WithAPerson_NamesThePersonAsRespondent()
+    {
+        UsePage(1, 50, 1, Row(31, createdBy: 0, personId: 9, entity: "North"));
+
+        var page = (await _service.GetPageAsync(SurveyId, 1, 50)).Value;
+
+        page.Items.Should().Equal(Item(31, 1, name: "P 9", entity: "North"));
+    }
+
+    [Fact]
     public async Task GetPage_MisFails_NamesNullAndFlagged()
     {
         UsePage(1, 50, 1, Row(31, createdBy: 7, entity: "North"));
