@@ -67,13 +67,13 @@ Keep these; none of the three main competitors offers them.
 
 ### A. Results and Analytics
 
-A1 added the response summary: `GET /surveys/{id}/results/summary` and the gss-ui Results page ([survey-results-feature.md](../features/survey-results-feature.md)). A2 added browsing one response at a time: `GET /surveys/{id}/responses` and `/responses/{responseId}` and the Results page's Responses tab ([survey-responses-feature.md](../features/survey-responses-feature.md)). Exports and the rest below still exist only as legacy data dumps.
+A1 added the response summary: `GET /surveys/{id}/results/summary` and the gss-ui Results page ([survey-results-feature.md](../features/survey-results-feature.md)). A2 added browsing one response at a time: `GET /surveys/{id}/responses` and `/responses/{responseId}` and the Results page's Responses tab ([survey-responses-feature.md](../features/survey-responses-feature.md)). A3 added exporting every response as one Excel or CSV file, downloaded at once or prepared in the background (`GET /surveys/{id}/responses/export`, `/responses/exports`; [survey-response-export-feature.md](../features/survey-response-export-feature.md)).
 
 | ID | Gap | MS | Google | Zoho | GSS today | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
 | A1 | Response summary with live charts per question | ✅ | ✅ | ✅ | Built: one summary of every response, a chart and count table per question by type, reloaded every 30 seconds and on Refresh; no filters ([survey-results-feature.md](../features/survey-results-feature.md)) | P0 |
 | A2 | Browse individual responses | ✅ | ✅ | ✅ | Built: one response at a time in arrival order, read only in the survey's own form, with "‹ n of N ›", a respondent picker, a jump to a number, and who (from MIS, never for anonymous responses) and when (the day only for anonymous ones); no name search ([survey-responses-feature.md](../features/survey-responses-feature.md)) | P0 |
-| A3 | Export responses to CSV or Excel | ✅ | ✅ | ✅ | None in GSS; legacy data dumps only | P0 |
+| A3 | Export responses to CSV or Excel | ✅ | ✅ | ✅ | Built: one row per response and one column per question, as Excel or CSV; downloaded at once up to 5,000 responses, or prepared in the background (up to 100,000) and downloaded from the caller's exports for 7 days; anonymity as A2; no filters ([survey-response-export-feature.md](../features/survey-response-export-feature.md)) | P0 |
 | A4 | Completion status per assignee and occurrence ("who has not submitted") | ❌ | ❌ | ◐ | Assignments and due dates are stored (`dbo.SurveyOccurrence`); no read or screen | P0 |
 | A5 | Delete one response or all responses | ✅ | ✅ | ✅ | None; an answered survey also can never be deleted | P1 |
 | A6 | Filter and segment responses (by question, date, entity) | ◐ | ❌ | ✅ | None | P1 |
@@ -273,7 +273,7 @@ Update this table when a gap changes status. Link the plan, ticket or pull reque
 | D1 | Open | |
 | A1 | Done | Response summary, `GET /surveys/{id}/results/summary` (no migration) |
 | A2 | Done | Browse individual responses, `GET /surveys/{id}/responses` and `/responses/{responseId}` (no migration) |
-| A3 | Open | |
+| A3 | Done | Export responses, `GET /surveys/{id}/responses/export` and `/responses/exports` (migration GSS-023) |
 | A4 | Open | |
 | B1 | Open | |
 | B2 | Open | |

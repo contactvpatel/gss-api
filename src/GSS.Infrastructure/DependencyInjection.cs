@@ -28,6 +28,9 @@ public static class DependencyInjection
 
         services.AddInfrastructureHttpClients(configuration);
 
+        // Response exports: CSV and Excel files (stateless).
+        services.AddSingleton<GSS.Core.Interfaces.Services.ITableFileWriterFactory, Services.Export.TableFileWriterFactory>();
+
         return services;
     }
 }

@@ -50,6 +50,7 @@ public static class ServiceExtensions
         services.AddHostedService<HostedServices.DatabaseConnectionValidationHostedService>();
         services.AddHostedService<HostedServices.IdempotencyCleanupHostedService>();
         services.AddHostedService<HostedServices.SurveyCompletionOutboxHostedService>();
+        services.AddHostedService<HostedServices.SurveyResponseExportHostedService>();
 
         services.AddInfrastructure(configuration);
     }
