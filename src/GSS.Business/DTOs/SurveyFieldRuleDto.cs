@@ -26,4 +26,7 @@ public sealed record SurveyFieldRuleDto
 
     /// <summary>The sections shown, hidden or gone to, and the end of the survey.</summary>
     public IReadOnlyList<SurveyFieldRuleBranchDto> Branches { get; init; } = [];
+
+    /// <summary>The questions made required, enabled, disabled or given an answer.</summary>
+    public IReadOnlyList<SurveyFieldRuleEffectDto> Effects { get; init; } = [];
 }

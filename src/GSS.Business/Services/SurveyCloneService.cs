@@ -23,6 +23,7 @@ public class SurveyCloneService(
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
     ISurveyFieldRuleBranchRepository branchRepository,
+    ISurveyFieldRuleEffectRepository effectRepository,
     ISurveyScheduleRepository scheduleRepository,
     ISurveyOwnerRepository ownerRepository,
     ISurveyEntityRepository entityRepository,
@@ -151,6 +152,20 @@ public class SurveyCloneService(
                     BranchType = b.BranchType,
                     SectionId = b.SectionId,
                     EndingJson = b.EndingJson
+                })
+            ],
+            cancellationToken).ConfigureAwait(false);
+
+        var effects = await effectRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
+        await effectRepository.AddInChunksAsync(
+            [
+                .. effects.Select(e => new SurveyFieldRuleEffect
+                {
+                    SurveyFieldRuleId = copies[e.SurveyFieldRuleId].Id,
+                    EffectType = e.EffectType,
+                    QuestionId = e.QuestionId,
+                    ResponseId = e.ResponseId,
+                    Value = e.Value
                 })
             ],
             cancellationToken).ConfigureAwait(false);

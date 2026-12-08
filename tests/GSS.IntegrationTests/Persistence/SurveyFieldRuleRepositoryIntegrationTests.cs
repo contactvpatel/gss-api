@@ -223,6 +223,55 @@ public class SurveyFieldRuleRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
+    public async Task Effects_RoundTrip_WithUnicodeValues_AndSkipDeleted()
+    {
+        var seed = await ArrangeAsync();
+        int response = await InsertAsync(
+            $"INSERT INTO [dbo].[Response] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES (N'Yes', {Department}, 0, 1, 1)");
+        SurveyFieldRule rule = NewRule(seed.Survey, "a");
+        await seed.Rules.AddAsync(rule);
+        var effects = fixture.CreateRepository<SurveyFieldRuleEffectRepository>();
+        SurveyFieldRuleEffect require = new() { SurveyFieldRuleId = rule.Id, EffectType = "Require", QuestionId = seed.Question };
+        SurveyFieldRuleEffect disable = new() { SurveyFieldRuleId = rule.Id, EffectType = "Disable", QuestionId = seed.Question };
+        SurveyFieldRuleEffect option = new() { SurveyFieldRuleId = rule.Id, EffectType = "SetValue", QuestionId = seed.Question, ResponseId = response };
+        SurveyFieldRuleEffect typed = new() { SurveyFieldRuleId = rule.Id, EffectType = "SetValue", QuestionId = seed.Question, Value = "હા " + new string('v', 400) };
+
+        await effects.AddRangeAsync([require, disable, option, typed]);
+        await effects.DeleteAsync(disable);
+
+        (await effects.GetByRulesAsync([rule.Id])).Should().BeEquivalentTo(
+            [require, option, typed], o => o.WithStrictOrdering().Excluding(e => e.Created).Excluding(e => e.LastUpdated));
+        (await effects.GetByRulesAsync([])).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("SetValue", false, null)]
+    [InlineData("SetValue", true, "x")]
+    [InlineData("Require", true, null)]
+    [InlineData("Disable", false, "x")]
+    [InlineData("Show", false, null)]
+    public async Task Effects_TheTableRefusesABrokenRow(string type, bool withResponse, string? value)
+    {
+        var seed = await ArrangeAsync();
+        int response = await InsertAsync(
+            $"INSERT INTO [dbo].[Response] ([Name], [DepartmentId], [IsDeleted], [CreatedBy], [LastUpdatedBy]) VALUES (N'Yes', {Department}, 0, 1, 1)");
+        SurveyFieldRule rule = NewRule(seed.Survey, "a");
+        await seed.Rules.AddAsync(rule);
+        var effects = fixture.CreateRepository<SurveyFieldRuleEffectRepository>();
+
+        var add = () => effects.AddAsync(new SurveyFieldRuleEffect
+        {
+            SurveyFieldRuleId = rule.Id,
+            EffectType = type,
+            QuestionId = seed.Question,
+            ResponseId = withResponse ? response : null,
+            Value = value
+        });
+
+        (await add.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(547);
+    }
+
+    [Fact]
     public async Task GetByRulesAsync_ReturnsActiveRowsOfTheRules()
     {
         var seed = await ArrangeAsync();

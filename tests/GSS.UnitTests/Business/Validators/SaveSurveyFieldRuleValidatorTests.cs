@@ -126,6 +126,46 @@ public class SaveSurveyFieldRuleValidatorTests
     }
 
     [Fact]
+    public void AcceptsEffectsWithoutActions()
+    {
+        _validator.Validate(Rule() with
+        {
+            Actions = [],
+            Effects =
+            [
+                Effect("Require"),
+                Effect("Enable"),
+                Effect("Disable"),
+                Effect("SetValue") with { ResponseId = 4 },
+                Effect("SetValue") with { Value = new string('v', 500) }
+            ]
+        }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void RejectsABadEffect()
+    {
+        Check(Rule() with { Actions = [], Effects = [] });
+        Check(Rule() with { Effects = [null!] });
+        Check(Rule() with { Effects = [.. Enumerable.Repeat(Effect("Require"), 1001)] });
+        Check(Rule() with { Effects = [Effect("Hide")] });
+        Check(Rule() with { Effects = [Effect("require")] });
+        Check(Rule() with { Effects = [Effect("Require") with { QuestionId = 0 }] });
+        Check(Rule() with { Effects = [Effect("Require") with { Value = "x" }] });
+        Check(Rule() with { Effects = [Effect("Disable") with { ResponseId = 4 }] });
+        Check(Rule() with { Effects = [Effect("SetValue")] });
+        Check(Rule() with { Effects = [Effect("SetValue") with { Value = " " }] });
+        Check(Rule() with { Effects = [Effect("SetValue") with { ResponseId = 4, Value = "x" }] });
+        Check(Rule() with { Effects = [Effect("SetValue") with { ResponseId = 0 }] });
+        Check(Rule() with { Effects = [Effect("SetValue") with { Value = new string('v', 501) }] });
+    }
+
+    private static SurveyFieldRuleEffectInputDto Effect(string type)
+    {
+        return new SurveyFieldRuleEffectInputDto { Type = type, QuestionId = 9 };
+    }
+
+    [Fact]
     public void RejectsABadEnding()
     {
         Check(Ending(new SurveyRuleEndingDto { Heading = " " }));

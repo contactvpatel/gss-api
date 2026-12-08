@@ -16,8 +16,9 @@ namespace GSS.Business.Services;
 /// transaction that first locks the survey. The rows of a rule are never updated in place: a save keeps the rows sent
 /// unchanged, deletes the others and inserts the new ones, and never switches the rule on or off (only
 /// <see cref="SetActiveAsync"/> does). <c>SurveyTemplate.IsConditional</c> is never written. Branches (sections shown,
-/// hidden or gone to, and the end of the survey) live in <c>dbo.SurveyFieldRuleBranch</c>, which the legacy app never
-/// reads; a save without branches keeps the stored ones.
+/// hidden or gone to, and the end of the survey) live in <c>dbo.SurveyFieldRuleBranch</c>, and effects (questions made
+/// required, enabled, disabled or given an answer) in <c>dbo.SurveyFieldRuleEffect</c>; the legacy app reads neither,
+/// and a save without branches or effects keeps the stored ones.
 /// </summary>
 public class SurveyFieldRuleService(
     ISurveyRepository surveyRepository,
@@ -27,6 +28,7 @@ public class SurveyFieldRuleService(
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
     ISurveyFieldRuleBranchRepository branchRepository,
+    ISurveyFieldRuleEffectRepository effectRepository,
     ISectionRepository sectionRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyFieldRuleService> logger)
@@ -55,9 +57,10 @@ public class SurveyFieldRuleService(
         var conditions = await conditionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
         var actions = await actionRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
         var branches = await branchRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
+        var effects = await effectRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
 
         return Result<IReadOnlyList<SurveyFieldRuleDto>>.Success(
-            await BuildAsync(rules, conditions, actions, branches, cancellationToken).ConfigureAwait(false));
+            await BuildAsync(rules, conditions, actions, branches, effects, cancellationToken).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
@@ -75,8 +78,8 @@ public class SurveyFieldRuleService(
                 }
 
                 var codes = await surveyRepository.GetCodesAsync(ct).ConfigureAwait(false);
-                dto = dto with { Branches = dto.Branches ?? [] };
-                var changes = SurveyFieldRuleCheck.Match(dto, [], [], []);
+                dto = dto with { Branches = dto.Branches ?? [], Effects = dto.Effects ?? [] };
+                var changes = SurveyFieldRuleCheck.Match(dto, [], [], [], []);
                 var violation = CheckLogicalOperator(dto.LogicalOperatorId, codes)
                     ?? SurveyFieldRuleCheck.Check(dto, changes, await GetContextAsync(surveyId, codes, ct).ConfigureAwait(false));
                 if (violation is not null)
@@ -86,10 +89,10 @@ public class SurveyFieldRuleService(
 
                 SurveyFieldRule rule = new() { SurveyId = surveyId, Name = dto.Name, LogicalOperatorId = dto.LogicalOperatorId };
                 await ruleRepository.AddAsync(rule, ct).ConfigureAwait(false);
-                var (conditions, actions, branches) = await AddRowsAsync(rule.Id, changes, ct).ConfigureAwait(false);
+                var (conditions, actions, branches, effects) = await AddRowsAsync(rule.Id, changes, ct).ConfigureAwait(false);
                 logger.LogInformation("Survey {SurveyId} field rule {SurveyFieldRuleId} created", surveyId, rule.Id);
 
-                var built = await BuildAsync([rule], conditions, actions, branches, ct).ConfigureAwait(false);
+                var built = await BuildAsync([rule], conditions, actions, branches, effects, ct).ConfigureAwait(false);
                 return Result<SurveyFieldRuleDto>.Success(built[0]);
             },
             logger,
@@ -119,12 +122,17 @@ public class SurveyFieldRuleService(
                 var conditions = await conditionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var actions = await actionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var branches = await branchRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
+                var effects = await effectRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var codes = await surveyRepository.GetCodesAsync(ct).ConfigureAwait(false);
-                var changes = SurveyFieldRuleCheck.Match(dto, conditions, actions, branches);
+                var changes = SurveyFieldRuleCheck.Match(dto, conditions, actions, branches, effects);
 
-                // Without branches in the request the stored ones stay, and are what the rule is checked with.
-                var whole = dto with { Branches = dto.Branches ?? [.. branches.Select(ToInput)] };
-                if (whole.Actions.Count == 0 && whole.Branches!.Count == 0)
+                // Without branches or effects in the request the stored ones stay, and are what the rule is checked with.
+                var whole = dto with
+                {
+                    Branches = dto.Branches ?? [.. branches.Select(ToInput)],
+                    Effects = dto.Effects ?? [.. effects.Select(ToInput)]
+                };
+                if (whole.Actions.Count == 0 && whole.Branches!.Count == 0 && whole.Effects!.Count == 0)
                 {
                     return Result<int>.Failure("At least one action is required.");
                 }
@@ -143,7 +151,8 @@ public class SurveyFieldRuleService(
                     return Result<int>.Success(surveyFieldRuleId);
                 }
 
-                await DeleteRowsAsync(changes.RemovedConditions, changes.RemovedActions, changes.RemovedBranches, ct).ConfigureAwait(false);
+                await DeleteRowsAsync(changes.RemovedConditions, changes.RemovedActions, changes.RemovedBranches, changes.RemovedEffects, ct)
+                    .ConfigureAwait(false);
                 await AddRowsAsync(surveyFieldRuleId, changes, ct).ConfigureAwait(false);
 
                 // Written even when only rows changed, so the rule's audit stamp shows the save.
@@ -226,7 +235,8 @@ public class SurveyFieldRuleService(
                 var conditions = await conditionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var actions = await actionRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
                 var branches = await branchRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
-                await DeleteRowsAsync(conditions, actions, branches, ct).ConfigureAwait(false);
+                var effects = await effectRepository.GetByRulesAsync([surveyFieldRuleId], ct).ConfigureAwait(false);
+                await DeleteRowsAsync(conditions, actions, branches, effects, ct).ConfigureAwait(false);
                 await ruleRepository.DeleteAsync(rule, ct).ConfigureAwait(false);
                 logger.LogInformation("Survey {SurveyId} field rule {SurveyFieldRuleId} deleted", surveyId, surveyFieldRuleId);
                 return Result<int>.Success(surveyFieldRuleId);
@@ -248,8 +258,8 @@ public class SurveyFieldRuleService(
     {
         var templates = await surveyTemplateRepository.GetBySurveyAsync(surveyId, cancellationToken).ConfigureAwait(false);
         int[] questionIds = [.. templates.Select(t => t.QuestionId).Distinct()];
-        var types = (await surveyTemplateRepository.GetQuestionInfosAsync(questionIds, cancellationToken).ConfigureAwait(false))
-            .ToDictionary(q => q.QuestionId, q => q.QuestionTypeName);
+        var infos = await surveyTemplateRepository.GetQuestionInfosAsync(questionIds, cancellationToken).ConfigureAwait(false);
+        var types = infos.ToDictionary(q => q.QuestionId, q => q.QuestionTypeName);
         var options = await surveyTemplateRepository.GetQuestionOptionsAsync(questionIds, cancellationToken).ConfigureAwait(false);
 
         return new SurveyFieldRuleContext(
@@ -258,7 +268,11 @@ public class SurveyFieldRuleService(
                 .ToDictionary(g => g.Key, g => (IReadOnlySet<int>)g.Select(o => o.ResponseId).ToHashSet()),
             codes.Where(c => c.GroupName == ComparisonOperatorGroup).ToDictionary(c => c.CodeId, c => c.Name),
             codes.Where(c => c.GroupName == ActionGroup).Select(c => c.CodeId).ToHashSet(),
-            SurveySectionLayout.From(templates));
+            SurveySectionLayout.From(templates))
+        {
+            Settings = infos.Where(q => q.Settings is not null)
+                .ToDictionary(q => q.QuestionId, q => QuestionSettings.Parse(q.Settings))
+        };
     }
 
     private static SurveyFieldRuleBranchInputDto ToInput(SurveyFieldRuleBranch branch)
@@ -271,8 +285,19 @@ public class SurveyFieldRuleService(
         };
     }
 
+    private static SurveyFieldRuleEffectInputDto ToInput(SurveyFieldRuleEffect effect)
+    {
+        return new SurveyFieldRuleEffectInputDto
+        {
+            Type = effect.EffectType,
+            QuestionId = effect.QuestionId,
+            ResponseId = effect.ResponseId,
+            Value = effect.Value
+        };
+    }
+
     private async Task<(IReadOnlyList<SurveyFieldRuleCondition> Conditions, IReadOnlyList<SurveyFieldRuleAction> Actions,
-        IReadOnlyList<SurveyFieldRuleBranch> Branches)> AddRowsAsync(
+        IReadOnlyList<SurveyFieldRuleBranch> Branches, IReadOnlyList<SurveyFieldRuleEffect> Effects)> AddRowsAsync(
         int surveyFieldRuleId, SurveyFieldRuleChanges changes, CancellationToken cancellationToken)
     {
         List<SurveyFieldRuleCondition> conditions = [.. changes.NewConditions.Select(c => new SurveyFieldRuleCondition
@@ -312,7 +337,20 @@ public class SurveyFieldRuleService(
             await branchRepository.AddRangeAsync(branches, cancellationToken).ConfigureAwait(false);
         }
 
-        return (conditions, actions, branches);
+        List<SurveyFieldRuleEffect> effects = [.. changes.NewEffects.Select(e => new SurveyFieldRuleEffect
+        {
+            SurveyFieldRuleId = surveyFieldRuleId,
+            EffectType = e.Type,
+            QuestionId = e.QuestionId,
+            ResponseId = e.ResponseId,
+            Value = e.Value
+        })];
+        if (effects.Count > 0)
+        {
+            await effectRepository.AddRangeAsync(effects, cancellationToken).ConfigureAwait(false);
+        }
+
+        return (conditions, actions, branches, effects);
     }
 
     /// <summary>Soft-deletes the rows, in batches: only a rule written by the legacy app can hold more than one batch.</summary>
@@ -320,6 +358,7 @@ public class SurveyFieldRuleService(
         IReadOnlyList<SurveyFieldRuleCondition> conditions,
         IReadOnlyList<SurveyFieldRuleAction> actions,
         IReadOnlyList<SurveyFieldRuleBranch> branches,
+        IReadOnlyList<SurveyFieldRuleEffect> effects,
         CancellationToken cancellationToken)
     {
         foreach (var batch in conditions.Chunk(BatchLimits.MaxBatchSize))
@@ -336,6 +375,11 @@ public class SurveyFieldRuleService(
         {
             await branchRepository.DeleteRangeAsync(branches, cancellationToken).ConfigureAwait(false);
         }
+
+        if (effects.Count > 0)
+        {
+            await effectRepository.DeleteRangeAsync(effects, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The rules as DTOs, in the given order, with question and response names (deleted questions included).</summary>
@@ -344,6 +388,7 @@ public class SurveyFieldRuleService(
         IReadOnlyList<SurveyFieldRuleCondition> conditions,
         IReadOnlyList<SurveyFieldRuleAction> actions,
         IReadOnlyList<SurveyFieldRuleBranch> branches,
+        IReadOnlyList<SurveyFieldRuleEffect> effects,
         CancellationToken cancellationToken)
     {
         int[] sectionIds = [.. branches.Select(b => b.SectionId).OfType<int>().Distinct()];
@@ -352,14 +397,16 @@ public class SurveyFieldRuleService(
             : (await sectionRepository.FindByIdsAsync(sectionIds, cancellationToken).ConfigureAwait(false))
                 .ToDictionary(s => s.Id, s => s.Name);
         var branchesByRule = branches.ToLookup(b => b.SurveyFieldRuleId);
-        int[] questionIds = [.. conditions.Select(c => c.QuestionId).Concat(actions.Select(a => a.QuestionId)).Distinct()];
+        int[] questionIds =
+            [.. conditions.Select(c => c.QuestionId).Concat(actions.Select(a => a.QuestionId)).Concat(effects.Select(e => e.QuestionId)).Distinct()];
         var questions = (await surveyTemplateRepository.GetQuestionInfosAsync(questionIds, cancellationToken).ConfigureAwait(false))
             .ToDictionary(q => q.QuestionId, q => q.Name);
-        int[] responseIds = [.. conditions.Select(c => c.ResponseId).OfType<int>().Distinct()];
+        int[] responseIds = [.. conditions.Select(c => c.ResponseId).Concat(effects.Select(e => e.ResponseId)).OfType<int>().Distinct()];
         var responses = (await responseRepository.FindByIdsAsync(responseIds, cancellationToken).ConfigureAwait(false))
             .ToDictionary(r => r.Id, r => r.Name);
         var conditionsByRule = conditions.ToLookup(c => c.SurveyFieldRuleId);
         var actionsByRule = actions.ToLookup(a => a.SurveyFieldRuleId);
+        var effectsByRule = effects.ToLookup(e => e.SurveyFieldRuleId);
 
         return [.. rules.Select(rule => new SurveyFieldRuleDto
         {
@@ -391,6 +438,16 @@ public class SurveyFieldRuleService(
                 SectionId = b.SectionId,
                 SectionName = b.SectionId is { } sectionId ? sections.GetValueOrDefault(sectionId, string.Empty) : null,
                 Ending = SurveyRuleEndings.Parse(b.EndingJson)
+            })],
+            Effects = [.. effectsByRule[rule.Id].Select(e => new SurveyFieldRuleEffectDto
+            {
+                SurveyFieldRuleEffectId = e.Id,
+                Type = e.EffectType,
+                QuestionId = e.QuestionId,
+                QuestionName = questions.GetValueOrDefault(e.QuestionId, string.Empty),
+                ResponseId = e.ResponseId,
+                ResponseName = e.ResponseId is { } id ? responses.GetValueOrDefault(id, string.Empty) : null,
+                Value = e.Value
             })]
         })];
     }

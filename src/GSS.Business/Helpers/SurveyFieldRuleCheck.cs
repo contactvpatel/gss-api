@@ -17,9 +17,15 @@ public sealed record SurveyFieldRuleChanges(
     /// <summary>Stored branches no requested branch equals.</summary>
     public IReadOnlyList<SurveyFieldRuleBranch> RemovedBranches { get; init; } = [];
 
+    /// <summary>Requested effects without a stored equal.</summary>
+    public IReadOnlyList<SurveyFieldRuleEffectInputDto> NewEffects { get; init; } = [];
+
+    /// <summary>Stored effects no requested effect equals.</summary>
+    public IReadOnlyList<SurveyFieldRuleEffect> RemovedEffects { get; init; } = [];
+
     /// <summary>True when the save adds or removes no row.</summary>
-    public bool IsEmpty => NewConditions.Count == 0 && NewActions.Count == 0 && NewBranches.Count == 0
-        && RemovedConditions.Count == 0 && RemovedActions.Count == 0 && RemovedBranches.Count == 0;
+    public bool IsEmpty => NewConditions.Count == 0 && NewActions.Count == 0 && NewBranches.Count == 0 && NewEffects.Count == 0
+        && RemovedConditions.Count == 0 && RemovedActions.Count == 0 && RemovedBranches.Count == 0 && RemovedEffects.Count == 0;
 }
 
 /// <summary>What new rule rows are checked against.</summary>
@@ -33,7 +39,11 @@ public sealed record SurveyFieldRuleContext(
     IReadOnlyDictionary<int, IReadOnlySet<int>> ResponseIds,
     IReadOnlyDictionary<int, string> Operators,
     IReadOnlySet<int> ActionIds,
-    SurveySectionLayout Layout);
+    SurveySectionLayout Layout)
+{
+    /// <summary>The settings of the survey's questions that have any, by question ID (decimal places of a set value).</summary>
+    public IReadOnlyDictionary<int, QuestionSettingsDto?> Settings { get; init; } = new Dictionary<int, QuestionSettingsDto?>();
+}
 
 /// <summary>
 /// The rules of a field rule's rows. Only new rows are checked, so a legacy rule (which may point at a question no
@@ -49,17 +59,19 @@ public static class SurveyFieldRuleCheck
     /// Pairs each requested row with a stored row equal in every value (a blank response value is none), each stored
     /// row at most once.
     /// </summary>
-    /// <remarks>Without requested branches (<c>null</c>) the stored ones are kept, unchanged.</remarks>
+    /// <remarks>Without requested branches or effects (<c>null</c>) the stored ones are kept, unchanged.</remarks>
     public static SurveyFieldRuleChanges Match(
         SaveSurveyFieldRuleDto rule,
         IReadOnlyList<SurveyFieldRuleCondition> conditions,
         IReadOnlyList<SurveyFieldRuleAction> actions,
-        IReadOnlyList<SurveyFieldRuleBranch>? branches = null)
+        IReadOnlyList<SurveyFieldRuleBranch>? branches = null,
+        IReadOnlyList<SurveyFieldRuleEffect>? effects = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(conditions);
         ArgumentNullException.ThrowIfNull(actions);
         branches ??= [];
+        effects ??= [];
 
         var (newConditions, removedConditions) = Pair(
             rule.Conditions.Select(c => c with { ResponseValue = NoneWhenBlank(c.ResponseValue) }),
@@ -81,10 +93,21 @@ public static class SurveyFieldRuleCheck
                 b => (b.Type, b.SectionId, SurveyRuleEndings.Serialize(b.Ending)),
                 b => (b.BranchType, b.SectionId, b.EndingJson));
 
+        (IReadOnlyList<SurveyFieldRuleEffectInputDto> newEffects, IReadOnlyList<SurveyFieldRuleEffect> removedEffects) =
+            rule.Effects is null
+            ? ([], [])
+            : Pair(
+                rule.Effects.Select(e => e with { Value = NoneWhenBlank(e.Value) }),
+                effects,
+                e => (e.Type, e.QuestionId, e.ResponseId, e.Value),
+                e => (e.EffectType, e.QuestionId, e.ResponseId, NoneWhenBlank(e.Value)));
+
         return new SurveyFieldRuleChanges(newConditions, newActions, removedConditions, removedActions)
         {
             NewBranches = newBranches,
-            RemovedBranches = removedBranches
+            RemovedBranches = removedBranches,
+            NewEffects = newEffects,
+            RemovedEffects = removedEffects
         };
     }
 
@@ -123,15 +146,87 @@ public static class SurveyFieldRuleCheck
             }
         }
 
+        var effects = rule.Effects ?? [];
+        var targets = actionCounts.Keys.Concat(effects.Select(e => e.QuestionId)).ToHashSet();
         var sources = rule.Conditions.Select(c => c.QuestionId).ToHashSet();
-        var onBothSides = changes.NewConditions.Select(c => c.QuestionId).Where(actionCounts.ContainsKey)
-            .Concat(changes.NewActions.Select(a => a.QuestionId).Where(sources.Contains));
+        var onBothSides = changes.NewConditions.Select(c => c.QuestionId).Where(targets.Contains)
+            .Concat(changes.NewActions.Select(a => a.QuestionId).Where(sources.Contains))
+            .Concat(changes.NewEffects.Select(e => e.QuestionId).Where(sources.Contains));
         foreach (int questionId in onBothSides)
         {
             return RuleViolation.Invalid($"Question {questionId} cannot be both a condition and an action of one rule.");
         }
 
-        return CheckBranches(rule.Branches ?? [], changes, sources, context.Layout);
+        return CheckEffects(effects, changes, context)
+            ?? CheckBranches(rule.Branches ?? [], changes, sources, context.Layout);
+    }
+
+    /// <summary>
+    /// New effects: a question on the survey, each type once per question, not both enabled and disabled, and a set
+    /// value the question can take (one of its options, or a value in its type's format).
+    /// </summary>
+    private static RuleViolation? CheckEffects(
+        IReadOnlyList<SurveyFieldRuleEffectInputDto> effects, SurveyFieldRuleChanges changes, SurveyFieldRuleContext context)
+    {
+        foreach (var effect in changes.NewEffects)
+        {
+            int questionId = effect.QuestionId;
+            if (!context.QuestionTypes.TryGetValue(questionId, out string? type))
+            {
+                return NotOnSurvey(questionId);
+            }
+
+            var onQuestion = effects.Where(e => e.QuestionId == questionId).ToList();
+            if (onQuestion.Count(e => e.Type == effect.Type) > 1)
+            {
+                return RuleViolation.Invalid($"Question {questionId} has the action {effect.Type} more than once in the rule.");
+            }
+
+            if (onQuestion.Any(e => e.Type == SurveyRuleEffectTypes.Enable) && onQuestion.Any(e => e.Type == SurveyRuleEffectTypes.Disable))
+            {
+                return RuleViolation.Invalid($"Question {questionId} cannot be both enabled and disabled by one rule.");
+            }
+
+            if (effect.Type == SurveyRuleEffectTypes.SetValue && CheckSetValue(effect, type, context) is { } violation)
+            {
+                return violation;
+            }
+        }
+
+        return null;
+    }
+
+    private static RuleViolation? CheckSetValue(SurveyFieldRuleEffectInputDto effect, string type, SurveyFieldRuleContext context)
+    {
+        int questionId = effect.QuestionId;
+        if (SurveyRuleEffectTypes.OptionTypes.Contains(type, StringComparer.OrdinalIgnoreCase))
+        {
+            return effect.ResponseId is { } responseId
+                && context.ResponseIds.TryGetValue(questionId, out var responses)
+                && responses.Contains(responseId)
+                ? null
+                : RuleViolation.Invalid($"Question {questionId} needs one of its responses.");
+        }
+
+        if (!SurveyRuleEffectTypes.TypedTypes.Contains(type, StringComparer.OrdinalIgnoreCase))
+        {
+            return RuleViolation.Invalid($"Question {questionId} is a {type} question, which a rule cannot give an answer.");
+        }
+
+        if (effect.Value is null)
+        {
+            return RuleViolation.Invalid($"Question {questionId} needs a value.");
+        }
+
+        var question = new SurveyQuestionDto
+        {
+            QuestionId = questionId,
+            QuestionTypeName = type,
+            Settings = context.Settings.GetValueOrDefault(questionId)
+        };
+        return SurveyAnswerFormats.Check(question, effect.Value) is { } message
+            ? RuleViolation.Invalid($"Question {questionId}: {message}")
+            : null;
     }
 
     /// <summary>

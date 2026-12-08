@@ -27,6 +27,7 @@ public class SurveyProgressServiceTests
     private readonly Mock<ISurveyFieldRuleConditionRepository> _conditions = new();
     private readonly Mock<ISurveyFieldRuleActionRepository> _actions = new();
     private readonly Mock<ISurveyFieldRuleBranchRepository> _branches = new();
+    private readonly Mock<ISurveyFieldRuleEffectRepository> _effects = new();
     private readonly Mock<ISurveyDesignRepository> _designs = new();
     private readonly SurveyProgressService _service;
 
@@ -45,6 +46,7 @@ public class SurveyProgressServiceTests
     private readonly List<SurveyFieldRuleCondition> _storedConditions = [];
     private readonly List<SurveyFieldRuleAction> _storedActions = [];
     private readonly List<SurveyFieldRuleBranch> _storedBranches = [];
+    private readonly List<SurveyFieldRuleEffect> _storedEffects = [];
     private readonly List<SurveyQuestionInfo> _questions =
         [new() { QuestionId = 8, Name = "Colour", QuestionTypeName = "Text Box" }];
     private readonly List<QuestionOption> _options = [];
@@ -74,11 +76,14 @@ public class SurveyProgressServiceTests
             .ReturnsAsync(() => _storedActions);
         _branches.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _storedBranches);
+        _effects.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _storedEffects);
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
         _service = new SurveyProgressService(
-            _surveys.Object, _templates.Object, _rules.Object, _conditions.Object, _actions.Object, _branches.Object, _designs.Object,
+            _surveys.Object, _templates.Object, _rules.Object, _conditions.Object, _actions.Object, _branches.Object, _effects.Object,
+            _designs.Object,
             unitOfWork.Object,
             NullLogger<SurveyProgressService>.Instance);
     }
@@ -227,6 +232,38 @@ public class SurveyProgressServiceTests
 
         step.Status.Should().Be("complete");
         step.Issues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RuleWithOnlyAnEffect_HasAnAction()
+    {
+        _stored.Add(new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = 9, QuestionOrder = 2 });
+        AddRule(70, "require");
+        AddCondition(70, 8);
+        AddEffect(70, "Require", 9);
+
+        var step = await StepAsync("rules");
+
+        step.Status.Should().Be("complete");
+        step.Issues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BrokenEffects_Block_NamingEachProblem()
+    {
+        _stored.Add(new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = 9, QuestionOrder = 2 });
+        _options.Add(new QuestionOption { QuestionId = 9, ResponseId = 6 });
+        AddRule(70, "gone");
+        AddCondition(70, 8);
+        AddEffect(70, "Disable", 99);
+        AddRule(71, "stale");
+        AddCondition(71, 8);
+        AddEffect(71, "SetValue", 9, responseId: 5);
+
+        await AssertBlockedAsync(
+            "rules",
+            "Rule 'gone' uses a question that is not on the survey.",
+            "Rule 'stale' uses a response that its question no longer offers.");
     }
 
     [Fact]
@@ -402,6 +439,18 @@ public class SurveyProgressServiceTests
         (await _service.PublishAsync(SurveyId)).IsNotFound.Should().BeTrue();
         _survey.IsActive = true;
         (await _service.UnpublishAsync(SurveyId)).IsNotFound.Should().BeTrue();
+    }
+
+    private void AddEffect(int ruleId, string type, int questionId, int? responseId = null)
+    {
+        _storedEffects.Add(new SurveyFieldRuleEffect
+        {
+            SurveyFieldRuleEffectId = _storedEffects.Count + 1,
+            SurveyFieldRuleId = ruleId,
+            EffectType = type,
+            QuestionId = questionId,
+            ResponseId = responseId
+        });
     }
 
     private void AddBranch(int ruleId, string type, int? sectionId)

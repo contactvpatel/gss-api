@@ -131,7 +131,7 @@ GSS has 25 types, mapped in gss-ui `src/app/features/surveys/data/question-types
 
 ### E. Logic and Branching
 
-Field rules show or hide questions, with Equal, Not Equal, Contains and Not Contains, combined with match any or all ([surveys-feature.md](../features/surveys-feature.md#field-rules)). Since GSS-021 a rule can also show or hide a section, go to a later section or end the survey with its own ending ([Branches](../features/surveys-feature.md#branches-logic-and-branching)).
+Field rules show or hide questions, with Equal, Not Equal, Contains and Not Contains, combined with match any or all ([surveys-feature.md](../features/surveys-feature.md#field-rules)). Since GSS-021 a rule can also show or hide a section, go to a later section or end the survey with its own ending ([Branches](../features/surveys-feature.md#branches-logic-and-branching)), and since GSS-022 require, enable, disable or fill in a question ([Effects](../features/surveys-feature.md#effects-require-enable-disable-set-value)).
 
 | ID | Gap | MS | Google | Zoho | GSS today | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -140,7 +140,7 @@ Field rules show or hide questions, with Equal, Not Equal, Contains and Not Cont
 | E3 | Show or hide a whole section | ◐ | ✅ | ✅ | Built: a rule shows or hides a section (GSS-021) | P1 |
 | E4 | Numeric and date operators (greater, less, between, is empty) | ❌ | ❌ | ✅ | Four operators only | P1 |
 | E5 | Shuffle question or option order | ✅ | ✅ | ✅ | None | P1 |
-| E6 | Rule actions beyond show and hide (require, enable, disable, set value) | ❌ | ❌ | ✅ | Show and Hide only | P2 |
+| E6 | Rule actions beyond show and hide (require, enable, disable, set value) | ❌ | ❌ | ✅ | Built: Require, Enable, Disable and Set value effects (GSS-022) | P2 |
 | E7 | Answer piping ("Thanks, {name}") | ❌ | ❌ | ✅ | None | P2 |
 | E8 | Conditional thank-you page or redirect | ❌ | ❌ | ✅ | An ending rule shows its own heading and message (E2); no redirect | P2 |
 
@@ -290,6 +290,7 @@ Update this table when a gap changes status. Link the plan, ticket or pull reque
 | E1 | Done | Rule branches (GSS-021) |
 | E2 | Done | Rule branches (GSS-021) |
 | E3 | Done | Rule branches (GSS-021) |
+| E6 | Done | Rule effects (GSS-022). Fixed 2026-12-08: Set value takes its answer back when the rule stops matching |
 | C1 | Open | |
 | C2 | Open | |
 | C3 | Done | gss-ui `survey-reorder.component.ts` (no API change) |

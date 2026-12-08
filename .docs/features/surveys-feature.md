@@ -35,11 +35,11 @@
 
 This feature replaces the survey list and the seven steps (basic information, template, field rules, languages, schedule, owners and coverage) of the legacy MVC survey wizard, and adds wizard progress and publishing. Routes are under `api/v1/surveys`; the Design step is [survey-design-feature.md](survey-design-feature.md).
 
-A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one to three per row, adds rules that show or hide questions and sections, skip to a later section or end the survey, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
+A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one to three per row, adds rules that show or hide questions and sections, require, enable, disable or fill in questions, skip to a later section or end the survey, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
 
 ## Data Model
 
-The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns added by migrations `GSS-006`, `GSS-009` and `GSS-010`, the indexes added by migrations `GSS-007` and `GSS-008`, and the branch table added by migration `GSS-021`.
+The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns added by migrations `GSS-006`, `GSS-009` and `GSS-010`, the indexes added by migrations `GSS-007` and `GSS-008`, the branch table added by migration `GSS-021` and the effect table added by migration `GSS-022`.
 
 | Table | Use |
 | --- | --- |
@@ -50,6 +50,7 @@ The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns adde
 | `Question`, `QuestionResponse`, `Response` | Read only: the question bank. |
 | `SurveyFieldRule`, `SurveyFieldRuleCondition`, `SurveyFieldRuleAction` | Field rules. `Name` and `ResponseValue` are `varchar`. `SurveyFieldRule.IsActive bit NOT NULL DEFAULT 1` (new) switches a rule off. |
 | `SurveyFieldRuleBranch` | New (GSS-021): a rule's branch. `BranchType varchar(20)` (`ShowSection`, `HideSection`, `GoToSection`, `EndSurvey`, check constraint), `SectionId int NULL` (foreign key; null only for `EndSurvey`), `EndingJson nvarchar(max) NULL` (`ISJSON`; only for `EndSurvey`). The legacy app never reads it. |
+| `SurveyFieldRuleEffect` | New (GSS-022): a rule's effect on a question. `EffectType varchar(20)` (`Require`, `Enable`, `Disable`, `SetValue`, check constraint), `QuestionId int` (foreign key), `ResponseId int NULL` (foreign key) and `Value nvarchar(500) NULL`: a `SetValue` has exactly one of the two, the others neither (check constraint). The legacy app never reads it. |
 | `SurveySchedule` | A Karyakar Report's geo level, dates (`date`), frequency and on-demand switch. |
 | `SurveyOwner` | An owner role (MIS role ID) of type `Primary` or `Secondary`. |
 | `SurveyEntity` | A coverage row: geo level, entity type and entity (MIS IDs; null means every one). |
@@ -166,7 +167,7 @@ Sections have no stored order: a section appears where its first question is. Sh
 
 ### Field Rules
 
-A rule has a name (50), a logical operator (match any or all), conditions (`questionId`, `comparisonOperatorId`, and `responseId` or `responseValue` up to 500) actions (`questionId`, `actionId`) and branches ([below](#branches-logic-and-branching)): 1 to 1000 conditions, up to 1000 actions and up to 1000 branches, with at least one action or branch. `name` and `responseValue` accept only code page 1252 characters (400 otherwise). `POST` and `PUT` send the whole rule.
+A rule has a name (50), a logical operator (match any or all), conditions (`questionId`, `comparisonOperatorId`, and `responseId` or `responseValue` up to 500) actions (`questionId`, `actionId`), branches ([below](#branches-logic-and-branching)) and effects ([below](#effects-require-enable-disable-set-value)): 1 to 1000 conditions, up to 1000 each of actions, branches and effects, with at least one action, branch or effect. `name` and `responseValue` accept only code page 1252 characters (400 otherwise). `POST` and `PUT` send the whole rule.
 
 A requested row equal in every value to a stored row of the rule (a blank and a missing `responseValue` are equal) is **unchanged**: the stored row keeps its ID and is not checked, so legacy rules stay editable. Each stored row matches one requested row. Unmatched stored rows are soft-deleted and unmatched requested rows are new (400 when broken):
 
@@ -176,7 +177,7 @@ A requested row equal in every value to a stored row of the rule (a blank and a 
 - A question with responses needs one of its `responseId`s and no value; other questions need only a `responseValue`.
 - A question has one action in a rule, and is not both a condition and an action of it.
 
-Deleting a rule soft-deletes its conditions, actions and branches. A save that changes nothing writes nothing.
+Deleting a rule soft-deletes its conditions, actions, branches and effects. A save that changes nothing writes nothing.
 
 #### Branches (logic and branching)
 
@@ -201,6 +202,27 @@ A go-to or end is decided at the last stretch of the layout holding one of the r
 `branches` left out (`null`) keeps the stored ones, so a client that knows no branches does not delete them; `[]` removes them. Moving questions can leave a go-to pointing backwards or a branch on a section no longer used; `progress` then names the rule and blocks publishing.
 
 Branches are invisible to the legacy app: its rule rows are unchanged, so it keeps showing and hiding questions, and a survey answered there shows every section and ends normally. A rule with branches and no question action is listed there with no action.
+
+#### Effects (require, enable, disable, set value)
+
+Besides showing and hiding, a rule can have `effects` (0 to 1000): `{ type, questionId, responseId, value }`. Like branches they are not `ActionId` codes, so the legacy rule form never offers them.
+
+| `type` | `responseId` / `value` | What the renderer does |
+| --- | --- | --- |
+| `Require` | Neither | While the rule matches, the question needs an answer, whatever its own setting |
+| `Enable` | Neither | The question cannot be answered until the rule matches |
+| `Disable` | Neither | The question cannot be answered while the rule matches |
+| `SetValue` | One of the two | When the rule comes to match, fills in the answer (and takes it back when the rule stops matching): `responseId`, one of the question's options (Drop Down, Multiple Radio Button, Rating Options, Multiple CheckBox, Single Checkbox), or `value` (up to 500, any characters), typed into a Text Box, Text Area, Number, Decimal, Currency, Email or Phone question in its type's format |
+
+Of the rules enabling or disabling one question, the last in list order decides, as for show and hide. A disabled question keeps its answer, which is saved, and is not checked (required or format). A set value is filled in once, when an answer makes the rule match; the person can change it afterwards unless a rule disables the question, and the rules asking about it are applied in turn. When an answer makes the rule stop matching, the question gets back the answer it held before the rule filled it in (blank, or what the person had given), unless the person changed the filled-in answer since. Saved answers drawn into a reopened survey are never overwritten, and an answer filled in before the survey was saved is not taken back after it is reopened (the renderer cannot tell it from one the person chose).
+
+`effects` follows the row rules above: an effect equal to a stored one (type, question, option and value) is unchanged and not checked. New effects are checked (400 when broken):
+
+- The question is on the survey and is not one of the rule's condition questions.
+- A question has each type once in a rule, and not both `Enable` and `Disable`.
+- A `SetValue` names an option of its question, or a value its type accepts (other types, such as dates, ratings and signatures, cannot be set).
+
+`effects` left out (`null`) keeps the stored ones; `[]` removes them. `progress` blocks publishing when an effect's question has left the survey or a set option is no longer one of the question's options. The legacy app never reads effects: a survey answered there shows and hides questions only.
 
 A rule can be switched off instead of deleted: `.../disable` sets `IsActive = 0` and `.../enable` sets it back, writing only that column, so the rule keeps its rows and can be switched on again unchanged. A new rule is on, and `POST`/`PUT` never change the switch (it is not in the body). `GET` returns every rule with `isActive`. A rule that is off shows or hides nothing, blocks no publishing, and stays off in a clone. It still uses its questions, so they cannot be removed from the survey while it exists. `SurveyTemplate.IsConditional` is never written (production data holds 0 everywhere).
 
@@ -256,7 +278,7 @@ Rows the survey already has are skipped, so repeating a request is harmless; the
 
 - The survey row with every column except the name. The copy is inactive.
 - Active questions (order, required and conditional flags, remarks, section, `LayoutRow`) and their validations.
-- Field rules with their conditions, actions, branches (endings included) and on/off state.
+- Field rules with their conditions, actions, branches (endings included), effects and on/off state.
 - The schedule (the lowest ID where there are two), owners and coverage.
 
 Assignments, occurrences and responses are not copied. Stored values are copied without new validation, so any legacy survey can be cloned. A translated name in `LanguageMetadata` is copied unchanged.
@@ -323,7 +345,7 @@ The division is that of the survey's department. Settings are under `MisService:
 | --- | --- | --- | --- |
 | `basicInfo` | Always | The sub-type is no longer active in the survey's department | Yes |
 | `questions` | Always | No questions, or a question answered by choosing (the types that take responses) has no active response | Yes |
-| `rules` | Always (optional) | A rule that is on lacks a condition or an action (question or branch), uses a question not on the survey, uses a response its question no longer offers, has a branch on a section no question of the survey is in, or goes to a section that no longer comes after its questions | Yes |
+| `rules` | Always (optional) | A rule that is on lacks a condition or an action (question action, branch or effect), uses a question not on the survey, uses a response its question no longer offers (in a condition or a set value), has a branch on a section no question of the survey is in, or goes to a section that no longer comes after its questions | Yes |
 | `languages` | Always (optional) | Multi-language is on without a primary language | Yes |
 | `schedule` | Karyakar Report | No schedule | Yes |
 | `owners` | Karyakar Report | Not exactly one primary owner | Yes |
@@ -371,7 +393,7 @@ HTTP/1.1 204 No Content
 | Business | [SurveyService.cs](../../src/GSS.Business/Services/SurveyService.cs), [SurveyQuestionService.cs](../../src/GSS.Business/Services/SurveyQuestionService.cs), [SurveyLayout.cs](../../src/GSS.Business/Helpers/SurveyLayout.cs), [SurveyMappingConfig.cs](../../src/GSS.Business/Mappings/SurveyMappingConfig.cs) |
 | Infrastructure | [SurveyRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyRepository.cs), [SurveyTemplateRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyTemplateRepository.cs), [SurveyTemplateRegularExpressionRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyTemplateRegularExpressionRepository.cs), [migration](../../src/GSS.Infrastructure/DbUp/Migrations/20261126-120000-GSS-006-SurveyTemplate-LayoutRow.sql), [rule switch migration](../../src/GSS.Infrastructure/DbUp/Migrations/20261128-100000-GSS-009-SurveyFieldRule-IsActive.sql) |
 | Api | [SurveyController.cs](../../src/GSS.Api/Controllers/SurveyController.cs), [SurveyQuestionController.cs](../../src/GSS.Api/Controllers/SurveyQuestionController.cs), `ModuleCode.Surveys` in [AsmPermission.cs](../../src/GSS.Api/Authorization/AsmPermission.cs) |
-| Field rules | [SurveyFieldRuleController.cs](../../src/GSS.Api/Controllers/SurveyFieldRuleController.cs), [SurveyFieldRuleService.cs](../../src/GSS.Business/Services/SurveyFieldRuleService.cs), [SurveyFieldRuleCheck.cs](../../src/GSS.Business/Helpers/SurveyFieldRuleCheck.cs), [SurveyFieldRuleRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyFieldRuleRepository.cs) and its condition, action and branch repositories; [SurveySectionLayout.cs](../../src/GSS.Business/Helpers/SurveySectionLayout.cs), [SurveyRuleEndings.cs](../../src/GSS.Business/Helpers/SurveyRuleEndings.cs), [branch migration](../../src/GSS.Infrastructure/DbUp/Migrations/20261207-120000-GSS-021-SurveyFieldRule-Branches.sql) |
+| Field rules | [SurveyFieldRuleController.cs](../../src/GSS.Api/Controllers/SurveyFieldRuleController.cs), [SurveyFieldRuleService.cs](../../src/GSS.Business/Services/SurveyFieldRuleService.cs), [SurveyFieldRuleCheck.cs](../../src/GSS.Business/Helpers/SurveyFieldRuleCheck.cs), [SurveyFieldRuleRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyFieldRuleRepository.cs) and its condition, action, branch and effect repositories; [SurveySectionLayout.cs](../../src/GSS.Business/Helpers/SurveySectionLayout.cs), [SurveyRuleEndings.cs](../../src/GSS.Business/Helpers/SurveyRuleEndings.cs), [SurveyRuleEffectTypes.cs](../../src/GSS.Business/Helpers/SurveyRuleEffectTypes.cs), [branch migration](../../src/GSS.Infrastructure/DbUp/Migrations/20261207-120000-GSS-021-SurveyFieldRule-Branches.sql), [effect migration](../../src/GSS.Infrastructure/DbUp/Migrations/20261207-140000-GSS-022-SurveyFieldRule-Effects.sql) |
 | Languages | [SurveyLanguageController.cs](../../src/GSS.Api/Controllers/SurveyLanguageController.cs), [SurveyLanguageService.cs](../../src/GSS.Business/Services/SurveyLanguageService.cs), [SurveyTranslations.cs](../../src/GSS.Business/Helpers/SurveyTranslations.cs) |
 | Progress and publishing | [SurveyPublishController.cs](../../src/GSS.Api/Controllers/SurveyPublishController.cs), [SurveyProgressService.cs](../../src/GSS.Business/Services/SurveyProgressService.cs) |
 | Schedule and owners | [SurveyScheduleController.cs](../../src/GSS.Api/Controllers/SurveyScheduleController.cs), [SurveyScheduleService.cs](../../src/GSS.Business/Services/SurveyScheduleService.cs), [SurveyOwnerController.cs](../../src/GSS.Api/Controllers/SurveyOwnerController.cs), [SurveyOwnerService.cs](../../src/GSS.Business/Services/SurveyOwnerService.cs), [SurveyGeoLevels.cs](../../src/GSS.Business/Helpers/SurveyGeoLevels.cs), [SurveyReport.cs](../../src/GSS.Business/Helpers/SurveyReport.cs) |
@@ -410,15 +432,16 @@ Service registration is in `Business/DependencyInjection.cs`; validators and map
 
 ## Testing
 
-- Unit: `SurveyLayoutTests` (row rules), `SurveyFieldRuleCheckTests` (rule rows and branches), `SurveyRuleEndingValidator` cases in `SaveSurveyFieldRuleValidatorTests`, `SurveyTranslationsTests` (stored JSON), `SurveyGeoLevelsTests`, `SurveyCoverageExpansionTests` (selection to rows), `SurveyAssignmentCalendarTests` (dates), `SurveyCoveredEntitiesTests` (rows to entities), `SurveyOwnerMatchingTests`, `SurveyAssignmentPlanTests`, and a service, validator and controller test class for each part (`Survey*ServiceTests`, `*ValidatorTests`, `Survey*ControllerTests`).
+- Unit: `SurveyLayoutTests` (row rules), `SurveyFieldRuleCheckTests` (rule rows, branches and effects), `SurveyRuleEndingValidator` cases in `SaveSurveyFieldRuleValidatorTests`, `SurveyTranslationsTests` (stored JSON), `SurveyGeoLevelsTests`, `SurveyCoverageExpansionTests` (selection to rows), `SurveyAssignmentCalendarTests` (dates), `SurveyCoveredEntitiesTests` (rows to entities), `SurveyOwnerMatchingTests`, `SurveyAssignmentPlanTests`, and a service, validator and controller test class for each part (`Survey*ServiceTests`, `*ValidatorTests`, `Survey*ControllerTests`).
 - Integration (needs SQL Server): `SurveyRepositoryIntegrationTests` (including the survey lock), `SurveyTemplateRepositoryIntegrationTests`, `SurveyLayoutMigrationIntegrationTests`, `SurveyFieldRuleRepositoryIntegrationTests`, `SurveyReportRepositoryIntegrationTests`, `SurveyAssignmentRepositoryIntegrationTests`, `SurveyQuestionApiIntegrationTests`, `SurveyPublishApiIntegrationTests`, `SurveyReportApiIntegrationTests` and `SurveyCloneAssignApiIntegrationTests` (end to end, with ASM permission, department scope and MIS data faked).
 
 See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) for commands.
 
 ## Known Limits
 
-- **Survey-taking app**: it must read `LayoutRow`, or two-per-row shows only in the builder, and skip rules with `IsActive = 0`, or a rule switched off still shows and hides questions there. It never reads branches, so it shows every section and never ends early.
+- **Survey-taking app**: it must read `LayoutRow`, or two-per-row shows only in the builder, and skip rules with `IsActive = 0`, or a rule switched off still shows and hides questions there. It never reads branches or effects, so it shows every section, never ends early, and never requires, disables or fills in a question by rule.
 - **Branches are not enforced on save**: like hidden questions (D1), the API stores the answers it is sent; only the renderer leaves out the sections a rule hides or skips.
+- **Effects are not enforced on save**: required answers are checked in the browser only (Q5), so a rule's `Require` is too, and the API stores an answer to a question a rule disables, or one changed from a set value.
 - **Module codes**: `SUR` is unconfirmed; `SURCLON` and `SURASG` must exist in ASM for this application.
 - **Deleted surveys keep their questions and rules**: their `SurveyTemplate` and rule rows stay active, so those questions and sections still cannot be deleted.
 - **MIS contracts**: geo level, entity type, entity, child entity and owner position requests follow the legacy client and have not been run against MIS.

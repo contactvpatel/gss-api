@@ -181,6 +181,60 @@ public class SurveyPublishApiIntegrationTests(WebAppFactory factory) : ApiIntegr
         progress.Steps.Single(s => s.Key == "rules").Issues.Should().Equal("Rule 'Skip' goes to a section that does not come after its questions.");
     }
 
+    [Fact]
+    public async Task Effects_AreSaved_Drawn_Kept_AndChecked()
+    {
+        var seed = await ArrangeAsync();
+        int matchAll = await InsertCodeAsync("LogicalOperatorId", "Match All");
+        int equal = await InsertCodeAsync("ComparisonOperatorId", "Equal");
+        int textBoxType = await InsertCodeAsync("QuestionTypeId", "Text Box");
+        await ScalarAsync<int>($"UPDATE [dbo].[Question] SET [QuestionTypeId] = {textBoxType} WHERE [QuestionId] = {seed.TextBox}; SELECT 1");
+        using var host = CreateHost(Factory);
+        using var client = CreateClient(host);
+        var survey = await CreateSurveyAsync(client, seed);
+        string surveyUrl = $"/api/v1/surveys/{survey.SurveyId}";
+        await PostAsync<IReadOnlyList<SurveyQuestionDto>>(
+            client, $"{surveyUrl}/questions", "questions-1", new AddSurveyQuestionsDto { QuestionIds = [seed.DropDown, seed.TextBox] });
+        SurveyFieldRuleConditionInputDto[] conditions =
+            [new() { QuestionId = seed.DropDown, ComparisonOperatorId = equal, ResponseId = seed.Response }];
+        SaveSurveyFieldRuleDto rule = new()
+        {
+            Name = "Fill in",
+            LogicalOperatorId = matchAll,
+            Conditions = conditions,
+            Effects =
+            [
+                new SurveyFieldRuleEffectInputDto { Type = "Require", QuestionId = seed.TextBox },
+                new SurveyFieldRuleEffectInputDto { Type = "Disable", QuestionId = seed.TextBox },
+                new SurveyFieldRuleEffectInputDto { Type = "SetValue", QuestionId = seed.TextBox, Value = "હા" }
+            ]
+        };
+
+        var created = await PostAsync<SurveyFieldRuleDto>(client, $"{surveyUrl}/rules", "rule-effects", rule);
+        created.Actions.Should().BeEmpty();
+        created.Effects.Select(e => (e.Type, e.QuestionId, e.Value)).Should().Equal(
+            ("Require", seed.TextBox, null), ("Disable", seed.TextBox, null), ("SetValue", seed.TextBox, "હા"));
+        (await ScalarAsync<string>($"SELECT [Value] FROM [dbo].[SurveyFieldRuleEffect] WHERE [SurveyFieldRuleId] = {created.SurveyFieldRuleId} AND [EffectType] = 'SetValue'"))
+            .Should().Be("હા");
+
+        // A client that sends no effects keeps them.
+        using var renamed = await client.PutAsJsonAsync(
+            $"{surveyUrl}/rules/{created.SurveyFieldRuleId}",
+            new { name = "Renamed", logicalOperatorId = matchAll, conditions, actions = new[] { new { questionId = seed.TextBox, actionId = await InsertCodeAsync("ActionId", "Show") } } });
+        renamed.StatusCode.Should().Be(HttpStatusCode.NoContent, await renamed.Content.ReadAsStringAsync());
+
+        using var conflicting = await client.PostAsJsonAsync($"{surveyUrl}/rules", rule with
+        {
+            Effects = [new SurveyFieldRuleEffectInputDto { Type = "SetValue", QuestionId = seed.DropDown, ResponseId = seed.Response }]
+        });
+        conflicting.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await conflicting.Content.ReadAsStringAsync()).Should().Contain("both a condition and an action");
+
+        var render = await GetAsync<SurveyRenderDto>(client, $"{surveyUrl}/render");
+        render.FieldRules.Single().Effects.Select(e => e.Type).Should().Equal("Require", "Disable", "SetValue");
+        (await GetAsync<SurveyProgressDto>(client, $"{surveyUrl}/progress")).CanPublish.Should().BeTrue();
+    }
+
     private static Task<int> InsertSectionAsync(string name)
     {
         return InsertAsync(

@@ -281,6 +281,119 @@ public class SurveyFieldRuleCheckTests
         changes.RemovedBranches.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("Require", NotOnSurvey, null, null, "Question 99 is not on the survey.")]
+    [InlineData("SetValue", DropDown, 1, null, "Question 9 needs one of its responses.")]
+    [InlineData("SetValue", TextBox, null, null, "Question 10 needs a value.")]
+    [InlineData("SetValue", Number, null, "abc", "Question 12: Enter a whole number.")]
+    [InlineData("SetValue", Decimal, null, "1.234", "Question 13: Enter a number with at most 2 decimal places.")]
+    [InlineData("SetValue", DateQuestion, null, "01/02/2026", "Question 14 is a Date question, which a rule cannot give an answer.")]
+    public void NewEffect_BreakingARule_IsInvalid(string type, int questionId, int? responseId, string? value, string message)
+    {
+        AssertEffectInvalid([Effect(type, questionId, responseId, value)], message);
+    }
+
+    [Theory]
+    [InlineData("SetValue", DropDown, 3, null)]
+    [InlineData("SetValue", TextBox, null, "hello")]
+    [InlineData("SetValue", Number, null, "42")]
+    [InlineData("SetValue", Decimal, null, "1.25")]
+    [InlineData("Require", DateQuestion, null, null)]
+    [InlineData("Disable", TextBox, null, null)]
+    public void NewEffect_FollowingTheRules_IsAccepted(string type, int questionId, int? responseId, string? value)
+    {
+        var rule = EffectRule([Effect(type, questionId, responseId, value)]);
+
+        SurveyFieldRuleCheck.Check(rule, SurveyFieldRuleCheck.Match(rule, [], [], [], []), EffectContext).Should().BeNull();
+    }
+
+    [Fact]
+    public void SameEffectTwiceOnAQuestion_IsInvalid()
+    {
+        AssertEffectInvalid([Effect("Require", TextBox), Effect("Require", TextBox)], "Question 10 has the action Require more than once in the rule.");
+    }
+
+    [Fact]
+    public void EnablingAndDisablingAQuestion_IsInvalid()
+    {
+        AssertEffectInvalid([Effect("Enable", TextBox), Effect("Disable", TextBox)], "Question 10 cannot be both enabled and disabled by one rule.");
+    }
+
+    [Fact]
+    public void EffectOnAConditionsQuestion_IsInvalid()
+    {
+        AssertEffectInvalid([Effect("Require", CheckBox)], "Question 8 cannot be both a condition and an action of one rule.");
+    }
+
+    [Fact]
+    public void NewConditionOnAnEffectsQuestion_IsInvalid()
+    {
+        var rule = EffectRule([Effect("Disable", DropDown)]) with { Conditions = [Condition(DropDown, Equal, 3)] };
+
+        SurveyFieldRuleCheck.Check(rule, SurveyFieldRuleCheck.Match(rule, [], [], [], []), EffectContext)!.Message
+            .Should().Be("Question 9 cannot be both a condition and an action of one rule.");
+    }
+
+    [Fact]
+    public void Match_StoredEffectSentUnchanged_IsNotNew_AndBlankValueIsNone()
+    {
+        SurveyFieldRuleEffect stored = new() { SurveyFieldRuleEffectId = 6, EffectType = "SetValue", QuestionId = TextBox, Value = "hi" };
+        SurveyFieldRuleEffect blank = new() { SurveyFieldRuleEffectId = 7, EffectType = "Require", QuestionId = TextBox, Value = " " };
+        var rule = EffectRule([Effect("SetValue", TextBox, value: "hi"), Effect("Require", TextBox)]);
+
+        var changes = SurveyFieldRuleCheck.Match(rule, [], [], [], [stored, blank]);
+
+        changes.NewEffects.Should().BeEmpty();
+        changes.RemovedEffects.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Match_WithoutRequestedEffects_KeepsTheStoredOnes()
+    {
+        SurveyFieldRuleEffect stored = new() { SurveyFieldRuleEffectId = 6, EffectType = "Require", QuestionId = TextBox };
+        var rule = Rule([Condition(DropDown, Equal, 3)], [Action(Target, Show)]);
+
+        var changes = SurveyFieldRuleCheck.Match(rule, [], [], [], [stored]);
+
+        changes.NewEffects.Should().BeEmpty();
+        changes.RemovedEffects.Should().BeEmpty();
+        changes.IsEmpty.Should().BeFalse();
+    }
+
+    private const int Number = 12;
+    private const int Decimal = 13;
+    private const int DateQuestion = 14;
+
+    private static readonly SurveyFieldRuleContext EffectContext = Context with
+    {
+        QuestionTypes = new Dictionary<int, string>(Context.QuestionTypes)
+        {
+            [Number] = "Number",
+            [Decimal] = "Decimal",
+            [DateQuestion] = "Date"
+        },
+        Settings = new Dictionary<int, QuestionSettingsDto?> { [Decimal] = new() { DecimalPlaces = 2 } }
+    };
+
+    private static SurveyFieldRuleEffectInputDto Effect(string type, int questionId, int? responseId = null, string? value = null)
+    {
+        return new SurveyFieldRuleEffectInputDto { Type = type, QuestionId = questionId, ResponseId = responseId, Value = value };
+    }
+
+    private static SaveSurveyFieldRuleDto EffectRule(SurveyFieldRuleEffectInputDto[] effects)
+    {
+        return Rule([Condition(CheckBox, Contains, 1)], []) with { Effects = effects };
+    }
+
+    private static void AssertEffectInvalid(SurveyFieldRuleEffectInputDto[] effects, string message)
+    {
+        var rule = EffectRule(effects);
+        var violation = SurveyFieldRuleCheck.Check(rule, SurveyFieldRuleCheck.Match(rule, [], [], [], []), EffectContext);
+
+        violation.Should().NotBeNull();
+        violation!.Message.Should().Be(message);
+    }
+
     private static readonly SurveyRuleEndingDto Ending = new() { Heading = "Done", Message = "Bye" };
 
     private static SurveyFieldRuleBranchInputDto Branch(string type, int? sectionId)

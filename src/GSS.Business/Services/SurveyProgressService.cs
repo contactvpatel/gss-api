@@ -21,6 +21,7 @@ public class SurveyProgressService(
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
     ISurveyFieldRuleBranchRepository branchRepository,
+    ISurveyFieldRuleEffectRepository effectRepository,
     ISurveyDesignRepository designRepository,
     IUnitOfWork unitOfWork,
     ILogger<SurveyProgressService> logger)
@@ -160,8 +161,8 @@ public class SurveyProgressService(
     }
 
     /// <summary>
-    /// Per rule that is switched on: a missing condition or action (a question or a branch), a row on a question that is
-    /// not on the survey, a condition on a response its question no longer offers, a branch on a section no question of
+    /// Per rule that is switched on: a missing condition or action (a question, a branch or an effect), a row on a question
+    /// that is not on the survey, a condition or a set value on a response its question no longer offers, a branch on a section no question of
     /// the survey is in, and a go-to section that no longer comes after the rule's questions (the questions were moved).
     /// A rule switched off shows or hides nothing, so it blocks nothing.
     /// </summary>
@@ -184,6 +185,8 @@ public class SurveyProgressService(
             .ToLookup(a => a.SurveyFieldRuleId, a => a.QuestionId);
         var branches = (await branchRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false))
             .ToLookup(b => b.SurveyFieldRuleId);
+        var effects = (await effectRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false))
+            .ToLookup(e => e.SurveyFieldRuleId);
         var onSurvey = templates.Select(t => t.QuestionId).ToHashSet();
         var layout = SurveySectionLayout.From(templates);
 
@@ -195,7 +198,7 @@ public class SurveyProgressService(
                 issues.Add($"Rule '{rule.Name}' has no condition.");
             }
 
-            if (!actions[rule.Id].Any() && !branches[rule.Id].Any())
+            if (!actions[rule.Id].Any() && !branches[rule.Id].Any() && !effects[rule.Id].Any())
             {
                 issues.Add($"Rule '{rule.Name}' has no action.");
             }
@@ -212,13 +215,16 @@ public class SurveyProgressService(
                 issues.Add($"Rule '{rule.Name}' goes to a section that does not come after its questions.");
             }
 
-            if (conditions[rule.Id].Select(c => c.QuestionId).Concat(actions[rule.Id]).Any(questionId => !onSurvey.Contains(questionId)))
+            if (conditions[rule.Id].Select(c => c.QuestionId).Concat(actions[rule.Id]).Concat(effects[rule.Id].Select(e => e.QuestionId))
+                    .Any(questionId => !onSurvey.Contains(questionId)))
             {
                 issues.Add($"Rule '{rule.Name}' uses a question that is not on the survey.");
             }
 
-            if (conditions[rule.Id].Any(c => c.ResponseId is { } responseId
-                    && onSurvey.Contains(c.QuestionId) && !options[c.QuestionId].Contains(responseId)))
+            var answered = conditions[rule.Id].Select(c => (c.QuestionId, c.ResponseId))
+                .Concat(effects[rule.Id].Select(e => (e.QuestionId, e.ResponseId)));
+            if (answered.Any(row => row.ResponseId is { } responseId
+                    && onSurvey.Contains(row.QuestionId) && !options[row.QuestionId].Contains(responseId)))
             {
                 issues.Add($"Rule '{rule.Name}' uses a response that its question no longer offers.");
             }
