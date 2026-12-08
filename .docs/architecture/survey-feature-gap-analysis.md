@@ -67,11 +67,11 @@ Keep these; none of the three main competitors offers them.
 
 ### A. Results and Analytics
 
-gss-ui has no results route and gss-api has no endpoint that reads collected answers other than a single launch's form. Legacy data dumps are the only way to see answers today.
+A1 added the response summary: `GET /surveys/{id}/results/summary` and the gss-ui Results page ([survey-results-feature.md](../features/survey-results-feature.md)). Individual responses, exports and the rest below still exist only as legacy data dumps.
 
 | ID | Gap | MS | Google | Zoho | GSS today | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
-| A1 | Response summary with live charts per question | ✅ | ✅ | ✅ | None | P0 |
+| A1 | Response summary with live charts per question | ✅ | ✅ | ✅ | Built: one summary of every response, a chart and count table per question by type, reloaded every 30 seconds and on Refresh; no filters ([survey-results-feature.md](../features/survey-results-feature.md)) | P0 |
 | A2 | Browse individual responses | ✅ | ✅ | ✅ | None | P0 |
 | A3 | Export responses to CSV or Excel | ✅ | ✅ | ✅ | None in GSS; legacy data dumps only | P0 |
 | A4 | Completion status per assignee and occurrence ("who has not submitted") | ❌ | ❌ | ◐ | Assignments and due dates are stored (`dbo.SurveyOccurrence`); no read or screen | P0 |
@@ -271,7 +271,7 @@ Update this table when a gap changes status. Link the plan, ticket or pull reque
 | ID | Status | Link |
 | --- | --- | --- |
 | D1 | Open | |
-| A1 | Open | |
+| A1 | Done | Response summary, `GET /surveys/{id}/results/summary` (no migration) |
 | A2 | Open | |
 | A3 | Open | |
 | A4 | Open | |

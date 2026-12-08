@@ -38,6 +38,7 @@ public partial class DocumentationTests
         "features/sections-feature.md",
         "features/survey-design-feature.md",
         "features/survey-render-feature.md",
+        "features/survey-results-feature.md",
         "features/survey-sub-types-feature.md",
         "features/survey-types-feature.md",
         "features/surveys-feature.md",

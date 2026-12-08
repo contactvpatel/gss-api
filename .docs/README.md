@@ -131,6 +131,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [sections-feature.md](features/sections-feature.md) | Sections: department-owned groups of a survey's questions. |
 | [survey-design-feature.md](features/survey-design-feature.md) | Survey design: themes, overrides, thank-you page, design images and history. |
 | [survey-render-feature.md](features/survey-render-feature.md) | Survey render: everything needed to draw a survey in one request. |
+| [survey-results-feature.md](features/survey-results-feature.md) | Survey results: a survey's response summary, per question counts, averages and latest answers. |
 | [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey sub-types: second level under a survey type; reference for the legacy-table conventions. |
 | [survey-types-feature.md](features/survey-types-feature.md) | Survey types: department-owned first level of classification. |
 | [surveys-feature.md](features/surveys-feature.md) | Surveys: list and wizard steps (basic info, questions and layout, field rules, languages, schedule, owners, coverage), progress, publishing, clone and assignment. |
