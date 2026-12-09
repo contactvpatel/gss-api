@@ -11,7 +11,10 @@ public class UpdateQuestionResponseDtoValidator : AbstractValidator<UpdateQuesti
     /// <summary>Defines the rules.</summary>
     public UpdateQuestionResponseDtoValidator()
     {
+        // A child validator skips a null value, so "responseIds": null needs its own rule.
         RuleFor(x => x.ResponseIds)
+            .NotNull()
+            .WithMessage("At least one Response is required.")
             .SetValidator(new ResponseIdsValidator());
     }
 }

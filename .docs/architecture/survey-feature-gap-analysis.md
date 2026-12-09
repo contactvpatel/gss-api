@@ -100,7 +100,7 @@ The render endpoint needs ASM `SUR` View and the survey's department in scope, s
 
 ### C. Question Types
 
-GSS has 25 types, mapped in gss-ui `src/app/features/surveys/data/question-types.ts`: Text Box, Text Area, Date, Time, Drop Down, five MIS drop-downs, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider and Ranking (named Reorder Response Options until the seed `GSS-020` renamed the code; the legacy app, gss-api, gss-ui and the `SurveyDataAnalysis` procedure all match the new name), plus the eight formatted types of [questions-feature.md](../features/questions-feature.md#formatted-question-types) (Number, Decimal, Currency, Email, Phone, Date Time, Signature, Consent). New types are rows of the `QuestionTypeId` code group plus a renderer control.
+GSS has 25 types, mapped in gss-ui `src/app/features/surveys/data/question-types.ts`: Text Box, Text Area, Date, Time, Drop Down, five MIS drop-downs, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider and Ranking (named Reorder Response Options until the seed `GSS-020` renamed the code; the GSS web app that shares this database, gss-api, gss-ui and the `SurveyDataAnalysis` procedure all match the new name), plus the eight formatted types of [questions-feature.md](../features/questions-feature.md#formatted-question-types) (Number, Decimal, Currency, Email, Phone, Date Time, Signature, Consent). New types are rows of the `QuestionTypeId` code group plus a renderer control.
 
 | ID | Gap | MS | Google | Zoho | GSS today | Priority |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -163,7 +163,7 @@ public class SurveyTypeController(ISurveyTypeService surveyTypeService, IDepartm
     /// Soft-deletes a survey type.
     /// </summary>
     /// <param name="id">Survey type ID.</param>
-    /// <returns>204 (also when already deleted), 404, or 409 if the survey type has active sub-types.</returns>
+    /// <returns>204, 404 if it does not exist, is already deleted or is not in the caller's departments, or 409 if the survey type has active sub-types.</returns>
     [HttpDelete("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.SurveyTypes, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

@@ -111,10 +111,24 @@ public sealed class QuestionRepository(
             return [];
         }
 
-        return await QueryAsync<int>(
-            "SELECT DISTINCT [QuestionId] FROM [dbo].[SurveyTemplate] WHERE [QuestionId] IN @Ids AND [IsDeleted] = 0",
-            new { Ids = questionIds },
-            cancellationToken).ConfigureAwait(false);
+        // A deleted survey leaves its rows active; they hold nothing.
+        const string sql = @"
+            SELECT DISTINCT t.[QuestionId]
+            FROM [dbo].[SurveyTemplate] t
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE t.[QuestionId] IN @Ids AND t.[IsDeleted] = 0";
+
+        return await QueryAsync<int>(sql, new { Ids = questionIds }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> LockAsync(int questionId, CancellationToken cancellationToken = default)
+    {
+        // Runs on the transaction's connection (the read helper enlists), so the lock lasts until it ends.
+        const string sql = @"
+            SELECT [QuestionId] FROM [dbo].[Question] WITH (UPDLOCK, ROWLOCK) WHERE [QuestionId] = @QuestionId AND [IsDeleted] = 0";
+
+        return await QueryFirstOrDefaultAsync<int?>(sql, new { QuestionId = questionId }, cancellationToken).ConfigureAwait(false) is not null;
     }
 
     /// <inheritdoc />

@@ -11,7 +11,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -90,10 +89,6 @@ GET /api/v1/surveys/12/render
 | --- | --- |
 | Business | [SurveyRenderService.cs](../../src/GSS.Business/Services/SurveyRenderService.cs), [ISurveyRenderService.cs](../../src/GSS.Business/Services/Interfaces/ISurveyRenderService.cs), [SurveyRenderDto.cs](../../src/GSS.Business/DTOs/SurveyRenderDto.cs) |
 | Api | [SurveyRenderController.cs](../../src/GSS.Api/Controllers/SurveyRenderController.cs) |
-
-## Differences from the Legacy MVC Controller
-
-New in GSS; the legacy app has no single render read.
 
 ## Testing
 

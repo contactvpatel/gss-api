@@ -11,7 +11,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -177,10 +176,6 @@ Every route uses module `SUR` (placeholder; confirm in ASM): theme writes use Cr
 | Api | `Controllers/SurveyDesignController.cs`, `Controllers/SurveyThemeController.cs`, `Controllers/DesignAssetController.cs` |
 
 `SurveyProgressService` adds the `design` step; `SurveyCloneService` copies the design.
-
-## Differences from the Legacy MVC Controller
-
-New in GSS; the legacy wizard has no design step, themes or images.
 
 ## Testing
 

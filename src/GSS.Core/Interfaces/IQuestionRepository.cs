@@ -15,7 +15,10 @@ public interface IQuestionRepository : IRepository<Question>
     /// <summary>True if another active question of the department and type has the text (<paramref name="excludeId"/>: the one being edited, 0 for a new one).</summary>
     Task<bool> ExistsAsync(string name, int departmentId, int questionTypeId, int excludeId, CancellationToken cancellationToken = default);
 
-    /// <summary>The given question IDs used by at least one active survey template.</summary>
+    /// <summary>
+    /// The given question IDs with at least one active survey template of a non-deleted survey. A deleted survey leaves
+    /// its rows active, so they are not counted.
+    /// </summary>
     Task<IReadOnlyList<int>> FindIdsWithActiveSurveyTemplatesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -23,6 +26,12 @@ public interface IQuestionRepository : IRepository<Question>
     /// collected answers to it.
     /// </summary>
     Task<IReadOnlyList<SurveyUsage>> GetSurveyUsagesAsync(IReadOnlyList<int> questionIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes an update lock on the active question's row, held until the current transaction ends, so writers of one
+    /// question's responses run one after the other. False when there is no active question with the ID.
+    /// </summary>
+    Task<bool> LockAsync(int questionId, CancellationToken cancellationToken = default);
 
     /// <summary>True if the active question belongs to one of the departments.</summary>
     Task<bool> IsInDepartmentsAsync(int questionId, IReadOnlyList<int> departmentIds, CancellationToken cancellationToken = default);

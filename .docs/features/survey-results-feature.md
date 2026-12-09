@@ -11,7 +11,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -20,7 +19,7 @@
 
 ## Overview
 
-`GET api/v1/surveys/{id}/results/summary` returns a survey's response summary: the number of responses, when the last one was saved, and for each current question how it was answered (counts per option, averages, the latest typed answers). It reads the answers that both the legacy app and GSS save, aggregated in SQL, so the response stays small whatever the survey's size. The gss-ui Results page polls it every 30 seconds while it is open. Gap A1 of the [survey feature gap analysis](../architecture/survey-feature-gap-analysis.md).
+`GET api/v1/surveys/{id}/results/summary` returns a survey's response summary: the number of responses, when the last one was saved, and for each current question how it was answered (counts per option, averages, the latest typed answers). It reads the answers that both GSS and the GSS web app that shares this database save, aggregated in SQL, so the response stays small whatever the survey's size. The gss-ui Results page polls it every 30 seconds while it is open. Gap A1 of the [survey feature gap analysis](../architecture/survey-feature-gap-analysis.md).
 
 There are no filters: the summary covers everything the survey has collected, as Microsoft Forms and Google Forms show it.
 
@@ -142,10 +141,6 @@ GET /api/v1/surveys/42/results/summary
 | Infrastructure | [SurveyResultsRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyResultsRepository.cs) |
 | Business | [SurveyResultsService.cs](../../src/GSS.Business/Services/SurveyResultsService.cs), [SurveyResultKinds.cs](../../src/GSS.Business/Helpers/SurveyResultKinds.cs), [SurveyResultsMapper.cs](../../src/GSS.Business/Helpers/SurveyResultsMapper.cs), [SurveyResultsSummaryDto.cs](../../src/GSS.Business/DTOs/SurveyResultsSummaryDto.cs) |
 | Api | [SurveyResultsController.cs](../../src/GSS.Api/Controllers/SurveyResultsController.cs) |
-
-## Differences from the Legacy MVC Controller
-
-New in GSS: the legacy app has no results page. Its readable answer text (`dbo.GetResponseValue`, `dbo.vw_ResponseValues`) names Center and Zone answers from `dbo.MisEntity` too; the summary also names Region answers that way.
 
 ## Testing
 

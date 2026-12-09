@@ -15,7 +15,10 @@ public interface ISectionRepository : IRepository<Section>
     /// <summary>True if another active section of the department has the name (<paramref name="excludeId"/>: the one being edited, 0 for a new one).</summary>
     Task<bool> NameExistsAsync(string name, int departmentId, int excludeId, CancellationToken cancellationToken = default);
 
-    /// <summary>The given section IDs with at least one active survey template.</summary>
+    /// <summary>
+    /// The given section IDs with at least one active survey template of a non-deleted survey. A deleted survey leaves
+    /// its rows active, so they are not counted.
+    /// </summary>
     Task<IReadOnlyList<int>> FindIdsWithActiveSurveyTemplatesAsync(IReadOnlyList<int> sectionIds, CancellationToken cancellationToken = default);
 
     /// <summary>True if the active section belongs to one of the departments.</summary>

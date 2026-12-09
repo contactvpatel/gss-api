@@ -7,19 +7,21 @@ namespace GSS.Business.Validators;
 /// <summary>
 /// Validates a question's translations: a supported language code, and a question text per language.
 /// </summary>
-public class QuestionTranslationsValidator : AbstractValidator<IReadOnlyDictionary<string, QuestionTranslationDto>>
+public class QuestionTranslationsValidator() : TranslationsValidator<QuestionTranslationDto>(
+    QuestionTranslations.SupportedLanguages,
+    $"Translations support only these languages: {string.Join(", ", QuestionTranslations.SupportedLanguages)}.",
+    new TranslationValidator())
 {
-    /// <summary>Defines the rules.</summary>
-    public QuestionTranslationsValidator()
+    private sealed class TranslationValidator : AbstractValidator<QuestionTranslationDto>
     {
-        RuleFor(x => x.Keys)
-            .Must(keys => keys.All(k => QuestionTranslations.SupportedLanguages.Contains(k)))
-            .WithMessage($"Translations support only these languages: {string.Join(", ", QuestionTranslations.SupportedLanguages)}.");
-
-        RuleForEach(x => x.Values)
-            .Must(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
-            .WithMessage("Translation Question is required.")
-            .Must(t => t is null || t.Name.Length <= CreateQuestionDtoValidator.NameMaxLength)
-            .WithMessage($"Translation Question must be at most {CreateQuestionDtoValidator.NameMaxLength} characters.");
+        public TranslationValidator()
+        {
+            RuleFor(t => t.Name)
+                .Cascade(CascadeMode.Stop)
+                .Must(text => !string.IsNullOrWhiteSpace(text))
+                .WithMessage("Translation Question is required.")
+                .MaximumLength(CreateQuestionDtoValidator.NameMaxLength)
+                .WithMessage($"Translation Question must be at most {CreateQuestionDtoValidator.NameMaxLength} characters.");
+        }
     }
 }

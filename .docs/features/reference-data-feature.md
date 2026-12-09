@@ -11,7 +11,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -88,13 +87,6 @@ x-app-department-id: 30
 | Business | [MisService.cs](../../src/GSS.Business/Services/MisService.cs), [AsmService.cs](../../src/GSS.Business/Services/AsmService.cs), DTOs (`PersonPositionDto`, `DepartmentDto`, `RoleDto`, `RoleTypeDto`, `PositionDto`, `AsmResponseDto`, `ManageableDepartmentDto`) |
 | Infrastructure | [MisService.cs](../../src/GSS.Infrastructure/Services/External/MisService.cs), [AsmService.cs](../../src/GSS.Infrastructure/Services/External/AsmService.cs) |
 | Api | [MisController.cs](../../src/GSS.Api/Controllers/MisController.cs), [AsmController.cs](../../src/GSS.Api/Controllers/AsmController.cs), [DepartmentAccessController.cs](../../src/GSS.Api/Controllers/DepartmentAccessController.cs), [DepartmentAccessScopeProvider.cs](../../src/GSS.Api/Authorization/DepartmentAccessScopeProvider.cs), [CallerValidator.cs](../../src/GSS.Api/Authorization/CallerValidator.cs) |
-
-## Differences from the Legacy MVC Controller
-
-| Legacy behavior | API |
-| --- | --- |
-| Selected position held in the server session | Sent on each request as `x-app-*` headers and validated against MIS |
-| Dropdowns built on the server | JSON lists from these endpoints |
 
 ## Testing
 

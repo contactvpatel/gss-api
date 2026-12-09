@@ -8,21 +8,25 @@ namespace GSS.Business.Validators;
 /// Validates a section's translations: a supported language code, a name per language and an optional description, as
 /// long as the section's own columns allow.
 /// </summary>
-public class SectionTranslationsValidator : AbstractValidator<IReadOnlyDictionary<string, SectionTranslationDto>>
+public class SectionTranslationsValidator() : TranslationsValidator<SectionTranslationDto>(
+    SectionTranslations.SupportedLanguages,
+    $"Translations support only these languages: {string.Join(", ", SectionTranslations.SupportedLanguages)}.",
+    new TranslationValidator())
 {
-    /// <summary>Defines the rules.</summary>
-    public SectionTranslationsValidator()
+    private sealed class TranslationValidator : AbstractValidator<SectionTranslationDto>
     {
-        RuleFor(x => x.Keys)
-            .Must(keys => keys.All(k => SectionTranslations.SupportedLanguages.Contains(k)))
-            .WithMessage($"Translations support only these languages: {string.Join(", ", SectionTranslations.SupportedLanguages)}.");
+        public TranslationValidator()
+        {
+            RuleFor(t => t.Name)
+                .Cascade(CascadeMode.Stop)
+                .Must(text => !string.IsNullOrWhiteSpace(text))
+                .WithMessage("Translation Name is required.")
+                .MaximumLength(CreateSectionDtoValidator.NameMaxLength)
+                .WithMessage($"Translation Name must be at most {CreateSectionDtoValidator.NameMaxLength} characters.");
 
-        RuleForEach(x => x.Values)
-            .Must(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
-            .WithMessage("Translation Name is required.")
-            .Must(t => t is null || t.Name.Length <= CreateSectionDtoValidator.NameMaxLength)
-            .WithMessage($"Translation Name must be at most {CreateSectionDtoValidator.NameMaxLength} characters.")
-            .Must(t => t?.Description is null || t.Description.Length <= CreateSectionDtoValidator.DescriptionMaxLength)
-            .WithMessage($"Translation Description must be at most {CreateSectionDtoValidator.DescriptionMaxLength} characters.");
+            RuleFor(t => t.Description)
+                .MaximumLength(CreateSectionDtoValidator.DescriptionMaxLength)
+                .WithMessage($"Translation Description must be at most {CreateSectionDtoValidator.DescriptionMaxLength} characters.");
+        }
     }
 }

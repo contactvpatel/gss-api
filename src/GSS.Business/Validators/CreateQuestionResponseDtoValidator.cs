@@ -15,7 +15,10 @@ public class CreateQuestionResponseDtoValidator : AbstractValidator<CreateQuesti
             .GreaterThan(0)
             .WithMessage("Question is required.");
 
+        // A child validator skips a null value, so "responseIds": null needs its own rule.
         RuleFor(x => x.ResponseIds)
+            .NotNull()
+            .WithMessage("At least one Response is required.")
             .SetValidator(new ResponseIdsValidator());
     }
 }

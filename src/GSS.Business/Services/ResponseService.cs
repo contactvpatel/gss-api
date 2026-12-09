@@ -49,6 +49,19 @@ public class ResponseService(
             return RuleViolation.Conflict("The name and Department of a Response used by Surveys can't be changed.");
         }
 
+        // A question offers only its own department's responses, so a response that active questions offer stays put.
+        int[] moved =
+        [
+            .. updates
+                .Where(u => u.UpdateDto.DepartmentId is { } department && department != u.Current.DepartmentId)
+                .Select(u => u.Current.Id)
+        ];
+        if (moved.Length > 0
+            && (await responseRepository.FindIdsWithActiveQuestionsAsync(moved, cancellationToken).ConfigureAwait(false)).Count > 0)
+        {
+            return RuleViolation.Conflict("The Department of a Response that active Questions offer can't be changed.");
+        }
+
         // A null field keeps the current value, so the rules run on the values the row will have.
         return await ValidateAsync(
             [.. updates.Select(u => (u.UpdateDto.DepartmentId ?? u.Current.DepartmentId, u.UpdateDto.Name ?? u.Current.Name, ExcludeId: u.Current.Id))],

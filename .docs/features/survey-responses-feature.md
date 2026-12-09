@@ -11,7 +11,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -123,10 +122,6 @@ GET /api/v1/surveys/42/responses?page=1&pageSize=2
 | Infrastructure | [SurveyResponseBrowseRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyResponseBrowseRepository.cs) |
 | Business | [SurveyResponsesService.cs](../../src/GSS.Business/Services/SurveyResponsesService.cs), [SurveyRespondents.cs](../../src/GSS.Business/Helpers/SurveyRespondents.cs), [SurveyResponseBrowseDto.cs](../../src/GSS.Business/DTOs/SurveyResponseBrowseDto.cs) |
 | Api | [SurveyResponsesController.cs](../../src/GSS.Api/Controllers/SurveyResponsesController.cs), [SurveyResponsesQuery.cs](../../src/GSS.Api/Models/SurveyResponsesQuery.cs), [SurveyResponsesQueryValidator.cs](../../src/GSS.Api/Validators/SurveyResponsesQueryValidator.cs) |
-
-## Differences from the Legacy MVC Controller
-
-New in GSS: the legacy app has no response browser; owners read answers in data dumps.
 
 ## Testing
 

@@ -140,7 +140,6 @@ public partial class DocumentationTests
             "## Authorization and Department Scoping",
             "## Request and Response Examples",
             "## Code Map",
-            "## Differences from the Legacy MVC Controller",
             "## Testing",
             "## Known Limits",
             "## References"

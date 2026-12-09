@@ -48,10 +48,11 @@ public class QuestionResponseService(
 
         var questions = (await questionRepository.GetByDepartmentsAsync(departmentIds, cancellationToken).ConfigureAwait(false)).ToDictionary(q => q.QuestionId);
         var types = await questionRepository.GetQuestionTypesAsync(cancellationToken).ConfigureAwait(false);
-        var responses = (await responseRepository.GetByDepartmentsAsync(departmentIds, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ResponseId, r => r.Name);
+        var responses = (await responseRepository.GetByDepartmentsAsync(departmentIds, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ResponseId);
         return [.. links.GroupBy(l => l.QuestionId)
             .Where(g => questions.ContainsKey(g.Key))
-            .Select(g => ToDto(questions[g.Key], (IReadOnlyList<QuestionType>)types, responses, g))];
+            .Select(g => ToDto(questions[g.Key], (IReadOnlyList<QuestionType>)types, responses, g))
+            .Where(d => d.ResponseIds.Count > 0)];
     }
 
     /// <inheritdoc />
@@ -65,8 +66,11 @@ public class QuestionResponseService(
         }
 
         var types = await questionRepository.GetQuestionTypesAsync(cancellationToken).ConfigureAwait(false);
-        var responses = (await responseRepository.GetByDepartmentsAsync([question.DepartmentId], cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ResponseId, r => r.Name);
-        return Result<QuestionResponseDto>.Success(ToDto(question, (IReadOnlyList<QuestionType>)types, responses, links));
+        var responses = (await responseRepository.GetByDepartmentsAsync([question.DepartmentId], cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ResponseId);
+        var dto = ToDto(question, (IReadOnlyList<QuestionType>)types, responses, links);
+
+        // Only links to the department's active responses are shown; a question with none of them has no responses.
+        return dto.ResponseIds.Count == 0 ? Result<QuestionResponseDto>.NotFound() : Result<QuestionResponseDto>.Success(dto);
     }
 
     /// <inheritdoc />
@@ -74,7 +78,7 @@ public class QuestionResponseService(
     {
         ArgumentNullException.ThrowIfNull(createDto);
 
-        var (rejection, _) = await CheckAsync(createDto.QuestionId, createDto.ResponseIds, cancellationToken).ConfigureAwait(false);
+        var (rejection, active) = await CheckAsync(createDto.QuestionId, createDto.ResponseIds, cancellationToken).ConfigureAwait(false);
         if (rejection is not null)
         {
             return rejection.Value;
@@ -83,10 +87,23 @@ public class QuestionResponseService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
+                // Under the question's lock, so two creates at once can't both find none and link each response twice.
+                if (!await questionRepository.LockAsync(createDto.QuestionId, ct).ConfigureAwait(false))
+                {
+                    return Result<QuestionResponseDto>.NotFound();
+                }
+
+                // Links to responses that are no longer the department's active ones are never shown, so the
+                // question reads as having none: they make way for the new ones.
                 var current = await questionResponseRepository.GetByQuestionAsync(createDto.QuestionId, ct).ConfigureAwait(false);
-                if (current.Count > 0)
+                if (current.Any(l => active.Contains(l.ResponseId)))
                 {
                     return Result<QuestionResponseDto>.Conflict("The Question already has Responses. Update them instead.");
+                }
+
+                if (current.Count > 0)
+                {
+                    await questionResponseRepository.DeleteRangeAsync(current, ct).ConfigureAwait(false);
                 }
 
                 await questionResponseRepository.AddRangeAsync(NewLinks(createDto.QuestionId, createDto.ResponseIds), ct).ConfigureAwait(false);
@@ -111,13 +128,30 @@ public class QuestionResponseService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
-                var current = await questionResponseRepository.GetByQuestionAsync(questionId, ct).ConfigureAwait(false);
-                if (current.Count == 0)
+                if (!await questionRepository.LockAsync(questionId, ct).ConfigureAwait(false))
                 {
                     return Result<QuestionResponseDto>.NotFound();
                 }
 
-                var byResponse = current.ToDictionary(l => l.ResponseId);
+                // A question whose links all point at responses that are gone reads as having none: POST instead.
+                var current = await questionResponseRepository.GetByQuestionAsync(questionId, ct).ConfigureAwait(false);
+                if (!current.Any(l => active.Contains(l.ResponseId)))
+                {
+                    return Result<QuestionResponseDto>.NotFound();
+                }
+
+                // The first link of each response counts (the links come in display order). A repeat, from two creates
+                // before the lock existed or from the GSS web app, is dropped: that takes nothing away from a survey.
+                var byResponse = new Dictionary<int, QuestionResponse>();
+                var repeats = new List<QuestionResponse>();
+                foreach (var link in current)
+                {
+                    if (!byResponse.TryAdd(link.ResponseId, link))
+                    {
+                        repeats.Add(link);
+                    }
+                }
+
                 var added = new List<QuestionResponse>();
                 var reordered = new List<QuestionResponse>();
                 for (int i = 0; i < updateDto.ResponseIds.Count; i++)
@@ -141,9 +175,9 @@ public class QuestionResponseService(
                     return Result<QuestionResponseDto>.Conflict(KeptBySurveys);
                 }
 
-                if (byResponse.Count > 0)
+                if (byResponse.Count > 0 || repeats.Count > 0)
                 {
-                    await questionResponseRepository.DeleteRangeAsync([.. byResponse.Values], ct).ConfigureAwait(false);
+                    await questionResponseRepository.DeleteRangeAsync([.. byResponse.Values, .. repeats], ct).ConfigureAwait(false);
                 }
 
                 if (reordered.Count > 0 && !await questionResponseRepository.UpdateRangeAsync(reordered, ct).ConfigureAwait(false))
@@ -174,25 +208,36 @@ public class QuestionResponseService(
     }
 
     /// <inheritdoc />
-    public async Task<Result<int>> DeleteAsync(int questionId, CancellationToken cancellationToken = default)
+    public Task<Result<int>> DeleteAsync(int questionId, CancellationToken cancellationToken = default)
     {
-        var current = await questionResponseRepository.GetByQuestionAsync(questionId, cancellationToken).ConfigureAwait(false);
-        if (current.Count > 0)
-        {
-            if (await IsUsedBySurveysAsync(questionId, cancellationToken).ConfigureAwait(false))
+        return unitOfWork.ExecuteInTransactionAsync(
+            async ct =>
             {
-                var shown = await GetByQuestionAsync(questionId, cancellationToken).ConfigureAwait(false);
-                if (shown.IsSuccess && shown.Value!.ResponseIds.Count > 0)
+                if (!await questionRepository.LockAsync(questionId, ct).ConfigureAwait(false))
                 {
-                    return Result<int>.Conflict(KeptBySurveys);
+                    return Result<int>.NotFound();
                 }
-            }
 
-            await questionResponseRepository.DeleteRangeAsync(current, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Question {QuestionId} Responses removed, was {Count}", questionId, current.Count);
-        }
+                var current = await questionResponseRepository.GetByQuestionAsync(questionId, ct).ConfigureAwait(false);
+                if (current.Count > 0)
+                {
+                    if (await IsUsedBySurveysAsync(questionId, ct).ConfigureAwait(false))
+                    {
+                        var shown = await GetByQuestionAsync(questionId, ct).ConfigureAwait(false);
+                        if (shown.IsSuccess && shown.Value!.ResponseIds.Count > 0)
+                        {
+                            return Result<int>.Conflict(KeptBySurveys);
+                        }
+                    }
 
-        return Result<int>.Success(questionId);
+                    await questionResponseRepository.DeleteRangeAsync(current, ct).ConfigureAwait(false);
+                    logger.LogInformation("Question {QuestionId} Responses removed, was {Count}", questionId, current.Count);
+                }
+
+                return Result<int>.Success(questionId);
+            },
+            logger,
+            cancellationToken);
     }
 
     private async Task<bool> IsUsedBySurveysAsync(int questionId, CancellationToken cancellationToken)
@@ -234,17 +279,21 @@ public class QuestionResponseService(
         return [.. responseIds.Select((id, i) => new QuestionResponse { QuestionId = questionId, ResponseId = id, DisplayOrder = i + 1 })];
     }
 
-    /// <summary>One question's DTO; a link to a response that is no longer active is left out of both lists.</summary>
+    /// <summary>
+    /// One question's DTO. Only links to active responses of the question's own department are shown (one deleted or
+    /// moved since is left out of both lists), and a response linked twice is shown once, at its first place.
+    /// </summary>
     private static QuestionResponseDto ToDto(
         Question question,
         IReadOnlyList<QuestionType> types,
-        IReadOnlyDictionary<int, string> responseNames,
+        IReadOnlyDictionary<int, Response> responses,
         IEnumerable<QuestionResponse> links)
     {
         var shown = links
             .OrderBy(l => l.DisplayOrder)
             .ThenBy(l => l.QuestionResponseId)
-            .Where(l => responseNames.ContainsKey(l.ResponseId))
+            .Where(l => responses.TryGetValue(l.ResponseId, out var r) && r.DepartmentId == question.DepartmentId)
+            .DistinctBy(l => l.ResponseId)
             .ToList();
         return new QuestionResponseDto
         {
@@ -253,7 +302,7 @@ public class QuestionResponseService(
             QuestionType = types.FirstOrDefault(t => t.CodeId == question.QuestionTypeId)?.Name ?? string.Empty,
             DepartmentId = question.DepartmentId,
             ResponseIds = [.. shown.Select(l => l.ResponseId)],
-            ResponseNames = [.. shown.Select(l => responseNames[l.ResponseId])]
+            ResponseNames = [.. shown.Select(l => responses[l.ResponseId].Name)]
         };
     }
 }

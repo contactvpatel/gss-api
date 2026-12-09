@@ -11,7 +11,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -154,10 +153,6 @@ A CSV file:
 | Infrastructure | [SurveyResponseExportRepository.cs](../../src/GSS.Infrastructure/Repositories/SurveyResponseExportRepository.cs), [Services/Export/](../../src/GSS.Infrastructure/Services/Export/) (CSV and Excel writers), migration `20261208-100000-GSS-023-Survey-Response-Export.sql` |
 | Business | [SurveyResponseExportService.cs](../../src/GSS.Business/Services/SurveyResponseExportService.cs), [SurveyExportValues.cs](../../src/GSS.Business/Helpers/SurveyExportValues.cs), [SurveyResponseExportDto.cs](../../src/GSS.Business/DTOs/SurveyResponseExportDto.cs), [CreateSurveyExportDtoValidator.cs](../../src/GSS.Business/Validators/CreateSurveyExportDtoValidator.cs) |
 | Api | [SurveyResponseExportsController.cs](../../src/GSS.Api/Controllers/SurveyResponseExportsController.cs), [SurveyResponseExportHostedService.cs](../../src/GSS.Api/HostedServices/SurveyResponseExportHostedService.cs), [SurveyExportQueryValidator.cs](../../src/GSS.Api/Validators/SurveyExportQueryValidator.cs) |
-
-## Differences from the Legacy MVC Controller
-
-New in GSS. The legacy data-dump procedures stay as they are; `SurveyDataExport`, for one, exports a single event, keeps the latest response per person, and heads columns with question names (so two questions of one name collide). This export takes every active response of the survey, one column per question, names people from MIS, and follows the anonymity rules.
 
 ## Testing
 

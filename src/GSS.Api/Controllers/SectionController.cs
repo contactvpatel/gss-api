@@ -163,7 +163,7 @@ public class SectionController(ISectionService sectionService, IDepartmentAccess
     /// Soft-deletes a section.
     /// </summary>
     /// <param name="id">Section ID.</param>
-    /// <returns>204 (also when already deleted), 404, or 409 if the section has active survey templates.</returns>
+    /// <returns>204, 404 if it does not exist, is already deleted or is not in the caller's departments, or 409 if the section has active survey templates.</returns>
     [HttpDelete("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Sections, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

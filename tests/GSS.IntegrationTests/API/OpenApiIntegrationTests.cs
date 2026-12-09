@@ -28,6 +28,31 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
         paths.Should().NotContain(p => p.Contains("{version}"), because: "the version must be substituted into route templates");
     }
 
+    /// <summary>
+    /// The generator leaves a type with a custom JSON converter untyped. Request strings are trimmed by a converter in
+    /// the controllers' JSON options only (the document reads the minimal-API options), and dates, whose UTC converter
+    /// is in both, are typed by a schema transformer.
+    /// </summary>
+    [Fact]
+    public async Task GetOpenApiDocument_StringAndDateProperties_AreTyped()
+    {
+        HttpResponseMessage response = await Client.GetAsync("/openapi/v1.json");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement schemas = json.RootElement.GetProperty("components").GetProperty("schemas");
+        JsonElement properties = schemas.GetProperty("CreateSectionDto").GetProperty("properties");
+
+        properties.GetProperty("name").GetProperty("type").GetString().Should().Be("string");
+        properties.GetProperty("description").GetProperty("type").EnumerateArray().Select(t => t.GetString())
+            .Should().BeEquivalentTo("null", "string");
+
+        JsonElement lastUpdated = schemas.GetProperty("SectionDto").GetProperty("properties").GetProperty("lastUpdated");
+        (lastUpdated.GetProperty("type").GetString(), lastUpdated.GetProperty("format").GetString()).Should().Be(("string", "date-time"));
+        schemas.GetProperty("SurveyExportDto").GetProperty("properties").GetProperty("completedAt").GetProperty("type")
+            .EnumerateArray().Select(t => t.GetString()).Should().BeEquivalentTo("null", "string");
+    }
+
     [Fact]
     public async Task GetOpenApiDocument_Info_TitleComesFromAppSettings()
     {

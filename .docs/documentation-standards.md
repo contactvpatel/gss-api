@@ -81,14 +81,13 @@ A doc under `features/` is named `<feature>-feature.md`, titled `# <Feature> Fea
 | Section | Content |
 | --- | --- |
 | `## Table of Contents` | Every `##` section. |
-| `## Overview` | What the feature is, its base route, and the legacy controller it replaces. Two or three sentences. |
-| `## Data Model` | Tables and the columns that matter, and the migrations that add them. "None" when the feature stores nothing. |
+| `## Overview` | What the feature is, its base route, and which tables it writes and reads. Two or three sentences. |
+| `## Data Model` | Tables in use (read or write, and why), a Mermaid relationship diagram, the columns that matter, the migrations that add them, and other features that read the tables. "None" when the feature stores nothing. |
 | `## Endpoints` | One table: `Method and route`, `ASM permission`, `Success`, `Errors`. |
-| `## Business Rules` | One bullet per rule with its status code. A large feature groups them under `###` subsections. |
+| `## Business Rules` | Request validation, the order of checks on a write, and per operation (create, update, delete, reads) each check with where it runs, what it queries and its status code. A large feature groups them under `###` subsections. |
 | `## Authorization and Department Scoping` | Module code, and which departments or divisions the caller sees and changes. |
 | `## Request and Response Examples` | One labeled illustrative request and response. |
 | `## Code Map` | Table of files per layer (Core, Business, Infrastructure, Api). |
-| `## Differences from the Legacy MVC Controller` | Table of legacy action to API; one line when the feature is new. |
 | `## Testing` | Unit, integration and architecture test classes. |
 | `## Known Limits` | One bullet per gap, race or unconfirmed assumption. |
 | `## References` | Related feature and architecture docs. |

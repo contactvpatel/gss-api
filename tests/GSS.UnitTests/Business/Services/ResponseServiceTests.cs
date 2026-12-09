@@ -85,6 +85,31 @@ public class ResponseServiceTests
     }
 
     [Fact]
+    public async Task UpdateAsync_MovingAResponseThatActiveQuestionsOffer_IsAConflict()
+    {
+        // The questions stay in the old department, and a question offers only its own department's responses.
+        _repository.Setup(r => r.FindIdsWithActiveQuestionsAsync(It.Is<IReadOnlyList<int>>(ids => ids.Contains(5)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([5]);
+
+        var result = await _service.UpdateAsync(5, new UpdateResponseDto { DepartmentId = 31 });
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Be("The Department of a Response that active Questions offer can't be changed.");
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Response>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RenamingAResponseThatActiveQuestionsOffer_IsSaved()
+    {
+        _repository.Setup(r => r.FindIdsWithActiveQuestionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([5]);
+
+        var result = await _service.UpdateAsync(5, new UpdateResponseDto { Name = "Pulse rate", DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task DeleteAsync_WithActiveQuestions_IsAConflict()
     {
         _repository.Setup(r => r.GetByIdAsync(5, It.IsAny<CancellationToken>()))

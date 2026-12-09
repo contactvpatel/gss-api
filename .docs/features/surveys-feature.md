@@ -24,7 +24,6 @@
 - [Authorization and Department Scoping](#authorization-and-department-scoping)
 - [Request and Response Examples](#request-and-response-examples)
 - [Code Map](#code-map)
-- [Differences from the Legacy MVC Controller](#differences-from-the-legacy-mvc-controller)
 - [Testing](#testing)
 - [Known Limits](#known-limits)
 - [References](#references)
@@ -33,7 +32,7 @@
 
 ## Overview
 
-This feature replaces the survey list and the seven steps (basic information, template, field rules, languages, schedule, owners and coverage) of the legacy MVC survey wizard, and adds wizard progress and publishing. Routes are under `api/v1/surveys`; the Design step is [survey-design-feature.md](survey-design-feature.md).
+This feature covers the survey list, the seven wizard steps (basic information, template, field rules, languages, schedule, owners and coverage), wizard progress and publishing. Routes are under `api/v1/surveys`; the Design step is [survey-design-feature.md](survey-design-feature.md).
 
 A client creates an inactive survey, picks existing questions from the question bank, sets each question's options, arranges them one to three per row, adds rules that show or hide questions and sections, require, enable, disable or fill in questions, skip to a later section or end the survey, translates the survey and publishes it. A Karyakar Report survey also gets a schedule, owner roles and coverage first. Every step is saved to the database, so a survey can be left and resumed. From the list, a survey can be cloned, and a published Karyakar Report survey can be assigned to the people holding its owner roles.
 
@@ -49,8 +48,8 @@ The feature uses the legacy `dbo` tables (migration `GSS-002`), the columns adde
 | `Code`, `CodeGroup` | Picker values, matched by group name. |
 | `Question`, `QuestionResponse`, `Response` | Read only: the question bank. |
 | `SurveyFieldRule`, `SurveyFieldRuleCondition`, `SurveyFieldRuleAction` | Field rules. `Name` and `ResponseValue` are `varchar`. `SurveyFieldRule.IsActive bit NOT NULL DEFAULT 1` (new) switches a rule off. |
-| `SurveyFieldRuleBranch` | New (GSS-021): a rule's branch. `BranchType varchar(20)` (`ShowSection`, `HideSection`, `GoToSection`, `EndSurvey`, check constraint), `SectionId int NULL` (foreign key; null only for `EndSurvey`), `EndingJson nvarchar(max) NULL` (`ISJSON`; only for `EndSurvey`). The legacy app never reads it. |
-| `SurveyFieldRuleEffect` | New (GSS-022): a rule's effect on a question. `EffectType varchar(20)` (`Require`, `Enable`, `Disable`, `SetValue`, check constraint), `QuestionId int` (foreign key), `ResponseId int NULL` (foreign key) and `Value nvarchar(500) NULL`: a `SetValue` has exactly one of the two, the others neither (check constraint). The legacy app never reads it. |
+| `SurveyFieldRuleBranch` | New (GSS-021): a rule's branch. `BranchType varchar(20)` (`ShowSection`, `HideSection`, `GoToSection`, `EndSurvey`, check constraint), `SectionId int NULL` (foreign key; null only for `EndSurvey`), `EndingJson nvarchar(max) NULL` (`ISJSON`; only for `EndSurvey`). The GSS web app that shares this database never reads it. |
+| `SurveyFieldRuleEffect` | New (GSS-022): a rule's effect on a question. `EffectType varchar(20)` (`Require`, `Enable`, `Disable`, `SetValue`, check constraint), `QuestionId int` (foreign key), `ResponseId int NULL` (foreign key) and `Value nvarchar(500) NULL`: a `SetValue` has exactly one of the two, the others neither (check constraint). The GSS web app that shares this database never reads it. |
 | `SurveySchedule` | A Karyakar Report's geo level, dates (`date`), frequency and on-demand switch. |
 | `SurveyOwner` | An owner role (MIS role ID) of type `Primary` or `Secondary`. |
 | `SurveyEntity` | A coverage row: geo level, entity type and entity (MIS IDs; null means every one). |
@@ -135,7 +134,7 @@ Enforced in `SurveyQuestionService`:
 
 ### Writes and Locking
 
-Each write changes only its own columns (plus the audit columns), so it never puts back an older value of the rest, including a change the legacy app made meanwhile:
+Each write changes only its own columns (plus the audit columns), so it never puts back an older value of the rest, including a change the GSS web app that shares this database made meanwhile:
 
 | Write | Columns |
 | --- | --- |
@@ -156,12 +155,12 @@ Each write to a survey's questions, rules, languages, schedule, owners, coverage
 `PUT /surveys/{id}/layout` sends every row of the survey, first to last. A row has one to three `surveyTemplateIds` and an optional `sectionId`.
 
 - The layout names each current question exactly once, else 409: the survey changed since it was loaded.
-- The rows of a section, including "no section", follow each other (400). A section the stored order already splits (the legacy app orders without regard to sections) may stay split, but not into more parts.
+- The rows of a section, including "no section", follow each other (400). A section the stored order already splits (the GSS web app that shares this database orders without regard to sections) may stay split, but not into more parts.
 - A section is an active section of the department, or the one the question already has (400).
 
 Saved as `QuestionOrder` (1, 2, 3... across the survey, left before right), `SectionId`, and `LayoutRow`: the row number for every question of a row of two or three, null otherwise. Only changed rows are written.
 
-Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Consecutive questions share a row, up to three, when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the legacy app cannot produce a row wider than three.
+Read rule: rows are ordered by `QuestionOrder`, then `SurveyTemplateId`. Consecutive questions share a row, up to three, when they have the same non-null `LayoutRow` and the same section; anything else is its own row. Legacy data (no `LayoutRow`) therefore reads as one question per row, and an order change or insert made by the GSS web app that shares this database cannot produce a row wider than three.
 
 Sections have no stored order: a section appears where its first question is. Showing one question per row on phones is the client's job. So is `ShowQuestionsSideBySide` (every question's text beside its answer, one layout for the whole survey; the client stacks them on narrow screens). So is `ShowSectionsAsSteps`: each section (the questions without one form their own) is a step, in the order the sections appear, and the client shows one at a time with Back and Next (GSS UI shows no Back on the first step).
 
@@ -201,11 +200,11 @@ A go-to or end is decided at the last stretch of the layout holding one of the r
 
 `branches` left out (`null`) keeps the stored ones, so a client that knows no branches does not delete them; `[]` removes them. Moving questions can leave a go-to pointing backwards or a branch on a section no longer used; `progress` then names the rule and blocks publishing.
 
-Branches are invisible to the legacy app: its rule rows are unchanged, so it keeps showing and hiding questions, and a survey answered there shows every section and ends normally. A rule with branches and no question action is listed there with no action.
+Branches are invisible to the GSS web app that shares this database: its rule rows are unchanged, so it keeps showing and hiding questions, and a survey answered there shows every section and ends normally. A rule with branches and no question action is listed there with no action.
 
 #### Effects (require, enable, disable, set value)
 
-Besides showing and hiding, a rule can have `effects` (0 to 1000): `{ type, questionId, responseId, value }`. Like branches they are not `ActionId` codes, so the legacy rule form never offers them.
+Besides showing and hiding, a rule can have `effects` (0 to 1000): `{ type, questionId, responseId, value }`. Like branches they are not `ActionId` codes, so the rule form of the GSS web app that shares this database never offers them.
 
 | `type` | `responseId` / `value` | What the renderer does |
 | --- | --- | --- |
@@ -222,13 +221,13 @@ Of the rules enabling or disabling one question, the last in list order decides,
 - A question has each type once in a rule, and not both `Enable` and `Disable`.
 - A `SetValue` names an option of its question, or a value its type accepts (other types, such as dates, ratings and signatures, cannot be set).
 
-`effects` left out (`null`) keeps the stored ones; `[]` removes them. `progress` blocks publishing when an effect's question has left the survey or a set option is no longer one of the question's options. The legacy app never reads effects: a survey answered there shows and hides questions only.
+`effects` left out (`null`) keeps the stored ones; `[]` removes them. `progress` blocks publishing when an effect's question has left the survey or a set option is no longer one of the question's options. The GSS web app that shares this database never reads effects: a survey answered there shows and hides questions only.
 
 A rule can be switched off instead of deleted: `.../disable` sets `IsActive = 0` and `.../enable` sets it back, writing only that column, so the rule keeps its rows and can be switched on again unchanged. A new rule is on, and `POST`/`PUT` never change the switch (it is not in the body). `GET` returns every rule with `isActive`. A rule that is off shows or hides nothing, blocks no publishing, and stays off in a clone. It still uses its questions, so they cannot be removed from the survey while it exists. `SurveyTemplate.IsConditional` is never written (production data holds 0 everywhere).
 
 ### Languages
 
-`PUT` sends `enableMultiLanguage` and, when true, `primaryLanguageId` (an active `PrimaryLanguageId` code, checked when changed) and `translations` (required, may be empty): only `gu`, with `name` (250) and `description` (512), both required. A translation is allowed whatever the primary language is.
+`PUT` sends `enableMultiLanguage` and, when true, `primaryLanguageId` (an active `PrimaryLanguageId` code, checked when changed) and `translations` (required, may be empty): only `gu`, with `name` (250) and `description` (512), both required. A translation is allowed whatever the primary language is. Errors name the language and field, for example `Translations[gu].Description: Translation description is required.`
 
 `thankYouTranslations` (optional) is the thank-you page's text: only `gu`, with `heading` (required, 120) and `message` (1000, may be empty). Left out or null, the stored ones are kept; `{}` removes them. They are stored in the survey's design (`SurveyDesign.ThankYouJson`, [survey-design-feature.md](survey-design-feature.md)), whose `PUT` keeps them. A survey without a design gets the default one with them, so its `design` step reads `complete`. `GET` returns them, `{}` when there are none.
 
@@ -258,14 +257,14 @@ What can be picked depends on the geo level of the schedule (409 without a selec
 
 `POST .../coverage/options` takes `regionIds`, `centerTypeIds` and `centerIds` in the body (`{}` for nothing picked) and returns `regions`, `centerTypes`, `centers` and `zones`. It only reads; it is a `POST` because hundreds of picked IDs do not fit a URL. Centers narrow to the picked regions and types. Zones narrow to the picked centers, else to the centers of the picked types, else to the picked regions.
 
-`POST` takes the four ID lists; a missing or empty list means every one. Each picked ID must exist in MIS at its level of the division (400). A picked center or zone need not lie inside a picked region, as in the legacy app. The first matching line makes the rows (at most 1000):
+`POST` takes the four ID lists; a missing or empty list means every one. Each picked ID must exist in MIS at its level of the division (400). A picked center or zone need not lie inside a picked region. The first matching line makes the rows (at most 1000):
 
 | Schedule level | Selection | Rows (geo level, entity type, entity) |
 | --- | --- | --- |
 | Zone | Zones picked | (zone, -, each zone) |
 | Center or zone | Centers picked | (center, -, each center) |
 | Center | Center types picked, no regions | (center, each type, -) |
-| Zone | Center types picked, no regions | Rejected, 400: the legacy assignment ignores such rows |
+| Zone | Center types picked, no regions | Rejected, 400: assignment would ignore such rows |
 | Center or zone | Center types and regions picked | (region, each type, each region) |
 | Any | Regions picked | (region, -, each region) |
 | Any | Nothing picked | (schedule level, -, -) |
@@ -285,9 +284,9 @@ Assignments, occurrences and responses are not copied. Stored values are copied 
 
 ### Assignment
 
-Only a published `Karyakar Report` survey with a schedule (known frequency), a primary owner and coverage can be assigned; otherwise all three routes answer 409 naming what is missing (400 when the owner type codes are missing). The steps are checked directly, because surveys published by the legacy app may lack them.
+Only a published `Karyakar Report` survey with a schedule (known frequency), a primary owner and coverage can be assigned; otherwise all three routes answer 409 naming what is missing (400 when the owner type codes are missing). The steps are checked directly, because surveys published by the GSS web app that shares this database may lack them.
 
-A period is a month, `yyyy-MM`. `GET .../assignment/periods` lists each with its `dates` and `assignedDates`, without calling MIS. At most 600 months from the schedule's start month are listed. As in the legacy app, a term schedule's whole terms are counted in calendar months, so the last term listed may end after the schedule's end date.
+A period is a month, `yyyy-MM`. `GET .../assignment/periods` lists each with its `dates` and `assignedDates`, without calling MIS. At most 600 months from the schedule's start month are listed. A term schedule's whole terms are counted in calendar months, so the last term listed may end after the schedule's end date.
 
 | Frequency (code name) | Months offered | Dates in a month |
 | --- | --- | --- |
@@ -319,7 +318,7 @@ Any other row covers nothing and is counted in `ignoredCoverageRowCount`.
 Owners:
 
 - Primary: each position of the primary owner role whose entity is covered, once per entity, position and person. A vacant position is assigned without a person.
-- Secondary: each position of a secondary role one of whose assigned hierarchy names is contained in one of the primary's (plain, case-sensitive text, as in the legacy app).
+- Secondary: each position of a secondary role one of whose assigned hierarchy names is contained in one of the primary's (plain, case-sensitive text).
 
 The assignment reads MIS, then locks the survey. If the department, schedule, owners or coverage changed in between, nothing is written (409). It adds the missing `SurveyAssignment`, `SurveyAssignmentOwner` and `SurveyOccurrence` rows (due date 5 days after the end date) and never updates or removes one, so repeating it is harmless; it calls MIS and so is not `[Idempotent]`. When no covered entity has a primary position the answer is 409; `preview` answers 200 with zero counts.
 
@@ -355,7 +354,7 @@ Publish answers 409 naming the blocking issues. A published survey stays publish
 
 ## Authorization and Department Scoping
 
-The module code `SUR` (`ModuleCode.Surveys`) is a placeholder: confirm the ASM code before deploying. Clone and assignment use the legacy codes `SURCLON` (`ModuleCode.CloneSurvey`) and `SURASG` (`ModuleCode.SurveyAssignment`). `[AsmAuthorize]` validates the caller's position through the headers, as described in [asm-authorization.md](../architecture/asm-authorization.md).
+The module code `SUR` (`ModuleCode.Surveys`) is a placeholder: confirm the ASM code before deploying. Clone and assignment use the codes `SURCLON` (`ModuleCode.CloneSurvey`) and `SURASG` (`ModuleCode.SurveyAssignment`). `[AsmAuthorize]` validates the caller's position through the headers, as described in [asm-authorization.md](../architecture/asm-authorization.md).
 
 Callers work only inside their manageable departments (own plus ASM-granted):
 
@@ -403,33 +402,6 @@ HTTP/1.1 204 No Content
 
 Service registration is in `Business/DependencyInjection.cs`; validators and mappings are discovered by assembly scanning.
 
-## Differences from the Legacy MVC Controller
-
-| Legacy behavior | API |
-| --- | --- |
-| Wizard state held in the server session | Every step reads and writes the database by survey ID |
-| `BasicInfo` with an "Active" switch | Activation is not part of basic information (publish comes later) |
-| Dropdown HTML built on the server | `GET /surveys/lookups` and JSON lists |
-| `UpdateTemplateQuestionOrder` (order only) | `PUT /surveys/{id}/layout` (order, sections, rows) |
-| `AddSurveyTemplateRegularExpression` and delete, one at a time | Validations replaced with the question's settings |
-| `Clone` and deletes recording user `1` | Audit user comes from the authenticated user |
-| Step actions needed both Create and Update rights | Each action needs one permission |
-| Rule conditions and actions saved and deleted one at a time | The whole rule is saved; unchanged rows are kept |
-| Operator and response dropdowns built per question | `GET /surveys/{id}/questions` gives types and responses; `lookups` gives the codes |
-| "Active" switch published a survey without checks | `publish` checks the steps first |
-| "Include All" switches on the coverage form | A missing or empty list means every one |
-| Coverage rows added one at a time, duplicates allowed | One request adds a selection and skips existing rows |
-| Zone picker passed center type IDs as a zone type filter | Zones narrow through the centers of the picked types |
-| Geo level changed under existing coverage | 409 until the coverage is removed |
-| Center types alone on a zone schedule saved rows that assignment ignored | Rejected with 400 |
-| A clone dropped the anonymity, language and data dump settings and kept the Active status | Every setting is copied; the clone is inactive and the caller names it |
-| Cloning a missing survey reported success | 404 |
-| Any Karyakar Report survey could be assigned, and success was reported when nobody was | Published and complete surveys only; a preview; 409 when nobody can be assigned |
-| Weekly and bi-weekly dates could fall outside the schedule | Only dates from the start to the end date |
-| Assignment saved row by row | One transaction under the survey lock |
-| The same secondary owner could be added twice | Once per assignment, position and person |
-| "Every" entity came from a child entity call without parents | The division's entity list |
-
 ## Testing
 
 - Unit: `SurveyLayoutTests` (row rules), `SurveyFieldRuleCheckTests` (rule rows, branches and effects), `SurveyRuleEndingValidator` cases in `SaveSurveyFieldRuleValidatorTests`, `SurveyTranslationsTests` (stored JSON), `SurveyGeoLevelsTests`, `SurveyCoverageExpansionTests` (selection to rows), `SurveyAssignmentCalendarTests` (dates), `SurveyCoveredEntitiesTests` (rows to entities), `SurveyOwnerMatchingTests`, `SurveyAssignmentPlanTests`, and a service, validator and controller test class for each part (`Survey*ServiceTests`, `*ValidatorTests`, `Survey*ControllerTests`).
@@ -443,21 +415,21 @@ See [testing-comprehensive-guide.md](../testing/testing-comprehensive-guide.md) 
 - **Branches are not enforced on save**: like hidden questions (D1), the API stores the answers it is sent; only the renderer leaves out the sections a rule hides or skips.
 - **Effects are not enforced on save**: required answers are checked in the browser only (Q5), so a rule's `Require` is too, and the API stores an answer to a question a rule disables, or one changed from a set value.
 - **Module codes**: `SUR` is unconfirmed; `SURCLON` and `SURASG` must exist in ASM for this application.
-- **Deleted surveys keep their questions and rules**: their `SurveyTemplate` and rule rows stay active, so those questions and sections still cannot be deleted.
-- **MIS contracts**: geo level, entity type, entity, child entity and owner position requests follow the legacy client and have not been run against MIS.
+- **Deleted surveys keep their rows**: their `SurveyTemplate`, validation and rule rows stay active. The question, section and regular expression delete guards skip deleted surveys, so those can be deleted afterwards; restoring a survey directly in the database could bring back references to them.
+- **MIS contracts**: geo level, entity type, entity, child entity and owner position requests follow the MIS client of the GSS web app and have not been run against MIS.
 - **MIS response size**: `Entity?divId=` for the largest division, and the positions of 100 owner roles, must fit the 10 MB response limit; check before deploying.
 - **Secondary owner matching**: it is plain text containment, so "Zone 1" also matches "Zone 10".
 - **Nothing is unassigned**: assigning again never removes owners, assignments or dates that no longer apply.
 - **Assignment size**: the 100,000 limit counts stored dates too, so a large survey is assigned a few periods at a time. A request near the limit has not been timed against a production-sized database.
 - **Coverage is not re-checked**: rows at another level than the schedule's (legacy data) are listed as stored and count for the `coverage` step.
-- **Legacy division**: the legacy app took the division from the signed-in user; the API takes it from the survey's department.
+- **Division**: the division comes from the survey's department, not from the signed-in user.
 - **Legacy rules**: a rule on a question no longer on the survey blocks publishing until it is edited, switched off or deleted.
 - **Basic information on a published survey**: edits apply at once and are not re-checked.
 - **Assigned or answered stays so**: no endpoint removes assignments or collected answers, so such a survey can never be deleted here; unpublish it instead.
 - **No database uniqueness**: "a question once per survey" is enforced under the survey lock by this API only.
 - **Department change**: owners and the schedule stay as they were; save both again after a move, because progress does not compare them with the new department. Coverage rows left by a change of assignment type block the move until the type is changed back and they are removed.
 - **Question bank edits**: the type and department of a question a survey uses cannot change ([questions-feature.md](questions-feature.md)). Changing its text is not refused; the UI warns before a question change, and `progress` reports the choices that went missing. A question that surveys use keeps its responses ([question-responses-feature.md](question-responses-feature.md)). The text and department of a response that surveys use cannot change, nor can the response be deleted ([responses-feature.md](responses-feature.md)).
-- **Legacy writes**: the legacy app does not take the survey lock, so assigning from both apps at once can duplicate assignment rows.
+- **Writes from the GSS web app**: the GSS web app that shares this database does not take the survey lock, so assigning from both apps at once can duplicate assignment rows.
 
 ## References
 

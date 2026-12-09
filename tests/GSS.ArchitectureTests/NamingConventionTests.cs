@@ -118,7 +118,8 @@ public class NamingConventionTests
         var result = Types.InAssembly(BusinessAssembly)
             .That().ResideInNamespace("GSS.Business.Validators")
             .And().AreClasses()
-            .Should().HaveNameEndingWith("Validator")
+            // A generic validator's runtime name ends in its arity: TranslationsValidator`1.
+            .Should().HaveNameMatching(@"Validator(`\d+)?$")
             .GetResult();
 
         result.FailingTypeNames.Should().BeNullOrEmpty(

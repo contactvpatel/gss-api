@@ -19,7 +19,7 @@ public static class OpenApiExtensions
         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
 
     /// <summary>
-    /// Registers OpenAPI services: the configured title and request examples. Paths need no rewriting: the versioned
+    /// Registers OpenAPI services: the configured title, request examples and string-typed dates. Paths need no rewriting: the versioned
     /// API Explorer (<c>SubstituteApiVersionInUrl</c>) already emits <c>/api/v1/...</c> without a version parameter.
     /// </summary>
     public static void ConfigureOpenApi(this IServiceCollection services)
@@ -28,6 +28,7 @@ public static class OpenApiExtensions
         {
             options.AddDocumentTransformer<ApiTitleDocumentTransformer>();
             options.AddSchemaTransformer<RequestExampleSchemaTransformer>();
+            options.AddSchemaTransformer<UtcDateTimeSchemaTransformer>();
             options.AddOperationTransformer<MultipleOkResponsesOperationTransformer>();
             options.AddOperationTransformer<ApiSecurityOperationTransformer>();
         });
