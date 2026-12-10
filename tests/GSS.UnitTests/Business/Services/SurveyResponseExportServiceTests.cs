@@ -36,6 +36,7 @@ public class SurveyResponseExportServiceTests
     private readonly Mock<CoreMisService> _mis = new();
     private readonly Mock<IUserContext> _user = new();
     private readonly List<IReadOnlyList<int>> _misCalls = [];
+    private readonly ManualTimeProvider _clock = new(new DateTimeOffset(Now));
     private readonly SurveyResponseExportService _service;
 
     public SurveyResponseExportServiceTests()
@@ -60,7 +61,7 @@ public class SurveyResponseExportServiceTests
         _user.Setup(u => u.GetUserId()).Returns(Caller.ToString(CultureInfo.InvariantCulture));
         _service = new SurveyResponseExportService(
             _surveys.Object, _questions.Object, _exports.Object, _browse.Object, _mis.Object, new TableFileWriterFactory(),
-            _user.Object, new ManualTimeProvider(new DateTimeOffset(Now)), NullLogger<SurveyResponseExportService>.Instance);
+            _user.Object, _clock, NullLogger<SurveyResponseExportService>.Instance);
     }
 
     [Fact]
@@ -318,6 +319,38 @@ public class SurveyResponseExportServiceTests
         (await _service.RunDueAsync()).Should().Be(1);
 
         _exports.Verify(r => r.RecordFailureAsync(40, 1, "MIS could not be reached.", Now.AddMinutes(1), null, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task RunDue_SlowFailure_IsTriedAgainAMinuteAfterItFailed_NotAfterItStarted()
+    {
+        UseResponses(Row(31, createdBy: 7001));
+        UseDue(Record(40, SurveyResponseExportStatus.Queued, attempts: 0));
+        UseClaim(40, true);
+        var failedAt = Now.AddMinutes(10);
+        _mis.Setup(m => m.GetPersonProfilesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _clock.UtcNow = new DateTimeOffset(failedAt))
+            .ThrowsAsync(new ExternalServiceException("MIS", ExternalServiceFailure.Timeout, "slow"));
+
+        await _service.RunDueAsync();
+
+        _exports.Verify(r => r.RecordFailureAsync(40, 1, "MIS could not be reached.", failedAt.AddMinutes(1), null, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task RunDue_SlowFailureOnTheLastAttempt_FailsAtTheTimeItFailed()
+    {
+        UseResponses(Row(31, createdBy: 7001));
+        UseDue(Record(40, SurveyResponseExportStatus.Queued, attempts: 2));
+        UseClaim(40, true);
+        var failedAt = Now.AddMinutes(10);
+        _exports.Setup(r => r.GetAnswersAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _clock.UtcNow = new DateTimeOffset(failedAt))
+            .ThrowsAsync(new InvalidOperationException("secret detail"));
+
+        await _service.RunDueAsync();
+
+        _exports.Verify(r => r.RecordFailureAsync(40, 3, "The export could not be built.", failedAt.AddMinutes(1), failedAt, It.IsAny<CancellationToken>()));
     }
 
     [Fact]

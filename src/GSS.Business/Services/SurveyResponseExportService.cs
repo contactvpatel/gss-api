@@ -182,7 +182,8 @@ public sealed partial class SurveyResponseExportService(
             var built = survey.IsSuccess ? await BuildAsync(survey.Value, export.Format, cancellationToken).ConfigureAwait(false) : null;
             if (built is null)
             {
-                await FailAsync(id, attempt, "The survey no longer exists.", now, now, cancellationToken).ConfigureAwait(false);
+                var goneAt = UtcNow();
+                await FailAsync(id, attempt, "The survey no longer exists.", goneAt, goneAt, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -195,7 +196,9 @@ public sealed partial class SurveyResponseExportService(
             string reason = ex is ExternalServiceException ? "MIS could not be reached." : "The export could not be built.";
             bool last = attempt >= MaxAttempts;
             LogBuildFailed(id, export.SurveyId, attempt, last, ex);
-            await FailAsync(id, attempt, reason, now + RetryDelay, last ? now : null, CancellationToken.None).ConfigureAwait(false);
+            // Timed from the failure, not the claim: a build that failed after minutes still waits the full delay.
+            var failedAt = UtcNow();
+            await FailAsync(id, attempt, reason, failedAt + RetryDelay, last ? failedAt : null, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

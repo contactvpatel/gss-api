@@ -252,7 +252,7 @@ The limit is checked when the export is queued, not again when it is built. Even
 | Build the file | `BuildAsync` | As for download now | See below |
 | Store it | `CompleteAsync` | `UPDATE` setting `Status = 'Ready'`, `FileName`, `Content`, `ResponseCount`, `CompletedAt`, `LastError = NULL` | EventId 3222 at Information |
 
-- **A failed build** (MIS down, a database error) is logged at Warning (EventId 3223, with the exception). It is then queued again with `LastError` "MIS could not be reached." or "The export could not be built.", due a minute after the attempt started (so at once when the build took longer). The third failed attempt is `Failed`, with `CompletedAt` = when that attempt started.
+- **A failed build** (MIS down, a database error) is logged at Warning (EventId 3223, with the exception). It is then queued again with `LastError` "MIS could not be reached." or "The export could not be built.", due a minute after it failed, however long the build ran. The third failed attempt is `Failed`, with `CompletedAt` = when it failed.
 - **Only the attempt holding the export records a failure.** `RecordFailureAsync` writes only while the row is `Running` with `Attempts` equal to its claim. So a slow pod whose lease ran out can't undo a newer attempt or a ready file. Its build may still finish and store the file; the file is the same survey's export, so the later write wins.
 - **A pod that stops while building** (shutdown cancels the build) records nothing. The export stays `Running` until its 15-minute lease runs out, then any pod claims it again as the next attempt.
 - **A run that throws** outside a build (for example the database is down while finding due exports) is logged at Error (EventId 2221), and the next run tries again; the host keeps running.
@@ -473,7 +473,7 @@ Service registration is in `Business/DependencyInjection.cs`; validators are dis
   - Download now: missing survey 404; over the limit 409 without building; a row per response named from MIS; anonymous asks MIS nothing; answers in batches and MIS once per person; options the questions no longer list; MIS down gives no file; Excel is a workbook.
   - Queue: adds the caller's export; returns a pending one instead; over the background limit 409; missing survey 404.
   - The list with the limits; the caller's file, else 404.
-  - The worker: claim, build and store; take the next when another pod claimed one; nothing due; a failure retried in a minute; the last attempt fails for good; a lease run out after the last attempt fails without building; a deleted survey fails.
+  - The worker: claim, build and store; take the next when another pod claimed one; nothing due; a failure retried a minute after it failed, even after a slow build; the last attempt fails for good, stamped when it failed; a lease run out after the last attempt fails without building; a deleted survey fails.
   - Delete expired.
 - Unit, `SurveyResponseExportHostedServiceTests`: a due export built every run; expired exports deleted once an hour.
 - Integration (needs SQL Server), `SurveyResponseExportRepositoryIntegrationTests`:
