@@ -148,7 +148,7 @@ public class IdempotencyKeyIntegrationTests(WebAppFactory factory) : ApiIntegrat
         await using (SqlCommand command = new(
             "EXEC sp_getapplock @Resource = @r, @LockMode = 'Exclusive', @LockOwner = 'Transaction'", holder, transaction))
         {
-            command.Parameters.AddWithValue("r", $"idempotency:{FakeSsoService.TestUserId}:key-busy");
+            command.Parameters.AddWithValue("r", $"idempotency:{FakeSsoV2Service.TestUserId}:key-busy");
             await command.ExecuteNonQueryAsync();
         }
 

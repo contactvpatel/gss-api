@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using GSS.Api.Models;
+using GSS.Business.DTOs;
 using GSS.IntegrationTests.Fixtures;
 using Xunit;
 
@@ -54,7 +55,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [Fact]
     public async Task ProtectedEndpoint_WithTokenRejectedBySso_Returns401()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.RejectedToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.RejectedToken);
 
         var response = await Client.GetAsync(ProtectedPath);
 
@@ -64,7 +65,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [Fact]
     public async Task ProtectedEndpoint_DuringSsoOutage_Returns503NotUnauthorized()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.OutageToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.OutageToken);
 
         var response = await Client.GetAsync(ProtectedPath);
 
@@ -76,7 +77,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [Fact]
     public async Task AnonymousEndpoint_DuringSsoOutage_IsNotBlocked()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.OutageToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.OutageToken);
 
         var response = await Client.GetAsync("/internal/health/liveness");
 
@@ -86,7 +87,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [Fact]
     public async Task ProtectedEndpoint_ValidationError_Returns500NotUnauthorized()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.ErrorToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.ErrorToken);
 
         var response = await Client.GetAsync(ProtectedPath);
 
@@ -99,21 +100,49 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [Fact]
     public async Task AnonymousEndpoint_ValidationError_IsNotBlocked()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.ErrorToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.ErrorToken);
 
         var response = await Client.GetAsync("/internal/health/liveness");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("good-code", "correct-verifier", HttpStatusCode.OK)]
+    [InlineData("refused-code", "correct-verifier", HttpStatusCode.Unauthorized)]
+    [InlineData("good-code", null, HttpStatusCode.BadRequest)]
+    public async Task TokenExchange_UsesHeadersWithoutAuthentication(
+        string code, string? verifier, HttpStatusCode expected)
+    {
+        Client.DefaultRequestHeaders.Authorization = null;
+        using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/sso/token");
+        request.Headers.Add("X-Authorization-Code", code);
+        if (verifier is not null)
+        {
+            request.Headers.Add("X-Code-Verifier", verifier);
+        }
+
+        using var response = await Client.SendAsync(request);
+
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.OK)
+        {
+            response.Headers.CacheControl!.NoStore.Should().BeTrue();
+            var body = await response.Content.ReadFromJsonAsync<Response<SsoAuthResponse>>();
+            body!.Data!.AccessToken.Should().Be(FakeSsoV2Service.ValidToken);
+            body.Data.IdToken.Should().NotBeNullOrWhiteSpace();
+            body.Data.ExpiresIn.Should().Be(3600);
+        }
+    }
+
     /// <summary>The usual renewal: the access token has expired, so authentication rejects it, but SSO renews it.</summary>
     [Fact]
     public async Task RenewToken_WithExpiredAccessToken_Returns200()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.ExpiredToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.ExpiredToken);
 
         var response = await Client.PostAsJsonAsync(
-            "/api/v1/sso/renew-token", new { refreshToken = FakeSsoService.ValidRefreshToken });
+            "/api/v1/sso/renew-token", new { refreshToken = FakeSsoV2Service.ValidRefreshToken });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<Response<object>>();
@@ -123,7 +152,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [Fact]
     public async Task RenewToken_RefusedRefreshToken_Returns401()
     {
-        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.ExpiredToken);
+        Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.ExpiredToken);
 
         var response = await Client.PostAsJsonAsync("/api/v1/sso/renew-token", new { refreshToken = "revoked" });
 
@@ -136,7 +165,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
         Client.DefaultRequestHeaders.Authorization = null;
 
         var response = await Client.PostAsJsonAsync(
-            "/api/v1/sso/renew-token", new { refreshToken = FakeSsoService.ValidRefreshToken });
+            "/api/v1/sso/renew-token", new { refreshToken = FakeSsoV2Service.ValidRefreshToken });
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
@@ -173,11 +202,11 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [InlineData("none")]
     public async Task Logout_WithoutAValidatedToken_Returns401(string scenario)
     {
-        // Logout is anonymous, but only a token SSO has validated reaches the controller (UserContext reads it from the handler).
+        // Logout only runs after the bearer token has been authenticated.
         string? token = scenario switch
         {
-            "rejected" => FakeSsoService.RejectedToken,
-            "expired" => FakeSsoService.ExpiredToken,
+            "rejected" => FakeSsoV2Service.RejectedToken,
+            "expired" => FakeSsoV2Service.ExpiredToken,
             _ => null
         };
         Client.DefaultRequestHeaders.Authorization = token == null ? null : new AuthenticationHeaderValue("Bearer", token);
@@ -185,8 +214,8 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
         var response = await Client.PostAsync("/api/v1/sso/logout", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        var body = await response.Content.ReadFromJsonAsync<Response<bool>>();
-        body!.Message.Should().Be("Logout failed", because: "the controller, not the authentication challenge, answers");
+        var body = await response.Content.ReadFromJsonAsync<Response<object>>();
+        body!.Message.Should().Be("Authentication failed");
     }
 
     [Fact]
@@ -214,6 +243,6 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        requests.Should().ContainSingle().Which.GetTagItem("user.id").Should().Be(FakeSsoService.TestUserId);
+        requests.Should().ContainSingle().Which.GetTagItem("user.id").Should().Be(FakeSsoV2Service.TestUserId);
     }
 }

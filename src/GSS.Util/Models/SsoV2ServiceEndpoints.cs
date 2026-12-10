@@ -6,26 +6,26 @@ namespace GSS.Util.Models;
 /// <summary>
 /// SSO service endpoint paths.
 /// </summary>
-public class SsoServiceEndpoints
+public class SsoV2ServiceEndpoints
 {
     /// <summary>
     /// Endpoint for token validation.
     /// </summary>
     [Required]
     [RelativePath]
-    public string ValidateToken { get; set; } = string.Empty;
+    public string Introspect { get; set; } = string.Empty;
 
     /// <summary>
     /// Endpoint for token renewal.
     /// </summary>
     [Required]
     [RelativePath]
-    public string RenewToken { get; set; } = string.Empty;
+    public string Token { get; set; } = string.Empty;
 
     /// <summary>
     /// Endpoint for user logout.
     /// </summary>
     [Required]
     [RelativePath]
-    public string Logout { get; set; } = string.Empty;
+    public string Revoke { get; set; } = string.Empty;
 }

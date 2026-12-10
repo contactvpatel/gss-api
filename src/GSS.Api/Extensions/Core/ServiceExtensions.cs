@@ -5,6 +5,7 @@ using GSS.Api.Models;
 using GSS.Api.RateLimiting;
 using GSS.Business;
 using GSS.Infrastructure;
+using GSS.Infrastructure.Extensions;
 using GSS.Util;
 using GSS.Util.Models;
 
@@ -52,6 +53,13 @@ public static class ServiceExtensions
         services.AddHostedService<HostedServices.SurveyCompletionOutboxHostedService>();
 
         services.AddInfrastructure(configuration);
+
+        // MIS and ASM log the caller's X-Correlation-Id, so a GSS error reference leads to their logs too; traceparent
+        // propagates on its own. Added after the resilience handler, so each retry carries it.
+        foreach (string clientName in HttpClientRegistrationExtensions.CorrelatedClientNames)
+        {
+            services.AddHttpClient(clientName).AddApiPipelineCorrelationIdPropagation();
+        }
     }
 
     /// <summary>Business services and mappings.</summary>

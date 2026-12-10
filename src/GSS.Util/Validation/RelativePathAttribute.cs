@@ -11,7 +11,7 @@ public sealed class RelativePathAttribute : ValidationAttribute
 {
     /// <summary>Default message.</summary>
     public RelativePathAttribute()
-        : base("{0} must be a path relative to the service URL, with no leading slash (e.g. \"user/logout\").")
+        : base("{0} must be a path relative to the service URL, with no leading slash (e.g. \"oauth2/revoke\").")
     {
     }
 

@@ -64,8 +64,12 @@ public class WebAppFactory : WebApplicationFactory<Program>
             // Testing is not Development, so ApiPipeline.NET refuses a loopback-only proxy trust set.
             ["ApiPipeline:ForwardedHeaders:KnownNetworks:0"] = "10.0.0.0/8",
             ["ApiPipeline:ForwardedHeaders:ClearDefaultProxies"] = "true",
-            // External service URLs (mocked by FakeSsoService; still validated at startup)
-            ["SsoService:Url"] = "https://sso.internal.example.com",
+            // External service URLs (mocked by FakeSsoV2Service; still validated at startup)
+            ["SsoV2Service:Url"] = FakeSsoV2Service.Issuer,
+            ["SsoV2Service:Issuer"] = FakeSsoV2Service.Issuer,
+            ["SsoV2Service:ClientId"] = "gss-test",
+            ["SsoV2Service:ClientSecret"] = "test-only-secret",
+            ["SsoV2Service:RedirectUri"] = "http://localhost:4200/auth/callback",
             ["MisService:Url"] = "https://mis.internal.example.com",
             ["AsmService:Url"] = "https://asm.internal.example.com",
         };
@@ -81,8 +85,8 @@ public class WebAppFactory : WebApplicationFactory<Program>
         // Fake SSO only; the real auth handler still runs.
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<ISsoService>();
-            services.AddSingleton<ISsoService, FakeSsoService>();
+            services.RemoveAll<ISsoV2Service>();
+            services.AddSingleton<ISsoV2Service, FakeSsoV2Service>();
 
             // Test-only endpoints (ProtectedProbeController, PagedProbeController, IdempotencyProbeController) for authentication, OpenAPI and idempotency tests.
             services.AddControllers().AddApplicationPart(typeof(ProtectedProbeController).Assembly);
@@ -107,6 +111,6 @@ public class WebAppFactory : WebApplicationFactory<Program>
     protected override void ConfigureClient(HttpClient client)
     {
         base.ConfigureClient(client);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoService.ValidToken);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeSsoV2Service.ValidToken);
     }
 }

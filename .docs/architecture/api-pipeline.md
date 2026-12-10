@@ -46,7 +46,7 @@ Built in `MiddlewareExtensions.ConfigureMiddleware()` ([MiddlewareExtensions.cs]
 | 6 | `UseHttpsOnly` | Project | Answers plain HTTP with a 400 error envelope, except `/internal/health/*`. Skipped in `Testing`. |
 | 7 | `UseSwaggerUiIfEnabled` | Project (Swashbuckle) | Serves `/swagger` outside Production, with its own CSP (see [below](#security-headers-and-csp)). Middleware, so it must precede authorization. |
 | 8 | `WithCors()` | Package | Before authentication, so preflights are answered without a token. |
-| 9 | `WithAuthentication()` | Package (runs authentication; the `SSOv1` scheme is the project's) | Before rate limiting, so limits partition per user. |
+| 9 | `WithAuthentication()` | Package (runs the `SSOv2` scheme) | Before rate limiting, so limits partition per user. |
 | 10 | `WithRateLimiting()` | Package | Before authorization and any endpoint work. |
 | 11 | `WithResponseCompression()` | Package | Wraps everything that writes a body. |
 | 12 | `WithAuthorization()` | Package | Immediately before the endpoints it protects. |
@@ -222,7 +222,7 @@ Per environment (QA, UAT, Production), set with environment variables:
 Package features the API did not have before; candidates to turn on deliberately:
 
 - **Request timeouts** (`RequestTimeouts` + `WithRequestTimeouts()`): default 30 s, 504 on timeout.
-- **Edge rate limiting** (`EdgeRateLimiting` + `WithEdgeRateLimiting()`): IP limit before token validation, which matters because every SSO v1 token check is a remote call.
+- **Edge rate limiting** (`EdgeRateLimiting` + `WithEdgeRateLimiting()`): IP limit before token validation, which matters because uncached access tokens require an introspection request.
 - **Output caching** (`OutputCaching` + `WithOutputCaching()`): server-side caching that can be configured to work with authenticated requests.
 - **Correlation propagation**: `.AddApiPipelineCorrelationIdPropagation()` on the SSO/MIS/ASM `AddHttpClient` registrations (requires an Infrastructure reference to the package).
 

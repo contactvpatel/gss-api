@@ -8,8 +8,12 @@ using Microsoft.IdentityModel.Tokens;
 namespace GSS.IntegrationTests.Fixtures;
 
 /// <summary>Fake SSO: accepts only <see cref="ValidToken"/>, so the real auth filter runs without external calls.</summary>
-public sealed class FakeSsoService : ISsoService
+public sealed class FakeSsoV2Service : ISsoV2Service
 {
+    public const string Issuer = "https://sso.example.com";
+    private static readonly SigningCredentials SigningCredentials = new(
+        new SymmetricSecurityKey(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)), SecurityAlgorithms.HmacSha256);
+
     /// <summary>pid claim of test tokens.</summary>
     public const string TestUserId = "900001";
 
@@ -36,7 +40,7 @@ public sealed class FakeSsoService : ISsoService
     {
         if (string.Equals(token, OutageToken, StringComparison.Ordinal))
         {
-            throw new ExternalServiceException("SsoService", ExternalServiceFailure.Unavailable, "SSO circuit open.");
+            throw new ExternalServiceException("SsoV2Service", ExternalServiceFailure.Unavailable, "SSO circuit open.");
         }
 
         if (string.Equals(token, ErrorToken, StringComparison.Ordinal))
@@ -48,18 +52,26 @@ public sealed class FakeSsoService : ISsoService
     }
 
     /// <inheritdoc />
+    public Task<SsoAuthResponse?> ExchangeCodeAsync(string code, string verifier, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(code == "good-code" && verifier == "correct-verifier"
+            ? new SsoAuthResponse { AccessToken = ValidToken, RefreshToken = ValidRefreshToken, IdToken = CreateToken("identity"), ExpiresIn = 3600 }
+            : null);
+    }
+
+    /// <inheritdoc />
     public Task<SsoAuthResponse?> RenewTokenAsync(string accessToken, string refreshToken, CancellationToken cancellationToken = default)
     {
         var renewed = string.Equals(refreshToken, ValidRefreshToken, StringComparison.Ordinal)
-            ? new SsoAuthResponse { AccessToken = ValidToken, RefreshToken = ValidRefreshToken }
+            ? new SsoAuthResponse { AccessToken = ValidToken, RefreshToken = ValidRefreshToken, ExpiresIn = 3600 }
             : null;
         return Task.FromResult(renewed);
     }
 
     /// <inheritdoc />
-    public Task<bool> LogoutAsync(string token, string? userId, CancellationToken cancellationToken = default)
+    public Task LogoutAsync(string token, string? userId, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(true);
+        return Task.CompletedTask;
     }
 
     private static string CreateToken(string tokenId, DateTime? expiresUtc = null)
@@ -67,7 +79,8 @@ public sealed class FakeSsoService : ISsoService
         var expires = expiresUtc ?? DateTime.UtcNow.AddHours(1);
         SecurityTokenDescriptor descriptor = new()
         {
-            Issuer = "integration-tests",
+            Issuer = Issuer,
+            SigningCredentials = SigningCredentials,
             Audience = "gss-api",
             Claims = new Dictionary<string, object>
             {
@@ -78,7 +91,6 @@ public sealed class FakeSsoService : ISsoService
             Expires = expires
         };
 
-        // Unsigned header.payload. plus a fake signature: JWS-shaped like SSO's tokens, which the API cannot verify.
-        return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor) + "test-signature";
+        return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
     }
 }

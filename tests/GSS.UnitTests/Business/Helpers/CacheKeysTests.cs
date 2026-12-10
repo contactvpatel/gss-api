@@ -31,7 +31,7 @@ public class CacheKeysTests
     [Fact]
     public void TokenKeys_UsePrefixAndLowerCaseSha256Hex()
     {
-        CacheKeys.TokenValidation(Token).Should().MatchRegex("^token-validation-[0-9a-f]{64}$");
+        CacheKeys.TokenValidation(Token).Should().MatchRegex("^ssov2-token-validation-[0-9a-f]{64}$");
         CacheKeys.AsmSecurity(Token).Should().MatchRegex("^asm-security-[0-9a-f]{64}$");
     }
 

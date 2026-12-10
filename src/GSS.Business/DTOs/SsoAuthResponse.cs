@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace GSS.Business.DTOs;
 
@@ -11,6 +12,7 @@ public sealed record SsoAuthResponse
     /// <summary>
     /// New access token.
     /// </summary>
+    [JsonPropertyName("token")]
     public required string AccessToken { get; init; }
 
     /// <summary>
@@ -19,15 +21,24 @@ public sealed record SsoAuthResponse
     public required string RefreshToken { get; init; }
 
     /// <summary>
-    /// Additional authentication information from SSO (JSON string).
+    /// OpenID Connect ID token.
     /// </summary>
-    public string? AuthenticationInfo { get; init; }
+    public string? IdToken { get; init; }
+
+    /// <summary>Lifetime of the access token in seconds.</summary>
+    public long ExpiresIn { get; init; }
+
+    /// <summary>Granted OAuth scopes.</summary>
+    public string? Scope { get; init; }
+
+    /// <summary>OAuth token type.</summary>
+    public string? TokenType { get; init; }
 
     /// <summary>Prints only non-secret members, so a logged or asserted response never shows its tokens.</summary>
     [SuppressMessage("CodeQuality", "IDE0051", Justification = "Called by the compiler-generated ToString.")]
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("AuthenticationInfo = ").Append(AuthenticationInfo ?? "null");
+        builder.Append("ExpiresIn = ").Append(ExpiresIn);
         return true;
     }
 }

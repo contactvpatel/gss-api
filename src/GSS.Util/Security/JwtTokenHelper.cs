@@ -51,6 +51,18 @@ public static class JwtTokenHelper
         }
     }
 
+    /// <summary>Reads a compact JWS with a signing algorithm, signature and exact configured issuer.
+    /// Introspection supplies the authoritative access-token verdict.</summary>
+    public static JsonWebToken? ParseSignedToken(string token, string issuer)
+    {
+        var jwt = ParseToken(token);
+        return jwt is { IsSigned: true, IsEncrypted: false }
+            && !string.IsNullOrWhiteSpace(jwt.Alg)
+            && !string.Equals(jwt.Alg, "none", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(jwt.Issuer, issuer, StringComparison.Ordinal)
+            ? jwt : null;
+    }
+
     /// <summary>First claim of the type (case-insensitive), or null.</summary>
     public static string? GetClaimValue(JsonWebToken? token, string claimType)
     {

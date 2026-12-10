@@ -64,7 +64,7 @@ Mapster service tests initialize the production strict configuration plus explic
 - creates the test database if missing (test infrastructure only);
 - points both application Read and Write settings at the test database;
 - starts the host so startup migrations create/update the schema;
-- replaces the Business SSO service with `FakeSsoService` and wraps the connection factory in `SwitchableConnectionFactory` so a test can simulate a database outage;
+- replaces the Business SSOv2 service with `FakeSsoV2Service` and wraps the connection factory in `SwitchableConnectionFactory` so a test can simulate a database outage;
 - disables caching, rate limiting, and exported OpenTelemetry signals;
 - adds test-only probe controllers for authentication, paging, and idempotency scenarios.
 

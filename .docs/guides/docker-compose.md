@@ -62,10 +62,10 @@ The API image uses the committed `appsettings.json`; `compose.yaml` overrides wh
 | `DbConnectionSettings:Read/Write` | Database host (database-service-name or DNS), compose credentials, `SslMode=Require` (encrypted; the container's certificate is self-signed, and a blank `SslMode` validates the certificate) |
 | `CacheOptions` | `Enabled=true`, `Mode=Redis`, Redis at `redis:6379`, `EnvironmentPrefix=local` |
 | `OpenTelemetryOptions:CollectorUrl` | `http://otel-dashboard:18889` |
-| `SsoService`, `MisService`, `AsmService` | URLs and the MIS/ASM app credentials come from `.env` (no default; Compose stops and names the missing key) |
+| `SsoV2Service`, `MisService`, `AsmService` | URLs and the MIS/ASM app credentials come from `.env` (no default; Compose stops and names the missing key) |
 | Kestrel | HTTPS on 8443 with the generated certificate, plus a loopback-only HTTP probe listener on 8080 for the healthcheck |
 
-Copy [`.env.example`](../../.env.example) to `.env` (the same file the API loads locally; see [local-secrets.md](local-secrets.md)) and set the `SsoService`, `MisService` and `AsmService` URLs and the MIS/ASM `Headers` credentials: the API fails startup validation without them. The same file overrides database credentials and host ports. Keep `NUGET_AUTH_TOKEN` in your shell, not in `.env`.
+Copy [`.env.example`](../../.env.example) to `.env` (the same file the API loads locally; see [local-secrets.md](local-secrets.md)) and set the `SsoV2Service`, `MisService` and `AsmService` URLs and the MIS/ASM `Headers` credentials: the API fails startup validation without them. The same file overrides database credentials and host ports. Keep `NUGET_AUTH_TOKEN` in your shell, not in `.env`.
 
 The token reaches the build as a BuildKit secret and is exposed to `dotnet restore` through the `NuGetPackageSourceCredentials_baps-apps-packages` variable for that single step. It is not written to any image layer.
 
@@ -120,7 +120,7 @@ Check the API logs for `Reloaded database types after migration.` If migrations 
 ## Limitations
 
 - **Authentication is enforced.** Every endpoint except health probes, OpenAPI/Swagger UI and SSO `renew-token`/`logout` needs a bearer token that the UAT SSO accepts (there is no login action or fake SSO). See [SSO Authentication](../architecture/sso-authentication.md).
-- **SSO, MIS and ASM are external.** They point at the UAT URLs in `appsettings.json` and are not containerised.
+- **SSO, MIS and ASM are external.** Set their URLs and credentials in the local `.env`.
 - **The Dockerfile `HEALTHCHECK` checks liveness; Compose overrides it with readiness.** Both use the plain-HTTP probe listener (8080, `/internal/health/*` only). Behind a TLS-terminating proxy, configure `ApiPipeline:ForwardedHeaders` (see [API Request Pipeline](../architecture/api-pipeline.md#forwarded-headers-and-https)).
 
 ## References

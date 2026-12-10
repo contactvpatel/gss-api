@@ -15,14 +15,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
-using ISsoService = GSS.Business.Services.Interfaces.ISsoService;
+using ISsoV2Service = GSS.Business.Services.Interfaces.ISsoV2Service;
 
 namespace GSS.UnitTests.API.Authentication;
 
 [Trait("Category", TestCategories.Unit)]
 public class SsoAuthenticationHandlerTests
 {
-    private readonly Mock<ISsoService> _mockSsoService = new();
+    private readonly Mock<ISsoV2Service> _mockSsoV2Service = new();
 
     [Fact]
     public async Task Authenticate_NoAuthorizationHeader_ReturnsNoResult()
@@ -32,7 +32,7 @@ public class SsoAuthenticationHandlerTests
         var result = await handler.AuthenticateAsync();
 
         result.None.Should().BeTrue();
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class SsoAuthenticationHandlerTests
         var result = await handler.AuthenticateAsync();
 
         result.Failure!.Message.Should().Be("Token has expired");
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class SsoAuthenticationHandlerTests
 
         await handler.AuthenticateAsync();
 
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(token, new DateTimeOffset(expires), It.IsAny<CancellationToken>()), Times.Once);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(token, new DateTimeOffset(expires), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -205,12 +205,12 @@ public class SsoAuthenticationHandlerTests
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);
-        _mockSsoService.Verify(
+        _mockSsoV2Service.Verify(
             s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Authenticate_EveryRequest_DelegatesValidationToSsoService()
+    public async Task Authenticate_EveryRequest_DelegatesValidationToSsoV2Service()
     {
         // Caching belongs to the SSO service; the handler keeps no cache of its own.
         string token = CreateToken("42");
@@ -222,7 +222,7 @@ public class SsoAuthenticationHandlerTests
         var result = await second.AuthenticateAsync();
 
         result.Succeeded.Should().BeTrue();
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(token, It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(token, It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -255,13 +255,31 @@ public class SsoAuthenticationHandlerTests
     [Fact]
     public async Task Authenticate_TokenWithEmptySignatureSegment_FailsWithoutCallingSso()
     {
-        string unsigned = CreateToken("42")[..^"test-signature".Length];
+        string unsigned = TestJwt.Create(expires: DateTime.UtcNow.AddHours(1), issuer: TestJwt.Issuer);
         (var handler, _) = await CreateHandlerAsync($"Bearer {unsigned}");
 
         var result = await handler.AuthenticateAsync();
 
         result.Failure!.Message.Should().Be("Invalid token format");
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("https://baps.org")]
+    [InlineData("https://sso.example.com/another-issuer")]
+    public async Task Authenticate_TokenFromAnotherIssuer_FailsBeforeIntrospection(string issuer)
+    {
+        string token = TestJwt.CreateSigned(
+            claims: new Dictionary<string, object> { [JwtTokenHelper.ClaimTypeUserId] = "42" },
+            expires: DateTime.UtcNow.AddHours(1),
+            issuer: issuer);
+        (var handler, _) = await CreateHandlerAsync($"Bearer {token}");
+
+        var result = await handler.AuthenticateAsync();
+
+        result.Succeeded.Should().BeFalse();
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>Exactly three non-empty dot-separated parts, checked before parsing.</summary>
@@ -279,7 +297,7 @@ public class SsoAuthenticationHandlerTests
         var result = await handler.AuthenticateAsync();
 
         result.Failure!.Message.Should().Be("Invalid token format");
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -290,7 +308,7 @@ public class SsoAuthenticationHandlerTests
         var result = await handler.AuthenticateAsync();
 
         result.Failure!.Message.Should().Be("Token has no expiry");
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -301,13 +319,13 @@ public class SsoAuthenticationHandlerTests
         var result = await handler.AuthenticateAsync();
 
         result.Failure!.Message.Should().Be("Invalid token format");
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task Authenticate_TokenWithoutPersonId_FailsWithoutCallingSso()
     {
-        string token = TestJwt.CreateWithFakeSignature(
+        string token = TestJwt.CreateSigned(
             new Dictionary<string, object> { ["sub"] = "someone" },
             expires: DateTime.UtcNow.AddHours(1));
         (var handler, _) = await CreateHandlerAsync($"Bearer {token}");
@@ -315,7 +333,7 @@ public class SsoAuthenticationHandlerTests
         var result = await handler.AuthenticateAsync();
 
         result.Failure!.Message.Should().Be("Token has no user id");
-        _mockSsoService.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -333,7 +351,7 @@ public class SsoAuthenticationHandlerTests
     [Fact]
     public async Task Authenticate_Cancelled_PropagatesInsteadOfFailing()
     {
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
         (var handler, _) = await CreateHandlerAsync($"Bearer {CreateToken("42")}");
@@ -395,21 +413,21 @@ public class SsoAuthenticationHandlerTests
 
     private void SetupSsoOutage(TimeSpan? retryAfter)
     {
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ExternalServiceException("SsoService", ExternalServiceFailure.Unavailable, "circuit open") { RetryAfter = retryAfter });
+            .ThrowsAsync(new ExternalServiceException("SsoV2Service", ExternalServiceFailure.Unavailable, "circuit open") { RetryAfter = retryAfter });
     }
 
     private void SetupSsoError()
     {
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("config bug"));
     }
 
     private void SetupSso(bool isValid)
     {
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(isValid);
     }
@@ -423,7 +441,8 @@ public class SsoAuthenticationHandlerTests
         options.Setup(o => o.Get(It.IsAny<string>())).Returns(new AuthenticationSchemeOptions { TimeProvider = timeProvider });
 
         SsoAuthenticationHandler handler = new(
-            options.Object, loggerFactory ?? NullLoggerFactory.Instance, UrlEncoder.Default, _mockSsoService.Object);
+            options.Object, loggerFactory ?? NullLoggerFactory.Instance, UrlEncoder.Default, _mockSsoV2Service.Object,
+            Options.Create(new GSS.Util.Models.SsoV2ServiceOptions { Issuer = TestJwt.Issuer }));
 
         DefaultHttpContext context = new();
         context.Response.Body = new MemoryStream();
@@ -446,7 +465,7 @@ public class SsoAuthenticationHandlerTests
 
     private static string CreateTokenWithoutExpiry(string userId)
     {
-        return TestJwt.CreateWithFakeSignature(new Dictionary<string, object> { [JwtTokenHelper.ClaimTypeUserId] = userId });
+        return TestJwt.CreateSigned(new Dictionary<string, object> { [JwtTokenHelper.ClaimTypeUserId] = userId });
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
@@ -457,11 +476,11 @@ public class SsoAuthenticationHandlerTests
     private static string CreateToken(string userId, DateTime? expires = null)
     {
         var expiry = expires ?? DateTime.UtcNow.AddHours(1);
-        return TestJwt.CreateWithFakeSignature(
+        return TestJwt.CreateSigned(
             new Dictionary<string, object> { [JwtTokenHelper.ClaimTypeUserId] = userId },
             expires: expiry,
             notBefore: expiry.AddHours(-2),
-            issuer: "test",
+            issuer: TestJwt.Issuer,
             audience: "test");
     }
 }

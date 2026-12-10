@@ -16,11 +16,11 @@ public class HttpClientExtensionsTests
     [Fact]
     public async Task AsJsonContent_IsCamelCaseUtf8Json_WithAContentLength()
     {
-        using var content = new GSS.Core.Models.RenewTokenRequest { RefreshToken = "t" }.AsJsonContent();
+        using var content = new GSS.Core.Models.ApiErrorModel { ErrorId = "x", StatusCode = 400, Message = "bad request" }.AsJsonContent();
 
         long? length = content.Headers.ContentLength;
         string body = await content.ReadAsStringAsync();
-        body.Should().Be(@"{""refreshToken"":""t""}");
+        body.Should().Be("""{"errorId":"x","statusCode":400,"message":"bad request"}""");
         length.Should().Be(body.Length);
         content.Headers.ContentType!.MediaType.Should().Be("application/json");
         content.Headers.ContentType.CharSet.Should().Be("utf-8");

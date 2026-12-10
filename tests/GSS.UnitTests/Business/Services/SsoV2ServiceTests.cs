@@ -15,23 +15,23 @@ using Xunit;
 namespace GSS.UnitTests.Business.Services;
 
 /// <summary>
-/// Unit tests for SsoService.
+/// Unit tests for SsoV2Service.
 /// </summary>
 [Trait("Category", TestCategories.Unit)]
-public class SsoServiceTests
+public class SsoV2ServiceTests
 {
-    private readonly Mock<Core.Interfaces.Services.ISsoService> _mockCoreService = new();
+    private readonly Mock<Core.Interfaces.Services.ISsoV2Service> _mockCoreService = new();
     private readonly ICacheService _cacheService = TestCache.Create();
-    private readonly Mock<ILogger<SsoService>> _mockLogger = new();
+    private readonly Mock<ILogger<SsoV2Service>> _mockLogger = new();
     private readonly ManualTimeProvider _clock = new(DateTimeOffset.UtcNow);
-    private readonly SsoService _service;
+    private readonly SsoV2Service _service;
 
     /// <summary>The token's exp, as the handler passes it.</summary>
     private DateTimeOffset Expiry => _clock.GetUtcNow().AddHours(1);
 
-    public SsoServiceTests()
+    public SsoV2ServiceTests()
     {
-        _service = new SsoService(_mockCoreService.Object, _cacheService, _clock, _mockLogger.Object);
+        _service = new SsoV2Service(_mockCoreService.Object, _cacheService, _clock, _mockLogger.Object);
     }
 
     #region ValidateTokenAsync Tests
@@ -182,7 +182,7 @@ public class SsoServiceTests
                     return value;
                 }, failSafeDefault, options, tags, ct);
             });
-        SsoService capturing = new(_mockCoreService.Object, capturingCache.Object, _clock, _mockLogger.Object);
+        SsoV2Service capturing = new(_mockCoreService.Object, capturingCache.Object, _clock, _mockLogger.Object);
 
         bool result = await capturing.ValidateTokenAsync(token, _clock.GetUtcNow().Add(remaining));
 
@@ -282,7 +282,7 @@ public class SsoServiceTests
         string token = CreateToken();
         _mockCoreService
             .SetupSequence(s => s.ValidateTokenAsync(token, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ExternalServiceException("SsoService", ExternalServiceFailure.Unavailable, "circuit open"))
+            .ThrowsAsync(new ExternalServiceException("SsoV2Service", ExternalServiceFailure.Unavailable, "circuit open"))
             .ReturnsAsync(false);
 
         Func<Task> act = () => _service.ValidateTokenAsync(token, Expiry);
@@ -309,7 +309,7 @@ public class SsoServiceTests
         };
 
         _mockCoreService
-            .Setup(s => s.RenewTokenAsync(accessToken, refreshToken, It.IsAny<CancellationToken>()))
+            .Setup(s => s.RenewTokenAsync(refreshToken, It.IsAny<CancellationToken>()))
             .ReturnsAsync(coreResponse);
 
         // Act
@@ -319,7 +319,7 @@ public class SsoServiceTests
         result.Should().NotBeNull();
         result!.AccessToken.Should().Be("new-access-token");
         result.RefreshToken.Should().Be("new-refresh-token");
-        _mockCoreService.Verify(s => s.RenewTokenAsync(accessToken, refreshToken, It.IsAny<CancellationToken>()), Times.Once);
+        _mockCoreService.Verify(s => s.RenewTokenAsync(refreshToken, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public class SsoServiceTests
         const string refreshToken = "invalid-refresh-token";
 
         _mockCoreService
-            .Setup(s => s.RenewTokenAsync(accessToken, refreshToken, It.IsAny<CancellationToken>()))
+            .Setup(s => s.RenewTokenAsync(refreshToken, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Core.Models.SsoAuthResponse?)null);
 
         // Act
@@ -373,20 +373,19 @@ public class SsoServiceTests
     #region LogoutAsync Tests
 
     [Fact]
-    public async Task LogoutAsync_ValidToken_ReturnsTrue()
+    public async Task LogoutAsync_ValidToken_RevokesWithSso()
     {
         // Arrange
         string token = CreateToken();
 
         _mockCoreService
             .Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Returns(Task.CompletedTask);
 
         // Act
-        bool result = await _service.LogoutAsync(token, null);
+        await _service.LogoutAsync(token, null);
 
         // Assert
-        result.Should().BeTrue();
         _mockCoreService.Verify(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -400,7 +399,7 @@ public class SsoServiceTests
             .ReturnsAsync(true);
         _mockCoreService
             .Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Returns(Task.CompletedTask);
         await _service.ValidateTokenAsync(token, Expiry);
 
         // Act
@@ -419,7 +418,7 @@ public class SsoServiceTests
         using CancellationTokenSource request = new();
         _mockCoreService
             .Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()))
-            .Returns(() => ClientDisconnects<bool>(request));
+            .Returns(() => ClientDisconnects<object?>(request));
         await SeedLogoutEntriesAsync(token);
 
         Func<Task> act = () => _service.LogoutAsync(token, "42", request.Token);
@@ -449,57 +448,6 @@ public class SsoServiceTests
         throw new OperationCanceledException(request.Token);
     }
 
-    [Fact]
-    public async Task LogoutAsync_InvalidToken_ReturnsFalse()
-    {
-        // Arrange
-        string token = CreateToken();
-
-        _mockCoreService
-            .Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        // Act
-        bool result = await _service.LogoutAsync(token, null);
-
-        // Assert
-        result.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task LogoutAsync_NullToken_ReturnsFalse()
-    {
-        // Arrange
-        const string? token = null;
-
-        _mockCoreService
-            .Setup(s => s.LogoutAsync(token!, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        // Act
-        bool result = await _service.LogoutAsync(token!, null);
-
-        // Assert
-        result.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task LogoutAsync_EmptyToken_ReturnsFalse()
-    {
-        // Arrange
-        const string token = "";
-
-        _mockCoreService
-            .Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        // Act
-        bool result = await _service.LogoutAsync(token, null);
-
-        // Assert
-        result.Should().BeFalse();
-    }
-
     #endregion
 
     #region Renew eviction Tests
@@ -508,7 +456,7 @@ public class SsoServiceTests
     public async Task RenewTokenAsync_Success_EvictsOldTokenEntries()
     {
         string oldToken = CreateToken();
-        SetupRenew(oldToken, NewTokens());
+        SetupRenew(NewTokens());
         await _cacheService.SetAsync(CacheKeys.TokenValidation(oldToken), true);
         await _cacheService.SetAsync(CacheKeys.AsmSecurity(oldToken), "asm");
         await _cacheService.SetAsync(CacheKeys.PersonPositions("42"), "positions");
@@ -526,7 +474,7 @@ public class SsoServiceTests
     {
         string oldToken = CreateToken();
         _mockCoreService.Setup(s => s.ValidateTokenAsync(oldToken, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        SetupRenew(oldToken, NewTokens());
+        SetupRenew(NewTokens());
 
         await _service.ValidateTokenAsync(oldToken, Expiry);
         await _service.RenewTokenAsync(oldToken, "refresh-token");
@@ -539,7 +487,7 @@ public class SsoServiceTests
     public async Task RenewTokenAsync_SsoRejects_KeepsOldTokenEntries()
     {
         string oldToken = CreateToken();
-        SetupRenew(oldToken, null);
+        SetupRenew(null);
         await _cacheService.SetAsync(CacheKeys.TokenValidation(oldToken), true);
 
         var result = await _service.RenewTokenAsync(oldToken, "refresh-token");
@@ -553,8 +501,8 @@ public class SsoServiceTests
     {
         // Caching.NET already absorbs cache-infrastructure failures (CachingConfigurationTests); anything it throws is a bug.
         string oldToken = CreateToken();
-        SetupRenew(oldToken, NewTokens());
-        SsoService sut = new(_mockCoreService.Object, ThrowingCache(c => c.RemoveAsync(It.IsAny<string>(), It.IsAny<CacheEntryOverrides?>(), It.IsAny<CancellationToken>())), _clock, _mockLogger.Object);
+        SetupRenew(NewTokens());
+        SsoV2Service sut = new(_mockCoreService.Object, ThrowingCache(c => c.RemoveAsync(It.IsAny<string>(), It.IsAny<CacheEntryOverrides?>(), It.IsAny<CancellationToken>())), _clock, _mockLogger.Object);
 
         Func<Task> act = () => sut.RenewTokenAsync(oldToken, "refresh-token");
 
@@ -567,7 +515,7 @@ public class SsoServiceTests
         string oldToken = CreateToken();
         using CancellationTokenSource request = new();
         _mockCoreService
-            .Setup(s => s.RenewTokenAsync(oldToken, "refresh-token", It.IsAny<CancellationToken>()))
+            .Setup(s => s.RenewTokenAsync("refresh-token", It.IsAny<CancellationToken>()))
             .Returns(() => ClientDisconnects<Core.Models.SsoAuthResponse?>(request));
         await _cacheService.SetAsync(CacheKeys.TokenValidation(oldToken), true);
         await _cacheService.SetAsync(CacheKeys.AsmSecurity(oldToken), "asm");
@@ -584,8 +532,8 @@ public class SsoServiceTests
     {
         string oldToken = CreateToken();
         _mockCoreService
-            .Setup(s => s.RenewTokenAsync(oldToken, "refresh-token", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ExternalServiceException("SsoService", ExternalServiceFailure.Unavailable, "circuit open"));
+            .Setup(s => s.RenewTokenAsync("refresh-token", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ExternalServiceException("SsoV2Service", ExternalServiceFailure.Unavailable, "circuit open"));
         await _cacheService.SetAsync(CacheKeys.TokenValidation(oldToken), true);
 
         Func<Task> act = () => _service.RenewTokenAsync(oldToken, "refresh-token");
@@ -595,10 +543,10 @@ public class SsoServiceTests
             because: "SSO did not renew, so the old token is still valid and its next request must not hit the outage");
     }
 
-    private void SetupRenew(string accessToken, Core.Models.SsoAuthResponse? response)
+    private void SetupRenew(Core.Models.SsoAuthResponse? response)
     {
         _mockCoreService
-            .Setup(s => s.RenewTokenAsync(accessToken, "refresh-token", It.IsAny<CancellationToken>()))
+            .Setup(s => s.RenewTokenAsync("refresh-token", It.IsAny<CancellationToken>()))
             .ReturnsAsync(response);
     }
 
@@ -629,7 +577,7 @@ public class SsoServiceTests
     {
         string token = CreateToken();
         _mockCoreService.Setup(s => s.ValidateTokenAsync(token, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        SsoService sut = new(
+        SsoV2Service sut = new(
             _mockCoreService.Object,
             ThrowingCache(c => c.GetOrSetAsync<bool>(
                 It.IsAny<string>(),
@@ -665,14 +613,13 @@ public class SsoServiceTests
     {
         string token = CreateToken();
         const string userId = "42";
-        _mockCoreService.Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _mockCoreService.Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         await _cacheService.SetAsync(CacheKeys.TokenValidation(token), true);
         await _cacheService.SetAsync(CacheKeys.AsmSecurity(token), "asm");
         await _cacheService.SetAsync(CacheKeys.PersonPositions(userId), "positions");
 
-        bool result = await _service.LogoutAsync(token, userId);
+        await _service.LogoutAsync(token, userId);
 
-        result.Should().BeTrue();
         (await _cacheService.ExistsAsync<bool>(CacheKeys.TokenValidation(token))).Should().BeFalse();
         (await _cacheService.ExistsAsync<string>(CacheKeys.AsmSecurity(token))).Should().BeFalse();
         (await _cacheService.ExistsAsync<string>(CacheKeys.PersonPositions(userId))).Should().BeFalse();
@@ -682,7 +629,7 @@ public class SsoServiceTests
     public async Task LogoutAsync_WithoutUserId_KeepsPositionEntries()
     {
         string token = CreateToken();
-        _mockCoreService.Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _mockCoreService.Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         await _cacheService.SetAsync(CacheKeys.PersonPositions("42"), "positions");
 
         await _service.LogoutAsync(token, null);
@@ -690,47 +637,28 @@ public class SsoServiceTests
         (await _cacheService.ExistsAsync<string>(CacheKeys.PersonPositions("42"))).Should().BeTrue();
     }
 
-    /// <summary>SSO no longer accepts the token, so it must not stay trusted from cache until its exp.</summary>
+    /// <summary>After a failed revoke, the next use must ask WSO2 for a fresh verdict.</summary>
     [Fact]
-    public async Task LogoutAsync_SsoRejects_ReturnsFalseAndStillClearsCachedEntries()
-    {
-        string token = CreateToken();
-        const string userId = "42";
-        _mockCoreService.Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        await _cacheService.SetAsync(CacheKeys.TokenValidation(token), true);
-        await _cacheService.SetAsync(CacheKeys.AsmSecurity(token), "asm");
-        await _cacheService.SetAsync(CacheKeys.PersonPositions(userId), "positions");
-
-        bool result = await _service.LogoutAsync(token, userId);
-
-        result.Should().BeFalse();
-        (await _cacheService.ExistsAsync<bool>(CacheKeys.TokenValidation(token))).Should().BeFalse();
-        (await _cacheService.ExistsAsync<string>(CacheKeys.AsmSecurity(token))).Should().BeFalse();
-        (await _cacheService.ExistsAsync<string>(CacheKeys.PersonPositions(userId))).Should().BeFalse();
-    }
-
-    /// <summary>An outage is not an answer about the token: nothing is cleared and the outage propagates.</summary>
-    [Fact]
-    public async Task LogoutAsync_SsoOutage_PropagatesAndKeepsCachedEntries()
+    public async Task LogoutAsync_SsoOutage_PropagatesAndClearsCachedEntries()
     {
         string token = CreateToken();
         _mockCoreService
             .Setup(s => s.LogoutAsync(token, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ExternalServiceException("SsoService", ExternalServiceFailure.Unavailable, "circuit open"));
+            .ThrowsAsync(new ExternalServiceException("SsoV2Service", ExternalServiceFailure.Unavailable, "circuit open"));
         await _cacheService.SetAsync(CacheKeys.TokenValidation(token), true);
 
         Func<Task> act = () => _service.LogoutAsync(token, "42");
 
         await act.Should().ThrowAsync<ExternalServiceException>();
-        (await _cacheService.ExistsAsync<bool>(CacheKeys.TokenValidation(token))).Should().BeTrue();
+        (await _cacheService.ExistsAsync<bool>(CacheKeys.TokenValidation(token))).Should().BeFalse();
     }
 
     [Fact]
-    public async Task LogoutAsync_BlankToken_ReturnsFalseWithoutCallingSso()
+    public async Task LogoutAsync_BlankToken_ThrowsWithoutCallingSso()
     {
-        bool result = await _service.LogoutAsync("  ", "42");
+        Func<Task> act = () => _service.LogoutAsync("  ", "42");
 
-        result.Should().BeFalse();
+        await act.Should().ThrowAsync<ArgumentException>();
         _mockCoreService.Verify(s => s.LogoutAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -739,7 +667,7 @@ public class SsoServiceTests
     private static string CreateToken()
     {
         var expires = DateTime.UtcNow.AddHours(1);
-        return TestJwt.CreateWithFakeSignature(
+        return TestJwt.CreateSigned(
             new Dictionary<string, object> { [JwtTokenHelper.ClaimTypeUserId] = "42", ["jti"] = Guid.NewGuid().ToString() },
             expires: expires,
             notBefore: expires.AddHours(-2));

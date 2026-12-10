@@ -11,11 +11,11 @@ namespace GSS.Business.Services;
 /// <summary>
 /// Wraps the Core SSO client. The single owner of token validation caching and of logout cache cleanup.
 /// </summary>
-public class SsoService(
-    Core.Interfaces.Services.ISsoService coreSsoService,
+public class SsoV2Service(
+    Core.Interfaces.Services.ISsoV2Service coreSsoV2Service,
     ICacheService cacheService,
     TimeProvider timeProvider,
-    ILogger<SsoService> logger) : Interfaces.ISsoService
+    ILogger<SsoV2Service> logger) : Interfaces.ISsoV2Service
 {
     /// <summary>How long an SSO rejection is cached: absorbs a burst of requests, then SSO decides again.</summary>
     private static readonly TimeSpan RejectionLifetime = TimeSpan.FromSeconds(5);
@@ -67,7 +67,7 @@ public class SsoService(
     /// </summary>
     private async Task<bool> ValidateWithSsoAsync(string token, CancellationToken cancellationToken)
     {
-        bool isValid = await coreSsoService.ValidateTokenAsync(token, cancellationToken).ConfigureAwait(false);
+        bool isValid = await coreSsoV2Service.ValidateTokenAsync(token, cancellationToken).ConfigureAwait(false);
         if (!isValid)
         {
             // Logged by the authentication handler.
@@ -75,6 +75,13 @@ public class SsoService(
         }
 
         return isValid;
+    }
+
+    /// <inheritdoc />
+    public async Task<DTOs.SsoAuthResponse?> ExchangeCodeAsync(string code, string verifier, CancellationToken cancellationToken = default)
+    {
+        var tokens = await coreSsoV2Service.ExchangeCodeAsync(code, verifier, cancellationToken).ConfigureAwait(false);
+        return tokens?.Adapt<DTOs.SsoAuthResponse>();
     }
 
     /// <inheritdoc />
@@ -86,12 +93,12 @@ public class SsoService(
         Core.Models.SsoAuthResponse? coreResponse;
         try
         {
-            coreResponse = await coreSsoService.RenewTokenAsync(accessToken, refreshToken, cancellationToken).ConfigureAwait(false);
+            coreResponse = await coreSsoV2Service.RenewTokenAsync(refreshToken, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
             // The client went away mid-call: SSO may already have renewed, so stop trusting the old token anyway.
-            await RemoveTokenEntriesAsync(accessToken).ConfigureAwait(false);
+            await RemoveCachedEntriesAsync(accessToken, userId: null).ConfigureAwait(false);
             throw;
         }
 
@@ -101,39 +108,32 @@ public class SsoService(
         }
 
         // The old access token is no longer trusted from cache: its next use is re-checked with SSO.
-        await RemoveTokenEntriesAsync(accessToken).ConfigureAwait(false);
+        await RemoveCachedEntriesAsync(accessToken, userId: null).ConfigureAwait(false);
 
         return coreResponse.Adapt<DTOs.SsoAuthResponse>();
     }
 
     /// <inheritdoc />
-    public async Task<bool> LogoutAsync(string token, string? userId, CancellationToken cancellationToken = default)
+    public async Task LogoutAsync(string token, string? userId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            return false;
-        }
+        ArgumentException.ThrowIfNullOrWhiteSpace(token, nameof(token));
 
-        bool loggedOut;
         try
         {
-            loggedOut = await coreSsoService.LogoutAsync(token, cancellationToken).ConfigureAwait(false);
+            await coreSsoV2Service.LogoutAsync(token, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        finally
         {
-            // SSO may already have ended the session even though the caller disconnected.
-            await RemoveLogoutEntriesAsync(token, userId).ConfigureAwait(false);
-            throw;
+            // WSO2 may have revoked the token even if the response never reached GSS.
+            await RemoveCachedEntriesAsync(token, userId).ConfigureAwait(false);
         }
-
-        // SSO answered (an outage throws first and clears nothing): cleared on a refusal too, so a token SSO no longer
-        // accepts is not still trusted from cache until its exp.
-        await RemoveLogoutEntriesAsync(token, userId).ConfigureAwait(false);
-        return loggedOut;
     }
 
-    /// <summary>Removes the token's entries and the user's cached MIS positions. Never cancelled: runs after SSO acted.</summary>
-    private Task RemoveLogoutEntriesAsync(string token, string? userId)
+    /// <summary>
+    /// Removes the token's cached validation and ASM entries, plus <paramref name="userId"/>'s cached MIS positions when
+    /// given. Never cancelled: it runs after SSO acted, when the request's token may already be cancelled.
+    /// </summary>
+    private Task RemoveCachedEntriesAsync(string token, string? userId)
     {
         List<string> keys = [CacheKeys.TokenValidation(token), CacheKeys.AsmSecurity(token), CacheKeys.AsmDepartmentAccess(token)];
         if (!string.IsNullOrWhiteSpace(userId))
@@ -142,14 +142,5 @@ public class SsoService(
         }
 
         return cacheService.RemoveManyAsync(keys, token: CancellationToken.None);
-    }
-
-    /// <summary>
-    /// Removes the token's cached validation and ASM security entries, concurrently. Never cancelled: it runs after
-    /// SSO acted, when the request's token may already be cancelled.
-    /// </summary>
-    private Task RemoveTokenEntriesAsync(string token)
-    {
-        return cacheService.RemoveManyAsync([CacheKeys.TokenValidation(token), CacheKeys.AsmSecurity(token), CacheKeys.AsmDepartmentAccess(token)], token: CancellationToken.None);
     }
 }

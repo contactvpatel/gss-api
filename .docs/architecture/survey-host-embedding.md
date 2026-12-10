@@ -291,7 +291,7 @@ The MVC app is already gone (retired by the legacy entry); this phase removes th
 
 ## Open Questions
 
-1. **SSO tokens.** gss-api validates tokens against `SsoService:Url` (`user/validate/token`). EMS production points at `.../sso-v2/`, ERS production at the SSO root. Confirm both hosts' access tokens validate at gss-api's SSO, or the frame cannot sign in.
+1. **SSO tokens.** Authenticated embedding requires an active SSOv2 token for the WSO2 client configured in gss-api. Confirm the host can provide such a token before migrating to authenticated embedding.
 2. **`pid` claim.** Confirm the SSO `pid` equals the MIS person id the hosts use as `uid` / `MisId`, so `respondentUserId` can be compared with the token.
 3. **Shared database.** Does gss-api run against the legacy GSS database (same `SurveyResponse` rows), or a migrated copy? The side-by-side plan assumes shared tables.
 4. **ERS `eid`.** ERS stores `EventSurveyId` in `SurveyResponse.EventId`. Keep that (compatible) or store the real event id (cleaner, needs a data fix and changes ERS reports)?

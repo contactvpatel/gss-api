@@ -8,7 +8,7 @@ namespace GSS.Api.Extensions.Features;
 /// <summary>Authentication and authorization registration.</summary>
 public static class AuthenticationExtensions
 {
-    /// <summary>Registers the SSO v1 scheme and a fallback policy requiring an authenticated user.</summary>
+    /// <summary>Registers the SSO v2 scheme and a fallback policy requiring an authenticated user.</summary>
     public static void ConfigureAuthentication(this IServiceCollection services)
     {
         services.AddAuthentication(SsoAuthenticationDefaults.AuthenticationScheme)

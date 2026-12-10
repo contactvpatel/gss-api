@@ -15,7 +15,7 @@ public static class CacheKeys
     public const string AsmDepartmentAccessPrefix = "asm-department-access-";
 
     /// <summary>Prefix for SSO token validation entries (keyed by token hash).</summary>
-    public const string TokenValidationPrefix = "token-validation-";
+    public const string TokenValidationPrefix = "ssov2-token-validation-";
 
     /// <summary>Person positions key: <c>person-{personId}-positions</c>.</summary>
     public const string PersonPositionsPrefix = "person-";
@@ -35,7 +35,7 @@ public static class CacheKeys
         return $"{AsmDepartmentAccessPrefix}{TokenHash(token)}";
     }
 
-    /// <summary>SSO token validation key for a bearer token: <c>token-validation-{sha256}</c>.</summary>
+    /// <summary>SSO token validation key for a bearer token: <c>ssov2-token-validation-{sha256}</c>.</summary>
     public static string TokenValidation(string token)
     {
         return $"{TokenValidationPrefix}{TokenHash(token)}";

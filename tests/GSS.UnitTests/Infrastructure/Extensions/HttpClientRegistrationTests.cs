@@ -24,13 +24,20 @@ public class HttpClientRegistrationTests
 {
     private readonly CapturingHandler _handler = new();
 
-    private ServiceProvider BuildServices(string misUrl = "https://mis.example.com/api/v1/", string misAppSecret = "mis-secret")
+    private ServiceProvider BuildServices(
+        string misUrl = "https://mis.example.com/api/v1/", string misAppSecret = "mis-secret", string environment = AppSettingModel.QA)
     {
         ServiceCollection services = new();
         services.AddLogging();
+        services.AddSingleton(Options.Create(new AppSettingModel
+        {
+            ApplicationName = "gss-api",
+            ApplicationVersion = "1.2.3",
+            Environment = environment
+        }));
         // Registered by AddInfrastructure's data access; the HTTP services check it for an open transaction.
         services.AddSingleton(Mock.Of<IDapperTransactionManager>()); // an instance: the container never disposes it
-        services.AddSingleton(Options.Create(new SsoServiceOptions { Url = "https://sso.example.com/api/" }));
+        services.AddSingleton(Options.Create(new SsoV2ServiceOptions { Url = "https://sso.example.com/api/" }));
         services.AddSingleton(Options.Create(new MisServiceOptions
         {
             Url = misUrl,
@@ -85,6 +92,26 @@ public class HttpClientRegistrationTests
         request.Headers.GetValues(HttpHeaderNames.AsmAuthAppId).Should().Equal("asm-id");
         request.Headers.GetValues(HttpHeaderNames.AsmAuthAppSecret).Should().Equal("asm-secret");
         request.Headers.Authorization!.ToString().Should().Be("user-token");
+    }
+
+    /// <summary>
+    /// The BAPS API gateway answers 403 "Forbidden" to a request without a User-Agent, and HttpClient sends none by
+    /// default, so every outbound client names the app and environment (asm-api's format; the version from UAT up).
+    /// </summary>
+    [Theory]
+    [InlineData(AppSettingModel.Development, "gss-api/Development")]
+    [InlineData(AppSettingModel.QA, "gss-api/QA")]
+    [InlineData(AppSettingModel.UAT, "gss-api/UAT (1.2.3)")]
+    [InlineData(AppSettingModel.Production, "gss-api/Production (1.2.3)")]
+    public async Task OutboundRequest_CarriesTheAppsUserAgent(string environment, string expected)
+    {
+        using var provider = BuildServices(environment: environment);
+
+        await provider.GetRequiredService<IAsmService>().GetApplicationSecurityAsync("user-token");
+        await provider.GetRequiredService<IMisService>().GetDepartmentsAsync();
+
+        _handler.Requests.Should().HaveCount(2).And.AllSatisfy(request =>
+            request.Headers.UserAgent.ToString().Should().Be(expected));
     }
 
     /// <summary>A blank credential that got past validation fails the client, naming the key, instead of being left out.</summary>

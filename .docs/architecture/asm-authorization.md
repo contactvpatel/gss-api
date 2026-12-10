@@ -41,7 +41,7 @@ services.AddAuthorizationBuilder().AddPolicy("application-or-administration", p 
 
 ## How a Request Is Checked
 
-1. The caller is authenticated by the `SSOv1` scheme ([SSO Authentication](sso-authentication.md)).
+1. The caller is authenticated by the `SSOv2` scheme ([SSO Authentication](sso-authentication.md)).
 2. Four headers are read, all required:
 
    | Header | Value |
@@ -100,7 +100,7 @@ ASM entries and person positions use `FailSafe = false`, so stale authorization 
 
 | Case | Response |
 | --- | --- |
-| Not authenticated | 401 (challenge from `SSOv1`) |
+| Not authenticated | 401 (challenge from `SSOv2`) |
 | Missing or invalid x-app-* headers; position, role, division or department not the caller's; or missing permission | 403 `Access denied` (reason logged, not returned) |
 | A department or role by ID outside the caller's division (MIS endpoints) | 404, identical to a missing ID (reason logged, not returned) |
 | MIS or ASM unavailable | `ApiExceptionHandler`: 504 timeout, 503 unavailable, 502 other failure (fail closed) |

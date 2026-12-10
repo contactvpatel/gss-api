@@ -162,8 +162,8 @@ public class HttpServiceBaseTests
 
         public Task<RoleModel?> GetRaw(string endpoint) => GetAsync<RoleModel>(endpoint, null);
 
-        public Task<SsoAuthResponse?> Post() => PostAsync<RenewTokenRequest, SsoAuthResponse>(
-            "items", new RenewTokenRequest { RefreshToken = "t" }, null);
+        public Task<RoleModel?> Post() => PostAsync<RoleModel, RoleModel>(
+            "items", new RoleModel { Id = 7 }, null);
 
         public Task<bool> PostWithoutBody() => PostWithoutBodyAsync("logout", request => request.SetBearerToken("t"));
     }

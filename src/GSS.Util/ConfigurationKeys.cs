@@ -24,7 +24,7 @@ public static class ConfigurationKeys
     public const string DbConnectionSettings = "DbConnectionSettings";
 
     /// <summary>SSO service.</summary>
-    public const string SsoService = "SsoService";
+    public const string SsoV2Service = "SsoV2Service";
 
     /// <summary>MIS service.</summary>
     public const string MisService = "MisService";

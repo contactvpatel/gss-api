@@ -17,7 +17,7 @@ public static class DependencyInjection
         services.AddScoped<IIdempotencyService, IdempotencyService>();
 
         // Register SSO service (business layer wraps core service)
-        services.AddScoped<ISsoService, SsoService>();
+        services.AddScoped<ISsoV2Service, SsoV2Service>();
 
         // Register MIS service (business layer wraps core service)
         services.TryAddSingleton(TimeProvider.System);

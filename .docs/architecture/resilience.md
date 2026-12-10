@@ -131,7 +131,7 @@ Effective settings for every client (logged at startup as event 15):
 
 Response **size** is not a resilience setting: each client caps buffered responses at 10 MB with `MaxResponseContentBufferSize` (see [HttpClient Factory Guide](../guides/httpclient-factory.md#registration-and-configuration)).
 
-Per-client overrides go under `HttpResilience:Clients:{SsoService|MisService|AsmService}`; a client states only the keys it changes:
+Per-client overrides go under `HttpResilience:Clients:{SsoV2Service|MisService|AsmService}`; a client states only the keys it changes:
 
 ```json
 "HttpResilience": {
@@ -162,7 +162,7 @@ Switches (restart required, configuration is read once):
 | 400, 401, 403, 404 and other 4xx | No | No |
 | 2xx | No | No (success) |
 
-**Only GET, HEAD, OPTIONS and TRACE are retried.** A POST is never retried, whatever the outcome; it still has the timeouts and the breaker. All three SSO calls are POST (see [SSO Scenarios](#sso-scenarios)).
+**Only GET, HEAD, OPTIONS and TRACE are retried.** A POST is never retried, whatever the outcome; it still has the timeouts and the breaker. All SSOv2 calls are POST (see [SSO Scenarios](#sso-scenarios)).
 
 ## Exceptions Callers See
 
@@ -191,7 +191,7 @@ flowchart TD
     H1 --> H2
     H2 --> R["ExternalServiceException"]
     R --> S{"Who catches it?"}
-    S -->|"SSO ValidateToken"| S1["returns false: 401"]
+    S -->|"WSO2 introspection"| S1["returns false: 401"]
     S -->|"MIS by-id lookup, 404"| S2["returns null: 404"]
     S -->|"MIS list, cached before"| S3["fail-safe stale value: 200"]
     S -->|"nobody"| S4["ApiExceptionHandler: 502 / 503 / 504"]
@@ -257,66 +257,17 @@ sequenceDiagram
 
 ## SSO Scenarios
 
-`ValidateToken`, `RenewToken` and `Logout` are all **POST**, so SSO calls are **never retried**. They still get the 8 s attempt timeout and the breaker.
+Code exchange, refresh, introspection and revocation are POST requests. The WSO2 client makes one attempt per call, with the configured timeout and circuit breaker.
 
-### Token validation flow
+| WSO2 outcome | GSS behavior |
+| --- | --- |
+| Active token for the configured client | Cache the verdict until the token expires |
+| Inactive token or wrong client | Cache the rejection for up to five seconds, then return 401 |
+| Non-success introspection or malformed verdict | Return 503 on a protected route, cache nothing |
+| Explicit `invalid_grant` on code exchange or renewal | Return 401 |
+| Dependency failure during exchange, renewal or revocation | Return the standard 502, 503 or 504 error |
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant H as SsoAuthenticationHandler
-    participant B as Business SsoService (cache)
-    participant P as SsoService client (pipeline)
-    participant SSO
-    C->>H: Request with Bearer token
-    H->>H: Local checks: JWS shape, expiry, pid
-    H->>B: ValidateTokenAsync(token, exp)
-    alt cached verdict
-        B-->>H: true or false
-        H-->>C: authenticated or 401, no SSO call
-    else not cached
-        B->>P: POST user/validate/token
-        P->>SSO: one attempt (8 s max, no retry)
-        alt 200
-            SSO-->>P: 200
-            P-->>B: true
-            B->>B: cache true until token expiry
-            B-->>H: true
-            H-->>C: authenticated
-        else 400, 401 or 403: SSO rejected the token
-            P-->>B: false
-            B->>B: cache false for 5 s
-            B-->>H: false
-            H-->>C: 401
-        else 5xx, 404, 405, 408, 429, timeout, circuit open or connection failure
-            P-->>B: ExternalServiceException
-            B-->>H: ExternalServiceException (nothing cached)
-            H-->>C: 503 + Retry-After when known
-        end
-    end
-```
-
-### All SSO cases
-
-| Scenario | What happens | Caller sees |
-| --- | --- | --- |
-| Valid token, already cached | No SSO call | 200 |
-| Valid token, SSO healthy | One POST, result cached for the token's remaining lifetime | 200 |
-| Invalid token | SSO 400/401/403: not retried, not a breaker failure; the rejection is cached for 5 s | 401 |
-| SSO returns 503 (or 5xx, 404, 405, 408, 429) | One attempt only (POST); `ExternalServiceException` propagates | **503** |
-| SSO hangs | Attempt timeout at 8 s, no retry | 503 after ~8 s |
-| SSO outage persists | Breaker opens after 20 failed attempts in 30 s; uncached tokens fail instantly for 5 s | 503 for uncached users; cached users unaffected |
-| Logout or renew refused (400/401/403) | No retry; null/false | 401 |
-| Logout or renew: SSO cannot answer | No retry; `ExternalServiceException` reaches `ApiExceptionHandler` | 502 / 503 / 504 |
-
-Two things to know:
-
-- **An SSO outage is 503, not 401.** Only an SSO 400/401/403 means "token invalid"; a 404/405 means a wrong URL or endpoint, so it is treated as an outage rather than logging every user out. On an outage the handler fails authentication with the `ExternalServiceException` and its challenge answers 503 (`Retry-After` when known), so clients don't discard a good token or send users to log in again. Access is still denied, nothing is cached, and `[AllowAnonymous]` endpoints are unaffected.
-- To retry SSO POSTs, set the option below. It applies to **every** POST on the client, including logout and renew, so only do it if SSO tolerates duplicates. Startup then logs Warning event 10. Never set it at the root (startup fails).
-
-```json
-"HttpResilience": { "Clients": { "SsoService": { "Retry": { "RetryableMethods": [ "GET", "POST" ] } } } }
-```
+See [SSO Authentication](sso-authentication.md) for endpoint and cache details.
 
 ## ASM Scenarios
 
@@ -383,7 +334,7 @@ http_resilience.circuit_breaker.state{http_resilience.circuit_breaker.state="ope
 | Startup message | Fix |
 | --- | --- |
 | `unknown key. Expected ...` | Typo; use the key the message suggests. |
-| `no registered HTTP client reads this section` | `Clients:{name}` must match the client name (`SsoService`, `MisService`, `AsmService`). |
+| `no registered HTTP client reads this section` | `Clients:{name}` must match the client name (`SsoV2Service`, `MisService`, `AsmService`). |
 | `Retry:MaxAttempts` | Use `Retry:MaxRetries` (retries after the first attempt). |
 | `MaxRetries` 0 out of range | Use `Retry:Enabled: false`. |
 | Event 14 (Warning) | Retry schedule outlasts `Timeout:Total`; lower `Attempt`/`MaxRetries` or raise `Total`. |

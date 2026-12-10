@@ -72,6 +72,21 @@ public abstract class HttpServiceBase(
     }
 
     /// <summary>
+    /// POST a form (<c>application/x-www-form-urlencoded</c>) and read the answer with <paramref name="readAsync"/>,
+    /// after <see cref="EnsureSuccessAsync"/> has accepted it.
+    /// </summary>
+    protected Task<T> PostFormAsync<T>(
+        string endpoint,
+        IEnumerable<KeyValuePair<string, string>> form,
+        Action<HttpRequestMessage>? configureRequest,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> readAsync,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        return SendAsync(HttpMethod.Post, endpoint, () => new FormUrlEncodedContent(form), configureRequest, readAsync, cancellationToken);
+    }
+
+    /// <summary>
     /// GET an <see cref="ExternalApiResponse{T}"/> (MIS, ASM) and return its data (empty when <c>data</c> is null; null
     /// items dropped, since callers and filters dereference every item).
     /// No body or <c>Succeeded=false</c> throws <see cref="ExternalServiceException"/> (502), so a failure is never
@@ -121,9 +136,21 @@ public abstract class HttpServiceBase(
     }
 
     /// <summary>
-    /// The one send path: validate the endpoint, build and configure the request, send, map a non-2xx answer, then
-    /// <paramref name="readAsync"/>. An outbound failure becomes <see cref="ExternalServiceException"/>; anything else
-    /// (caller cancellation, bug) propagates unchanged. Logged once, by the Api's exception handler.
+    /// Throws <see cref="HttpRequestException"/> (carrying the status code) for an answer the service cannot read;
+    /// anything it lets through reaches the read callback. By default every non-2xx answer throws, with the sanitized
+    /// error body in the message. Override only for a protocol whose error answers carry a verdict, such as OAuth's
+    /// <c>invalid_grant</c>.
+    /// </summary>
+    protected virtual Task EnsureSuccessAsync(HttpResponseMessage response, string endpoint, string operation, CancellationToken cancellationToken)
+    {
+        return HttpErrorHandler.EnsureSuccessAsync(response, endpoint, operation, cancellationToken);
+    }
+
+    /// <summary>
+    /// The one send path: validate the endpoint, build and configure the request, send, map a non-2xx answer
+    /// (<see cref="EnsureSuccessAsync"/>), then <paramref name="readAsync"/>. An outbound failure becomes
+    /// <see cref="ExternalServiceException"/>; anything else (caller cancellation, bug) propagates unchanged. Logged once,
+    /// by the Api's exception handler.
     /// </summary>
     private async Task<T> SendAsync<T>(
         HttpMethod method,
@@ -150,7 +177,7 @@ public abstract class HttpServiceBase(
             configureRequest?.Invoke(request);
 
             using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            await HttpErrorHandler.EnsureSuccessAsync(response, endpoint, operation, cancellationToken).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, endpoint, operation, cancellationToken).ConfigureAwait(false);
             return await readAsync(response, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)

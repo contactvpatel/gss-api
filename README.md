@@ -36,7 +36,7 @@ Project references: Api → Business, Infrastructure, Util (Core transitively); 
 
 | Capability | Implementation | Docs |
 | --- | --- | --- |
-| Authentication | `SSOv1` scheme (`SsoAuthenticationHandler`) with a fallback policy: every endpoint requires a valid SSO token unless it opts out with `[AllowAnonymous]` | [sso-authentication.md](.docs/architecture/sso-authentication.md) |
+| Authentication | `SSOv2` scheme (`SsoAuthenticationHandler`) with a fallback policy: every endpoint requires a valid SSO token unless it opts out with `[AllowAnonymous]` | [sso-authentication.md](.docs/architecture/sso-authentication.md) |
 | Authorization | `[AsmAuthorize(ModuleCode, AccessType)]`, checked against the caller's selected position | [asm-authorization.md](.docs/architecture/asm-authorization.md) |
 | Inbound pipeline | ApiPipeline.NET: forwarded headers, correlation ID, security headers/CSP, CORS, rate limiting, compression, request limits, with order checked at startup | [api-pipeline.md](.docs/architecture/api-pipeline.md) |
 | Outbound HTTP | HttpResilience.NET: timeouts, retries, circuit breaker for SSO, MIS and ASM clients | [resilience.md](.docs/architecture/resilience.md) |

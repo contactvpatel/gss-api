@@ -24,6 +24,7 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
         List<string> paths = json.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
 
         // API Explorer groups endpoints as "v1"; a mismatch with the document name silently empties the document
+        paths.Should().Contain("/api/v1/sso/token");
         paths.Should().Contain("/api/v1/sso/renew-token");
         paths.Should().NotContain(p => p.Contains("{version}"), because: "the version must be substituted into route templates");
     }
@@ -231,6 +232,21 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
             .GetProperty("schema").GetProperty("$ref").GetString().Should().EndWith("ResponseOfSsoAuthResponse");
         operation.GetProperty("responses").TryGetProperty("503", out _).Should().BeFalse(because: "no SSO validation runs");
         operation.GetProperty("responses").TryGetProperty("429", out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetOpenApiDocument_ExchangeRequiresPkceHeadersWithoutBearer()
+    {
+        using JsonDocument json = JsonDocument.Parse(await Client.GetStringAsync("/openapi/v1.json"));
+        JsonElement operation = json.RootElement.GetProperty("paths").GetProperty("/api/v1/sso/token").GetProperty("post");
+
+        var headers = operation.GetProperty("parameters").EnumerateArray()
+            .Where(parameter => parameter.GetProperty("in").GetString() == "header" &&
+                parameter.TryGetProperty("required", out var required) && required.GetBoolean())
+            .Select(parameter => parameter.GetProperty("name").GetString());
+        headers.Should().Contain(["X-Authorization-Code", "X-Code-Verifier"]);
+        operation.TryGetProperty("requestBody", out _).Should().BeFalse();
+        operation.TryGetProperty("security", out _).Should().BeFalse();
     }
 
     /// <summary>Same routes as InputBoundaryIntegrationTests.MissingCallerHeaders_Returns403.</summary>

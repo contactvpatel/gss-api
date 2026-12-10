@@ -12,12 +12,12 @@ public class TokenDtoTests
     [Fact]
     public void SsoAuthResponse_ToString_HidesTokens()
     {
-        SsoAuthResponse response = new() { AccessToken = "secret-access", RefreshToken = "secret-refresh", AuthenticationInfo = "public-info" };
+        SsoAuthResponse response = new() { AccessToken = "secret-access", RefreshToken = "secret-refresh", IdToken = "secret-id", ExpiresIn = 3600 };
 
         string? text = response.ToString();
 
         text.Should().NotContain("secret-access").And.NotContain("secret-refresh");
-        text.Should().Contain("public-info", because: "non-secret members are still printed");
+        text.Should().NotContain("secret-id").And.Contain("3600");
     }
 
     [Fact]

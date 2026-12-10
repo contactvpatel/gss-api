@@ -20,11 +20,17 @@ public static class HttpClientRegistrationExtensions
 {
     private const string AsmServiceName = "AsmService";
     private const string MisServiceName = "MisService";
-    private const string SsoServiceName = "SsoService";
+    private const string SsoV2ServiceName = ConfigurationKeys.SsoV2Service;
     private const string SurveyCallbackServiceName = "SurveyCallbackService";
 
     // Responses are buffered (ResponseContentRead), so this caps memory per response.
     private const long MaxResponseBytes = 10 * 1024 * 1024;
+
+    /// <summary>
+    /// Clients of BAPS services, which log the caller's <c>X-Correlation-Id</c>; the Api adds the forwarding handler to
+    /// these (asm-api forwards it the same way). WSO2 SSO and host callbacks are other organizations' services.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CorrelatedClientNames = [MisServiceName, AsmServiceName];
 
     /// <summary>
     /// Registers the SSO/MIS/ASM clients and services, and UserContext.
@@ -35,8 +41,8 @@ public static class HttpClientRegistrationExtensions
         services.AddHttpResilience(configuration);
         services.AddHttpResilienceTelemetry();
 
-        RegisterHttpClient<ISsoService, SsoService, SsoServiceOptions>(services, SsoServiceName,
-            (client, options, sp) => ValidateAndSetBaseAddress(client, options.Url, SsoServiceName, sp));
+        RegisterHttpClient<ISsoV2Service, SsoV2Service, SsoV2ServiceOptions>(services, SsoV2ServiceName,
+            (client, options, sp) => ValidateAndSetBaseAddress(client, options.Url, SsoV2ServiceName, sp));
 
         RegisterHttpClient<IMisService, MisService, MisServiceOptions>(services, MisServiceName,
             (client, options, sp) =>
@@ -63,7 +69,7 @@ public static class HttpClientRegistrationExtensions
 
     /// <summary>
     /// Typed client (TImplementation gets the HttpClient injected) under an explicit name, so the
-    /// HttpResilience:Clients:{clientName} section, log categories and metric tags use the client name (e.g. SsoService),
+    /// HttpResilience:Clients:{clientName} section, log categories and metric tags use the client name (e.g. SsoV2Service),
     /// not the interface name. Registers TClient as transient: never inject it into a singleton.
     /// </summary>
     private static void RegisterHttpClient<TClient, TImplementation, TOptions>(
@@ -79,9 +85,23 @@ public static class HttpClientRegistrationExtensions
         {
             var options = serviceProvider.GetRequiredService<IOptions<TOptions>>().Value;
             client.MaxResponseContentBufferSize = MaxResponseBytes;
+            client.DefaultRequestHeaders.TryAddWithoutValidation(
+                Microsoft.Net.Http.Headers.HeaderNames.UserAgent, BuildUserAgent(serviceProvider.GetRequiredService<IOptions<AppSettingModel>>().Value));
             configureClient(client, options, serviceProvider);
         })
             .AddHttpResilienceHandler();
+    }
+
+    /// <summary>
+    /// <c>{ApplicationName}/{Environment}</c>, plus <c> ({ApplicationVersion})</c> from UAT up, as asm-api sends.
+    /// HttpClient sends no User-Agent by default, and the BAPS API gateway rejects a request without one (403 "Forbidden").
+    /// </summary>
+    private static string BuildUserAgent(AppSettingModel app)
+    {
+        bool lowerEnvironment = app.Environment is AppSettingModel.Development or AppSettingModel.Testing or AppSettingModel.QA;
+        return lowerEnvironment
+            ? $"{app.ApplicationName}/{app.Environment}"
+            : $"{app.ApplicationName}/{app.Environment} ({app.ApplicationVersion})";
     }
 
     /// <summary>
@@ -122,8 +142,7 @@ public static class HttpClientRegistrationExtensions
     }
 
     /// <summary>
-    /// Relative endpoints resolve against the base's last "/": without it, ".../sso/api" + "user/logout" would call
-    /// ".../sso/user/logout" and every request would 404.
+    /// Preserve the full service base path when resolving relative endpoints.
     /// </summary>
     private static Uri WithTrailingSlash(Uri uri)
     {

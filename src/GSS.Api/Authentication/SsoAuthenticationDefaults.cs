@@ -1,8 +1,8 @@
 namespace GSS.Api.Authentication;
 
-/// <summary>SSO v1 authentication constants.</summary>
+/// <summary>SSO v2 authentication constants.</summary>
 public static class SsoAuthenticationDefaults
 {
     /// <summary>Authentication scheme name.</summary>
-    public const string AuthenticationScheme = "SSOv1";
+    public const string AuthenticationScheme = "SSOv2";
 }

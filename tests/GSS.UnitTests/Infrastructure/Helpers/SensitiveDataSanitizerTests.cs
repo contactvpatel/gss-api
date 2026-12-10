@@ -62,7 +62,7 @@ public class SensitiveDataSanitizerTests
     [Fact]
     public void Sanitize_UnsignedJwt_MasksWholeToken()
     {
-        // SSO v1 tokens have an empty signature, so the tail is claims.
+        // An untrusted JWT-shaped input may have no signature.
         string result = SensitiveDataSanitizer.Sanitize("token eyJhbGciOiJub25lIn0.eyJwaWQiOiIxMjMifQ. rejected");
 
         result.Should().Be("token *** rejected");

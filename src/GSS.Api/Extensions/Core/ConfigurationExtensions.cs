@@ -17,8 +17,8 @@ public static class ConfigurationExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddOptions<SsoServiceOptions>()
-            .Bind(configuration.GetSection(ConfigurationKeys.SsoService))
+        services.AddOptions<SsoV2ServiceOptions>()
+            .Bind(configuration.GetSection(ConfigurationKeys.SsoV2Service))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 

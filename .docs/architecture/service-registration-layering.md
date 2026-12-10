@@ -18,16 +18,16 @@
 
 This document explains the intentional dual registration of SSO, MIS, and ASM services across Infrastructure and Business layers. This is **by design** and does not represent a conflict.
 
-Both `HttpClientRegistrationExtensions` (Infrastructure) and `Business/DependencyInjection` (Business) register services with similar names: `ISsoService`, `IMisService`, `IAsmService`. These are **different interfaces** in different namespaces.
+Both `HttpClientRegistrationExtensions` (Infrastructure) and `Business/DependencyInjection` (Business) register services with similar names: `ISsoV2Service`, `IMisService`, `IAsmService`. These are **different interfaces** in different namespaces.
 
 ## Layer Responsibilities
 
 | Layer | Interface | Implementation | Purpose |
 |-------|-----------|----------------|---------|
-| **Core** | `GSS.Core.Interfaces.Services.ISsoService` | `SsoService` (Infrastructure) | Raw HTTP calls to external SSO API |
+| **Core** | `GSS.Core.Interfaces.Services.ISsoV2Service` | `SsoV2Service` (Infrastructure) | Raw HTTP calls to external SSO API |
 | **Core** | `GSS.Core.Interfaces.Services.IMisService` | `MisService` (Infrastructure) | Raw HTTP calls to external MIS API |
 | **Core** | `GSS.Core.Interfaces.Services.IAsmService` | `AsmService` (Infrastructure) | Raw HTTP calls to external ASM API |
-| **Business** | `GSS.Business.Services.Interfaces.ISsoService` | `SsoService` (Business) | Wraps Core: token validation caching, cache cleanup on renew/logout, DTO mapping |
+| **Business** | `GSS.Business.Services.Interfaces.ISsoV2Service` | `SsoV2Service` (Business) | Wraps Core: token validation caching, cache cleanup on renew/logout, DTO mapping |
 | **Business** | `GSS.Business.Services.Interfaces.IMisService` | `MisService` (Business) | Wraps Core with caching, DTO mapping |
 | **Business** | `GSS.Business.Services.Interfaces.IAsmService` | `AsmService` (Business) | Wraps Core with caching (per token, until `exp`), DTO mapping |
 
@@ -40,10 +40,10 @@ Both `HttpClientRegistrationExtensions` (Infrastructure) and `Business/Dependenc
 
 ```text
 API controllers, SsoAuthenticationHandler (CallerValidator uses IMisService and AsmPermissionHandler uses IAsmService the same way)
-    → Business.Services.Interfaces.ISsoService (injected)
-        → Business.Services.SsoService
-            → Core.Interfaces.Services.ISsoService (injected)
-                → Infrastructure.Services.External.SsoService (HTTP client)
+    → Business.Services.Interfaces.ISsoV2Service (injected)
+        → Business.Services.SsoV2Service
+            → Core.Interfaces.Services.ISsoV2Service (injected)
+                → Infrastructure.Services.External.SsoV2Service (HTTP client)
 ```
 
 ## Why This Design?

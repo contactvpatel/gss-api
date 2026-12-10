@@ -26,7 +26,7 @@ public static class SensitiveDataSanitizer
 
         string sanitized = input;
 
-        // Fully masked: an unsigned SSO token's last characters are claims.
+        // Mask the entire token, including its payload and signature.
         sanitized = TokenPattern.Replace(sanitized, "***");
 
         sanitized = PasswordPattern.Replace(sanitized, match =>

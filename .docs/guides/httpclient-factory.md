@@ -46,7 +46,7 @@ services.AddHttpClient<IMyService, MyService>("MyService", (serviceProvider, cli
 
 The example is illustrative; a real GSS client goes through the private `RegisterHttpClient` helper in that file so behavior stays consistent.
 
-External URLs must be HTTPS, must not target loopback/private addresses, and are normalized with a trailing slash. Endpoint option values are relative paths without a leading slash. MIS/ASM application IDs and secrets are required and are placed in `DefaultRequestHeaders` once at client creation.
+External URLs must be HTTPS, must not target loopback/private addresses, and are normalized with a trailing slash. Endpoint option values are relative paths without a leading slash. MIS/ASM application IDs and secrets are required and are placed in `DefaultRequestHeaders` once at client creation. Every client also gets a `User-Agent` of `{ApplicationName}/{Environment}` (plus ` ({ApplicationVersion})` in UAT and Production), the format asm-api sends: the BAPS API gateway rejects a request without one with 403 `{"message":"Forbidden"}`, and `HttpClient` sends none by default. The MIS and ASM clients (`HttpClientRegistrationExtensions.CorrelatedClientNames`) forward the caller's `X-Correlation-Id` through ApiPipeline.NET's `AddApiPipelineCorrelationIdPropagation()`, added in the Api's `ServiceExtensions`.
 
 Each client inherits the root `HttpResilience` configuration and may override it under `HttpResilience:Clients:{clientName}`. A client-specific section that no registered client reads fails host startup (HttpResilience.NET validates it). The client name is the explicit registration name such as `MisService`.
 

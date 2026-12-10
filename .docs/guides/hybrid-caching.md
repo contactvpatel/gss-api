@@ -126,7 +126,7 @@ GSS.Infrastructure (Registration)
     |
 GSS.Business (Usage)
     |
-    Services inject ICacheService (SsoService, MisService, AsmService)
+    Services inject ICacheService (SsoV2Service, MisService, AsmService)
 ```
 
 | Concern | Layer | Why |
@@ -339,9 +339,9 @@ To choose the lifetime from the factory's result (for example, a shorter lifetim
 
 ## Project Usage
 
-### SSO Token Validation Caching ([SsoService.cs](../../src/GSS.Business/Services/SsoService.cs))
+### SSO Token Validation Caching ([SsoV2Service.cs](../../src/GSS.Business/Services/SsoV2Service.cs))
 
-`SsoService` is the only owner of token-validation entries; the authentication handler has no cache of its own. A valid token is cached until its `exp`; an SSO rejection is cached for five seconds (never past `exp`); outages and other errors propagate and are never cached. Without an expiry (or with one second or less left), nothing is cached. `GetOrSetAsync` is single-flight, so concurrent first requests with one token share one SSO call. `FailSafe = false` prevents stale authentication decisions.
+`SsoV2Service` is the only owner of token-validation entries; the authentication handler has no cache of its own. A valid token is cached until its `exp`; an SSO rejection is cached for five seconds (never past `exp`); outages and other errors propagate and are never cached. Without an expiry (or with one second or less left), nothing is cached. `GetOrSetAsync` is single-flight, so concurrent first requests with one token share one SSO call. `FailSafe = false` prevents stale authentication decisions.
 
 `LogoutAsync` removes the token's validation and ASM entries and the user's MIS positions whenever SSO answers. `RenewTokenAsync` removes the old access token's validation and ASM entries.
 
@@ -425,7 +425,7 @@ There are no cache-administration endpoints. Invalidate from code, in the servic
 - **Entity updates**: `RemoveAsync` the specific entity key (built with `CacheKeys`)
 - **Bulk updates**: `RemoveByTagAsync`
 - **Configuration changes**: remove the affected reference data, or let it expire
-- **Token revocation**: `SsoService.LogoutAsync` removes token validation, ASM and person-position entries; renewal removes the old token's validation and ASM entries
+- **Token revocation**: `SsoV2Service.LogoutAsync` removes token validation, ASM and person-position entries; renewal removes the old token's validation and ASM entries
 
 In Hybrid mode with the backplane enabled, removals reach every pod.
 

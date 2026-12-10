@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Xunit;
-using ISsoService = GSS.Business.Services.Interfaces.ISsoService;
+using ISsoV2Service = GSS.Business.Services.Interfaces.ISsoV2Service;
 
 namespace GSS.UnitTests.API.Controllers;
 
@@ -18,13 +18,14 @@ namespace GSS.UnitTests.API.Controllers;
 [Trait("Category", TestCategories.Unit)]
 public class SsoControllerTests
 {
-    private readonly Mock<ISsoService> _mockSsoService = new();
+    private readonly Mock<ISsoV2Service> _mockSsoV2Service = new();
     private readonly Mock<IUserContext> _mockUserContext = new();
     private readonly SsoController _controller;
 
     public SsoControllerTests()
     {
-        _controller = new SsoController(_mockSsoService.Object, _mockUserContext.Object)
+        _controller = new SsoController(_mockSsoV2Service.Object, _mockUserContext.Object,
+            Microsoft.Extensions.Options.Options.Create(new GSS.Util.Models.SsoV2ServiceOptions { Issuer = TestJwt.Issuer }))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -39,7 +40,7 @@ public class SsoControllerTests
     private static string AccessToken(DateTime? expires = null)
     {
         var expiry = expires ?? DateTime.UtcNow.AddHours(1);
-        return TestJwt.CreateWithFakeSignature(new Dictionary<string, object> { ["pid"] = "42" }, expires: expiry, notBefore: expiry.AddHours(-2));
+        return TestJwt.CreateSigned(new Dictionary<string, object> { ["pid"] = "42" }, expires: expiry, notBefore: expiry.AddHours(-2));
     }
 
     #region RenewToken Tests
@@ -58,7 +59,7 @@ public class SsoControllerTests
         };
 
         SetBearer(accessToken);
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.RenewTokenAsync(accessToken, refreshToken, It.IsAny<CancellationToken>()))
             .ReturnsAsync(authResponse);
 
@@ -94,24 +95,6 @@ public class SsoControllerTests
     }
 
     [Fact]
-    public async Task RenewToken_MissingRefreshToken_ReturnsUnauthorized()
-    {
-        // Arrange
-        SsoRenewTokenRequest request = new SsoRenewTokenRequest { RefreshToken = string.Empty };
-
-        SetBearer(AccessToken());
-
-        // Act
-        var result = await _controller.RenewToken(request, CancellationToken.None);
-
-        // Assert
-        result.Result.Should().BeOfType<UnauthorizedObjectResult>();
-        UnauthorizedObjectResult? unauthorizedResult = result.Result as UnauthorizedObjectResult;
-        Response<SsoAuthResponse>? response = unauthorizedResult!.Value as Response<SsoAuthResponse>;
-        response!.Succeeded.Should().BeFalse();
-    }
-
-    [Fact]
     public async Task RenewToken_InvalidTokens_ReturnsUnauthorized()
     {
         // Arrange
@@ -120,7 +103,7 @@ public class SsoControllerTests
         SsoRenewTokenRequest request = new SsoRenewTokenRequest { RefreshToken = refreshToken };
 
         SetBearer(accessToken);
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.RenewTokenAsync(accessToken, refreshToken, It.IsAny<CancellationToken>()))
             .ReturnsAsync((SsoAuthResponse?)null);
 
@@ -140,7 +123,7 @@ public class SsoControllerTests
     {
         string expired = AccessToken(DateTime.UtcNow.AddHours(-1));
         SetBearer(expired);
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.RenewTokenAsync(expired, "refresh", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SsoAuthResponse { AccessToken = "new", RefreshToken = "new-refresh" });
 
@@ -160,7 +143,7 @@ public class SsoControllerTests
         var result = await _controller.RenewToken(new SsoRenewTokenRequest { RefreshToken = "refresh" }, CancellationToken.None);
 
         result.Result.Should().BeOfType<UnauthorizedObjectResult>();
-        _mockSsoService.Verify(s => s.RenewTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockSsoV2Service.Verify(s => s.RenewTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     #endregion
@@ -176,9 +159,9 @@ public class SsoControllerTests
 
         _mockUserContext.Setup(u => u.GetToken()).Returns(token);
         _mockUserContext.Setup(u => u.GetUserId()).Returns(userId);
-        _mockSsoService
+        _mockSsoV2Service
             .Setup(s => s.LogoutAsync(token, userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Returns(Task.CompletedTask);
 
         // Act
         var result = await _controller.Logout(CancellationToken.None);
@@ -190,47 +173,20 @@ public class SsoControllerTests
         response!.Data.Should().BeTrue();
         response.Succeeded.Should().BeTrue();
         // The authenticated caller's ID goes to the service, which clears that user's cached positions.
-        _mockSsoService.Verify(s => s.LogoutAsync(token, userId, It.IsAny<CancellationToken>()), Times.Once);
+        _mockSsoV2Service.Verify(s => s.LogoutAsync(token, userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Logout_MissingToken_ReturnsUnauthorized()
+    public async Task Logout_WithoutAuthenticatedToken_Throws()
     {
-        // Arrange
+        // Unreachable through the pipeline (authentication runs first): a bug, so a 500, never a silent 401.
         _mockUserContext.Setup(u => u.GetToken()).Returns((string?)null);
 
-        // Act
-        var result = await _controller.Logout(CancellationToken.None);
+        Func<Task> act = () => _controller.Logout(CancellationToken.None);
 
-        // Assert
-        result.Result.Should().BeOfType<UnauthorizedObjectResult>();
-        UnauthorizedObjectResult? unauthorizedResult = result.Result as UnauthorizedObjectResult;
-        Response<bool>? response = unauthorizedResult!.Value as Response<bool>;
-        response!.Succeeded.Should().BeFalse();
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
-    [Fact]
-    public async Task Logout_LogoutFails_ReturnsUnauthorized()
-    {
-        // Arrange
-        const string token = "valid-token";
-        const string userId = "user-123";
-
-        _mockUserContext.Setup(u => u.GetToken()).Returns(token);
-        _mockUserContext.Setup(u => u.GetUserId()).Returns(userId);
-        _mockSsoService
-            .Setup(s => s.LogoutAsync(token, userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        // Act
-        var result = await _controller.Logout(CancellationToken.None);
-
-        // Assert
-        result.Result.Should().BeOfType<UnauthorizedObjectResult>();
-        UnauthorizedObjectResult? unauthorizedResult = result.Result as UnauthorizedObjectResult;
-        Response<bool>? response = unauthorizedResult!.Value as Response<bool>;
-        response!.Succeeded.Should().BeFalse();
-    }
 
     #endregion
 }

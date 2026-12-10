@@ -17,7 +17,7 @@ internal sealed class UnitOfWorkController(IUnitOfWork unitOfWork)
     public object Dependency => unitOfWork;
 }
 
-internal sealed class CoreExternalServiceController(ISsoService ssoService)
+internal sealed class CoreExternalServiceController(ISsoV2Service ssoService)
 {
     public object Dependency => ssoService;
 }

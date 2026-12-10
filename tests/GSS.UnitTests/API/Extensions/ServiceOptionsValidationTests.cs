@@ -18,11 +18,11 @@ public class ServiceOptionsValidationTests
 {
     /// <summary>Used to be checked only when the client was first built: every request 500ed while readiness passed.</summary>
     [Theory]
-    [InlineData("SsoService", "http://sso.example.com/api/")]
-    [InlineData("SsoService", "https://localhost/api/")]
-    [InlineData("SsoService", "https://10.0.0.5/api/")]
-    [InlineData("SsoService", "https://169.254.169.254/latest/")]
-    [InlineData("SsoService", "not a url")]
+    [InlineData("SsoV2Service", "http://sso.example.com/api/")]
+    [InlineData("SsoV2Service", "https://localhost/api/")]
+    [InlineData("SsoV2Service", "https://10.0.0.5/api/")]
+    [InlineData("SsoV2Service", "https://169.254.169.254/latest/")]
+    [InlineData("SsoV2Service", "not a url")]
     [InlineData("MisService", "http://mis.example.com/api/v1/")]
     [InlineData("MisService", "https://192.168.1.10/api/v1/")]
     [InlineData("AsmService", "http://asm.example.com/api/v2/")]
@@ -34,7 +34,7 @@ public class ServiceOptionsValidationTests
 
         Action act = service switch
         {
-            "SsoService" => () => Resolve<SsoServiceOptions>(settings),
+            "SsoV2Service" => () => Resolve<SsoV2ServiceOptions>(settings),
             "MisService" => () => Resolve<MisServiceOptions>(settings),
             _ => () => Resolve<AsmServiceOptions>(settings)
         };
@@ -45,7 +45,7 @@ public class ServiceOptionsValidationTests
     [Fact]
     public void ValidSettings_Bind()
     {
-        Resolve<SsoServiceOptions>(ValidSettings()).Endpoint.ValidateToken.Should().Be("user/validate/token");
+        Resolve<SsoV2ServiceOptions>(ValidSettings()).Endpoint.Introspect.Should().Be("oauth2/introspect");
         Resolve<MisServiceOptions>(ValidSettings()).Endpoint.Department.Should().Be("Department");
         Resolve<AsmServiceOptions>(ValidSettings()).Endpoint.ApplicationSecurity.Should().Be("application-security");
     }
@@ -117,18 +117,18 @@ public class ServiceOptionsValidationTests
     }
 
     [Theory]
-    [InlineData("/user/validate/token")]
+    [InlineData("/oauth2/introspect")]
     [InlineData("\\user\\validate\\token")]
     [InlineData("https://elsewhere.example.com/collect")]
     [InlineData("//elsewhere.example.com/collect")]
     public void SsoEndpoint_NotRelative_FailsNamingTheKey(string path)
     {
         var settings = ValidSettings();
-        settings["SsoService:Endpoint:ValidateToken"] = path;
+        settings["SsoV2Service:Endpoint:Introspect"] = path;
 
-        Action act = () => Resolve<SsoServiceOptions>(settings);
+        Action act = () => Resolve<SsoV2ServiceOptions>(settings);
 
-        act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.ValidateToken*relative*");
+        act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.Introspect*relative*");
     }
 
     [Fact]
@@ -169,11 +169,11 @@ public class ServiceOptionsValidationTests
     public void SsoEndpoint_Missing_Fails()
     {
         var settings = ValidSettings();
-        settings.Remove("SsoService:Endpoint:Logout");
+        settings.Remove("SsoV2Service:Endpoint:Revoke");
 
-        Action act = () => Resolve<SsoServiceOptions>(settings);
+        Action act = () => Resolve<SsoV2ServiceOptions>(settings);
 
-        act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.Logout*");
+        act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.Revoke*");
     }
 
     /// <summary>
@@ -218,10 +218,14 @@ public class ServiceOptionsValidationTests
     {
         return new Dictionary<string, string?>
         {
-            ["SsoService:Url"] = "https://sso.example.com/api/",
-            ["SsoService:Endpoint:ValidateToken"] = "user/validate/token",
-            ["SsoService:Endpoint:RenewToken"] = "user/renewtoken",
-            ["SsoService:Endpoint:Logout"] = "user/logout",
+            ["SsoV2Service:Issuer"] = "https://sso.example.com",
+            ["SsoV2Service:ClientId"] = "client",
+            ["SsoV2Service:ClientSecret"] = "secret",
+            ["SsoV2Service:RedirectUri"] = "http://localhost:4200/auth/callback",
+            ["SsoV2Service:Url"] = "https://sso.example.com/api/",
+            ["SsoV2Service:Endpoint:Introspect"] = "oauth2/introspect",
+            ["SsoV2Service:Endpoint:Token"] = "oauth2/token",
+            ["SsoV2Service:Endpoint:Revoke"] = "oauth2/revoke",
             ["MisService:Url"] = "https://mis.example.com/api/v1/",
             ["MisService:Headers:AuthAppId"] = "mis-app",
             ["MisService:Headers:AuthAppSecret"] = "mis-secret",

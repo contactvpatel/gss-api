@@ -60,7 +60,7 @@ public class UserContextTests
         DefaultHttpContext httpContext = new()
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, "from-claim")], "SSOv1"))
+                [new Claim(ClaimTypes.NameIdentifier, "from-claim")], "SSOv2"))
         };
         _mockHttpContextAccessor.Setup(h => h.HttpContext).Returns(httpContext);
 
@@ -98,7 +98,7 @@ public class UserContextTests
     {
         DefaultHttpContext httpContext = new()
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("exp", "1735689600")], "SSOv1"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("exp", "1735689600")], "SSOv2"))
         };
         _mockHttpContextAccessor.Setup(h => h.HttpContext).Returns(httpContext);
 

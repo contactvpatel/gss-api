@@ -4,24 +4,26 @@ using System.Text.Encodings.Web;
 using GSS.Api.Helpers;
 using GSS.Api.Models;
 using GSS.Core.Exceptions;
+using GSS.Util.Models;
 using GSS.Util.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
-using ISsoService = GSS.Business.Services.Interfaces.ISsoService;
+using ISsoV2Service = GSS.Business.Services.Interfaces.ISsoV2Service;
 
 namespace GSS.Api.Authentication;
 
 /// <summary>
-/// Authenticates SSO v1 bearer tokens. Tokens are unsigned, so each is validated by SSO through
-/// <see cref="ISsoService"/>, which caches valid results by token hash.
+/// Authenticates SSO v2 bearer tokens with WSO2 introspection through
+/// <see cref="ISsoV2Service"/>, which caches valid results by token hash.
 /// </summary>
 public sealed class SsoAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
-    ISsoService ssoService) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
+    ISsoV2Service ssoService,
+    IOptions<SsoV2ServiceOptions> ssoOptions) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
 {
     private const string MissingTokenReason = "Token is missing or invalid";
     private const string SsoUnavailableMessage = "The authentication service is temporarily unavailable. Please try again later.";
@@ -37,7 +39,7 @@ public sealed class SsoAuthenticationHandler(
             return AuthenticateResult.NoResult();
         }
 
-        var jwtToken = HasJwsShape(token) ? JwtTokenHelper.ParseToken(token) : null;
+        var jwtToken = JwtTokenHelper.ParseSignedToken(token, ssoOptions.Value.Issuer);
         if (jwtToken == null)
         {
             return Fail("Invalid token format");
@@ -127,28 +129,6 @@ public sealed class SsoAuthenticationHandler(
 
         ClaimsIdentity identity = new(claims, authenticationType, ClaimTypes.NameIdentifier, ClaimTypes.Role);
         return new ClaimsPrincipal(identity);
-    }
-
-    /// <summary>header.payload.signature with no empty part: SSO issues signed tokens even though we cannot verify them.</summary>
-    private static bool HasJwsShape(string token)
-    {
-        // Span-based: no array or substrings on every request.
-        ReadOnlySpan<char> rest = token;
-        int first = rest.IndexOf('.');
-        if (first <= 0)
-        {
-            return false;
-        }
-
-        rest = rest[(first + 1)..];
-        int second = rest.IndexOf('.');
-        if (second <= 0)
-        {
-            return false;
-        }
-
-        var signature = rest[(second + 1)..];
-        return signature.Length > 0 && !signature.Contains('.');
     }
 
     /// <summary>A local rejection: Information, not Warning, since any client can send garbage and this runs before rate limiting.</summary>

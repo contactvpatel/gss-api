@@ -24,7 +24,6 @@ namespace GSS.Infrastructure.Helpers;
 [JsonSerializable(typeof(GrantedDepartmentModel))]
 [JsonSerializable(typeof(ExternalApiResponse<DepartmentAccessModel>))]
 [JsonSerializable(typeof(ApiErrorModel))]
-[JsonSerializable(typeof(RenewTokenRequest))]
 [JsonSerializable(typeof(ExternalApiResponse<DepartmentModel>))]
 [JsonSerializable(typeof(ExternalApiResponse<RoleTypeModel>))]
 [JsonSerializable(typeof(ExternalApiResponse<RoleModel>))]
