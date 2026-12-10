@@ -163,6 +163,25 @@ public class SsoControllerTests
     }
 
     [Fact]
+    public async Task RenewToken_SetsTheCookieAtTheConfiguredPublicPath()
+    {
+        SsoController controller = new(_mockSsoV2Service.Object, _mockUserContext.Object,
+            Microsoft.Extensions.Options.Options.Create(new GSS.Util.Models.SsoV2ServiceOptions { Issuer = TestJwt.Issuer, RefreshCookiePath = "/gss/api/v1/sso" }))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        string accessToken = AccessToken();
+        controller.HttpContext.Request.Headers.Authorization = $"Bearer {accessToken}";
+        _mockSsoV2Service
+            .Setup(s => s.RenewTokenAsync(accessToken, "old-refresh", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SsoAuthResponse { AccessToken = "new-access", RefreshToken = "new-refresh" });
+
+        await controller.RenewToken(new SsoRenewTokenRequest { RefreshToken = "old-refresh" }, CancellationToken.None);
+
+        controller.HttpContext.Response.Headers.SetCookie.ToString().ToLowerInvariant().Should().Contain("path=/gss/api/v1/sso");
+    }
+
+    [Fact]
     public async Task RenewToken_WithoutABodyToken_UsesTheCookie()
     {
         SetupRenewal("cookie-refresh", "new-refresh");

@@ -33,12 +33,24 @@ public class SsoV2ServiceOptions : IValidatableObject
     [Required]
     public SsoV2ServiceEndpoints Endpoint { get; set; } = new();
 
+    /// <summary>
+    /// Path of the refresh cookie: the public path of the SSO endpoints as the browser calls them. Behind a gateway that
+    /// adds a prefix (e.g. <c>/gss/api/v1/sso</c>) set it to that path, or the browser never sends the cookie.
+    /// </summary>
+    public string RefreshCookiePath { get; set; } = "/api/v1/sso";
+
     /// <summary>Validates the nested endpoint paths, which DataAnnotations would skip.</summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         foreach (var result in NestedValidation.Validate(Endpoint, nameof(Endpoint)))
         {
             yield return result;
+        }
+
+        if (!IsCookiePath(RefreshCookiePath))
+        {
+            yield return new ValidationResult(
+                "RefreshCookiePath must be an absolute path such as /api/v1/sso, without a query, ';' or whitespace.", [nameof(RefreshCookiePath)]);
         }
 
         if (!IsCleanAbsoluteUri(RedirectUri, out var redirect) ||
@@ -56,6 +68,12 @@ public class SsoV2ServiceOptions : IValidatableObject
         {
             yield return new ValidationResult("Issuer must not contain credentials, a query or a fragment.", [nameof(Issuer)]);
         }
+    }
+
+    private static bool IsCookiePath(string value)
+    {
+        return value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal) &&
+            !value.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is ';' or '?' or '#' or ',');
     }
 
     private static bool IsCleanAbsoluteUri(string value, out Uri? uri)

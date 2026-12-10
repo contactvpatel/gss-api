@@ -27,9 +27,6 @@ public class SsoController(ISsoV2Service ssoService, IUserContext userContext, I
     /// <summary>The cookie that holds the refresh token.</summary>
     public const string RefreshCookieName = "__Secure-gss-refresh";
 
-    // Sent only to the SSO endpoints. The route is versioned, so a v2 needs its own path here.
-    private const string RefreshCookiePath = "/api/v1/sso";
-
     /// <summary>
     /// Exchanges an authorization code using its PKCE verifier. The refresh token is set as an HttpOnly cookie, not
     /// returned in the body.
@@ -105,6 +102,7 @@ public class SsoController(ISsoV2Service ssoService, IUserContext userContext, I
     /// <returns>200, or 401.</returns>
     [HttpPost("logout")]
     [AllowAnonymous]
+    [ReadsBearerToken]
     [EnableRateLimiting("strict")]
     [ProducesResponseType(typeof(Response<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<bool>), StatusCodes.Status401Unauthorized)]
@@ -137,14 +135,15 @@ public class SsoController(ISsoV2Service ssoService, IUserContext userContext, I
     }
 
     /// <summary>No expiry, so the cookie ends with the browser session.</summary>
-    private static CookieOptions RefreshCookieOptions()
+    // Sent only to the SSO endpoints, at their public path (SsoV2Service:RefreshCookiePath).
+    private CookieOptions RefreshCookieOptions()
     {
         return new CookieOptions
         {
             HttpOnly = true,
             Secure = true,
             SameSite = SameSiteMode.Strict,
-            Path = RefreshCookiePath,
+            Path = options.Value.RefreshCookiePath,
             IsEssential = true
         };
     }

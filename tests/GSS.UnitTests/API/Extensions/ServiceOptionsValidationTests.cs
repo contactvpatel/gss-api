@@ -164,6 +164,31 @@ public class ServiceOptionsValidationTests
         act.Should().Throw<OptionsValidationException>().WithMessage("*Endpoint.DepartmentAccess*");
     }
 
+    [Theory]
+    [InlineData("api/v1/sso")]
+    [InlineData("//elsewhere/api")]
+    [InlineData("/api/v1/sso; Domain=evil")]
+    [InlineData("/api/v1 sso")]
+    public void SsoRefreshCookiePath_NotAClean_AbsolutePath_FailsNamingTheKey(string path)
+    {
+        var settings = ValidSettings();
+        settings["SsoV2Service:RefreshCookiePath"] = path;
+
+        Action act = () => Resolve<SsoV2ServiceOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*RefreshCookiePath*");
+    }
+
+    [Fact]
+    public void SsoRefreshCookiePath_DefaultsToTheApiRoute_AndBindsAGatewayPrefix()
+    {
+        Resolve<SsoV2ServiceOptions>(ValidSettings()).RefreshCookiePath.Should().Be("/api/v1/sso");
+
+        var settings = ValidSettings();
+        settings["SsoV2Service:RefreshCookiePath"] = "/gss/api/v1/sso";
+        Resolve<SsoV2ServiceOptions>(settings).RefreshCookiePath.Should().Be("/gss/api/v1/sso");
+    }
+
     /// <summary>[Required] on nested endpoint members used to be skipped by ValidateDataAnnotations.</summary>
     [Fact]
     public void SsoEndpoint_Missing_Fails()
