@@ -41,7 +41,7 @@ public partial class SurveyLaunchService(
     private const string ReadOnlyMessage = "This survey is open in read-only mode. Changes cannot be saved.";
 
     private static readonly HashSet<string> TypedAnswerTypes =
-        ["Text Box", "Text Area (Multiline Text Box)", "Date", "Time", "Rating Star", "Single Checkbox", "Multiple CheckBox", "Reorder Response Options"];
+        ["Text Box", "Text Area (Multiline Text Box)", "Date", "Time", "Rating Star", "Single Checkbox", "Multiple CheckBox", QuestionTypeNames.Ranking];
 
     /// <inheritdoc />
     public async Task<Result<SurveyLaunchFormDto>> CreateAsync(
@@ -297,13 +297,7 @@ public partial class SurveyLaunchService(
         }
 
         var lookups = await surveyService.GetLookupsAsync(cancellationToken).ConfigureAwait(false);
-        string? name = lookups.AnonymousTypes.FirstOrDefault(t => t.CodeId == survey.Value.SurveyAnonymousTypeId)?.Name?.Trim();
-        return name switch
-        {
-            _ when string.Equals(name, SurveyAnonymity.Yes, StringComparison.OrdinalIgnoreCase) => SurveyAnonymity.Yes,
-            _ when string.Equals(name, SurveyAnonymity.Optional, StringComparison.OrdinalIgnoreCase) => SurveyAnonymity.Optional,
-            _ => SurveyAnonymity.No
-        };
+        return SurveyAnonymity.FromCodeName(lookups.AnonymousTypes.FirstOrDefault(t => t.CodeId == survey.Value.SurveyAnonymousTypeId)?.Name);
     }
 
     private static Dictionary<int, string> ReadPrefill(string? prefillJson)
@@ -330,6 +324,16 @@ public partial class SurveyLaunchService(
                 && question.Responses.All(r => r.ResponseId != responseId))
             {
                 return $"Option {responseId} is not a choice of question {answer.QuestionId}.";
+            }
+
+            if (SurveyAnswerPatterns.Check(question, answer.Value) is { } message)
+            {
+                return $"Question {answer.QuestionId}: {message}";
+            }
+
+            if (SurveyAnswerFormats.Check(question, answer.Value) is { } formatMessage)
+            {
+                return $"Question {answer.QuestionId}: {formatMessage}";
             }
         }
 

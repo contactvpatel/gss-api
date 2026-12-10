@@ -136,7 +136,7 @@ public class QuestionService(
     {
         ArgumentNullException.ThrowIfNull(updateDto);
 
-        if (updateDto.QuestionTypeId is null)
+        if (updateDto.QuestionTypeId is null && updateDto.DepartmentId is null)
         {
             return await UpdateAsync(questionId, updateDto, cancellationToken).ConfigureAwait(false);
         }
@@ -147,13 +147,17 @@ public class QuestionService(
         return await unitOfWork.ExecuteInTransactionAsync(
             async ct =>
             {
-                int? previousType = (await questionRepository.GetByIdAsync(questionId, ct).ConfigureAwait(false))?.QuestionTypeId;
+                var previous = await questionRepository.GetByIdAsync(questionId, ct).ConfigureAwait(false);
                 var updated = await UpdateAsync(questionId, updateDto, ct).ConfigureAwait(false);
-                if (updated.IsSuccess && updated.Value!.QuestionTypeId != previousType)
+                if (updated.IsSuccess && previous is not null)
                 {
                     string? TypeName(int? typeId) => types.FirstOrDefault(t => t.CodeId == typeId)?.Name;
-                    await FitResponsesAsync(
-                        updated.Value, TypeName(previousType), TypeName(updated.Value.QuestionTypeId), ct).ConfigureAwait(false);
+                    bool moved = updated.Value!.DepartmentId != previous.DepartmentId;
+                    if (moved || updated.Value.QuestionTypeId != previous.QuestionTypeId)
+                    {
+                        await FitResponsesAsync(
+                            updated.Value, TypeName(previous.QuestionTypeId), TypeName(updated.Value.QuestionTypeId), moved, ct).ConfigureAwait(false);
+                    }
                 }
 
                 return updated;
@@ -164,15 +168,17 @@ public class QuestionService(
 
     /// <summary>
     /// After a type change: a list of responses carries over to another list type. Otherwise the responses are removed,
-    /// and a single-checkbox question gets its fixed options.
+    /// and a single-checkbox question gets its fixed options. After a move the responses are always removed (they belong
+    /// to the old department, and a question offers only its own department's), and a single-checkbox question gets the
+    /// new department's fixed options.
     /// </summary>
     private async Task FitResponsesAsync(
-        QuestionDto question, string? previousType, string? newType, CancellationToken cancellationToken)
+        QuestionDto question, string? previousType, string? newType, bool moved, CancellationToken cancellationToken)
     {
         static bool IsSingleCheckBox(string? type) => string.Equals(type, SingleCheckBoxTypeName, StringComparison.OrdinalIgnoreCase);
 
         bool toSingleCheckBox = IsSingleCheckBox(newType);
-        if (!toSingleCheckBox && !IsSingleCheckBox(previousType)
+        if (!moved && !toSingleCheckBox && !IsSingleCheckBox(previousType)
             && newType is not null && QuestionResponseService.OptionTypeNames.Contains(newType, StringComparer.OrdinalIgnoreCase))
         {
             return;

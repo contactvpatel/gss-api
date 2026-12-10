@@ -163,7 +163,7 @@ public class ResponseController(IResponseService responseService, IDepartmentAcc
     /// Soft-deletes a response.
     /// </summary>
     /// <param name="id">Response ID.</param>
-    /// <returns>204 (also when already deleted), 404 if it is not in the caller's departments, or 409 if an active question or a survey uses the response.</returns>
+    /// <returns>204, 404 if it does not exist, is already deleted or is not in the caller's departments, or 409 if an active question or a survey uses the response.</returns>
     [HttpDelete("{id:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Responses, AccessType.Delete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

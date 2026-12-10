@@ -27,9 +27,12 @@
 - registers `ValidationFilter` as a singleton and adds it globally to MVC;
 - clears MVC model-validator providers so DataAnnotations and implicit non-nullable `[Required]` rules do not compete with FluentValidation;
 - suppresses `[ApiController]`'s automatic model-state result because the filter writes the repository's error envelope;
-- suppresses MVC ProblemDetails mapping for client errors.
+- suppresses MVC ProblemDetails mapping for client errors;
+- adds `TrimmedStringJsonConverter` (`src/GSS.Api/Serialization/`) to the MVC JSON options, so every JSON string value of a request arrives without leading or trailing whitespace.
 
 Binding still belongs to MVC. Malformed JSON, unsupported conversions, and empty required bodies enter `ModelState` before the filter runs.
+
+Trimming happens during binding, so validators, duplicate checks and storage all see `"Yes"` for `"Yes "`, and a blank value is empty, which a required rule rejects. Property names and dictionary keys (language codes) are not values and are not trimmed; responses are written as stored. The converter is not in the minimal-API options (`ConfigureHttpJsonOptions`): the OpenAPI document reads those, and a custom string converter would leave every string property without a type there. No minimal-API endpoint takes a JSON body.
 
 ## Request Flow
 
@@ -69,6 +72,8 @@ Put DTO shape and value rules in an `AbstractValidator<T>` under the owning proj
 
 Use asynchronous FluentValidation rules only when the dependency lifetime permits it. Cross-record or authorization rules that need per-request services belong in Business service hooks such as `ValidateCreateAsync`, `ValidateUpdateAsync`, or `ValidateDeleteAsync`.
 
+A dictionary of translations by language code extends `TranslationsValidator<T>` with a validator for one language's text. It keys each error by the language, `Translations[gu].Name` or `Translations[hi]` for an unsupported language or a null translation, not by position.
+
 For time-dependent rules, inject `TimeProvider` and read it inside the rule callback. Do not capture the current time in a validator constructor and do not use direct static wall-clock APIs.
 
 The following is illustrative rather than shipped GSS feature code:
@@ -88,6 +93,7 @@ public sealed class CreateItemValidator : AbstractValidator<CreateItemDto>
 - `ValidationFilterTests` covers binding precedence, validator caching, cancellation, object-level failures, indexed batch errors, null items, and the batch cap.
 - `ValidatorRegistrationTests` checks that validators are singletons resolvable from the root provider.
 - Controller/integration tests verify the public error envelope.
+- `TrimmedStringJsonConverterTests` and `RequestTextApiIntegrationTests` cover trimming, `TranslationsValidatorTests` the language keys, and `OpenApiIntegrationTests.GetOpenApiDocument_StringAndDateProperties_AreTyped` that the document keeps string types.
 
 ## References
 

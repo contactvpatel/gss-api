@@ -6,6 +6,7 @@ using GSS.Api.Authentication;
 using GSS.Core.Exceptions;
 using GSS.Infrastructure.Services.Internal;
 using GSS.UnitTests.Common;
+using GSS.Util.Models;
 using GSS.Util.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;

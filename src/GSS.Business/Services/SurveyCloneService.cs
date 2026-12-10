@@ -22,6 +22,8 @@ public class SurveyCloneService(
     ISurveyFieldRuleRepository ruleRepository,
     ISurveyFieldRuleConditionRepository conditionRepository,
     ISurveyFieldRuleActionRepository actionRepository,
+    ISurveyFieldRuleBranchRepository branchRepository,
+    ISurveyFieldRuleEffectRepository effectRepository,
     ISurveyScheduleRepository scheduleRepository,
     ISurveyOwnerRepository ownerRepository,
     ISurveyEntityRepository entityRepository,
@@ -140,6 +142,33 @@ public class SurveyCloneService(
                 })
             ],
             cancellationToken).ConfigureAwait(false);
+
+        var branches = await branchRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
+        await branchRepository.AddInChunksAsync(
+            [
+                .. branches.Select(b => new SurveyFieldRuleBranch
+                {
+                    SurveyFieldRuleId = copies[b.SurveyFieldRuleId].Id,
+                    BranchType = b.BranchType,
+                    SectionId = b.SectionId,
+                    EndingJson = b.EndingJson
+                })
+            ],
+            cancellationToken).ConfigureAwait(false);
+
+        var effects = await effectRepository.GetByRulesAsync(ruleIds, cancellationToken).ConfigureAwait(false);
+        await effectRepository.AddInChunksAsync(
+            [
+                .. effects.Select(e => new SurveyFieldRuleEffect
+                {
+                    SurveyFieldRuleId = copies[e.SurveyFieldRuleId].Id,
+                    EffectType = e.EffectType,
+                    QuestionId = e.QuestionId,
+                    ResponseId = e.ResponseId,
+                    Value = e.Value
+                })
+            ],
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task CopyReportStepsAsync(int sourceId, int cloneId, CancellationToken cancellationToken)
@@ -220,7 +249,8 @@ public class SurveyCloneService(
             PrimaryLanguageId = source.PrimaryLanguageId,
             LanguageMetadata = source.LanguageMetadata,
             AllowDeletedQuestionResponseInDataDump = source.AllowDeletedQuestionResponseInDataDump,
-            ShowSectionsAsSteps = source.ShowSectionsAsSteps
+            ShowSectionsAsSteps = source.ShowSectionsAsSteps,
+            ShowQuestionsSideBySide = source.ShowQuestionsSideBySide
         };
     }
 }

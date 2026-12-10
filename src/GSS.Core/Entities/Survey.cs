@@ -51,6 +51,9 @@ public class Survey : EntityBase
     /// <summary>True to show one section at a time with Back and Next; false to show every section on one page.</summary>
     public bool ShowSectionsAsSteps { get; set; }
 
+    /// <summary>True to show each question's text beside its answer, for every question; false to show it above.</summary>
+    public bool ShowQuestionsSideBySide { get; set; }
+
     /// <summary>Survey type of the sub-type. Read-only: filled by joined reads, never written.</summary>
     public int? SurveyTypeId { get; set; }
 

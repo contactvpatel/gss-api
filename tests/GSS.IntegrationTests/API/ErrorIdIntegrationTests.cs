@@ -31,7 +31,7 @@ public class ErrorIdIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
     [Fact]
     public async Task ValidationFailure_EveryErrorIdIsCorrelationId()
     {
-        HttpResponseMessage response = await SendAsync(HttpMethod.Post, "/api/v1/sso/renew-token", correlationId: null, JsonContent.Create(new { }));
+        HttpResponseMessage response = await SendAsync(HttpMethod.Post, "/api/v1/sso/renew-token", correlationId: null, JsonContent.Create(new { refreshToken = 123 }));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         await AssertErrorIdsAsync(response, response.Headers.GetValues(CorrelationHeader).Single());

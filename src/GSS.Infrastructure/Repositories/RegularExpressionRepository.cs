@@ -89,10 +89,15 @@ public sealed class RegularExpressionRepository(
             return [];
         }
 
-        return await QueryAsync<int>(
-            "SELECT DISTINCT [RegularExpressionId] FROM [dbo].[SurveyTemplateRegularExpression] WHERE [RegularExpressionId] IN @Ids AND [IsDeleted] = 0",
-            new { Ids = regularExpressionIds },
-            cancellationToken).ConfigureAwait(false);
+        // Only validations of a question on a live survey count: deleting a survey leaves its rows active.
+        const string sql = @"
+            SELECT DISTINCT v.[RegularExpressionId]
+            FROM [dbo].[SurveyTemplateRegularExpression] v
+            INNER JOIN [dbo].[SurveyTemplate] t ON t.[SurveyTemplateId] = v.[SurveyTemplateId] AND t.[IsDeleted] = 0
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE v.[RegularExpressionId] IN @Ids AND v.[IsDeleted] = 0";
+
+        return await QueryAsync<int>(sql, new { Ids = regularExpressionIds }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

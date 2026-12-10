@@ -28,9 +28,13 @@ public static class ControllerExtensions
             .AddJsonOptions(options =>
             {
                 options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+                // Request strings arrive trimmed: "Yes " is "Yes" for every field, its checks and its duplicates.
+                options.JsonSerializerOptions.Converters.Add(new TrimmedStringJsonConverter());
                 // JsonException messages name .NET types; ValidationFilter returns a generic message instead.
                 options.AllowInputFormatterExceptionMessages = false;
             });
+        // Not the string trimmer: the OpenAPI document reads these options, and a custom string converter would leave
+        // every string property untyped there. No minimal-API endpoint takes a JSON body.
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new UtcDateTimeJsonConverter()));
         services.AddEndpointsApiExplorer();
         services.ConfigureFluentValidation();

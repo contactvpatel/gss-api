@@ -49,6 +49,7 @@ public class QuestionResponseServiceTests
             new Response { ResponseId = 11, DepartmentId = 30, Name = "No" },
             new Response { ResponseId = 12, DepartmentId = 30, Name = "N/A" }
         ]);
+        _questions.Setup(q => q.LockAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _links.Setup(l => l.UpdateRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _questions.Setup(q => q.GetSurveyUsagesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
@@ -82,6 +83,32 @@ public class QuestionResponseServiceTests
                 && x[0].ResponseId == 11 && x[0].DisplayOrder == 1
                 && x[1].ResponseId == 10 && x[1].DisplayOrder == 2),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_LocksTheQuestionBeforeLookingForResponses()
+    {
+        // Two creates at once would otherwise both see none and both insert, linking each response twice.
+        List<string> calls = [];
+        _questions.Setup(q => q.LockAsync(5, It.IsAny<CancellationToken>())).Callback(() => calls.Add("lock")).ReturnsAsync(true);
+        _links.Setup(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>())).Callback(() => calls.Add("read")).ReturnsAsync([]);
+
+        await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [10] });
+
+        calls.Should().StartWith(["lock", "read"]);
+    }
+
+    [Fact]
+    public async Task WritesToAQuestionDeletedMeanwhile_AreNotFound_AndWriteNothing()
+    {
+        _questions.Setup(q => q.LockAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        Links(10);
+
+        (await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [11] })).IsNotFound.Should().BeTrue();
+        (await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [11] })).IsNotFound.Should().BeTrue();
+        (await _service.DeleteAsync(5)).IsNotFound.Should().BeTrue();
+
+        VerifyNothingWritten();
     }
 
     [Fact]
@@ -206,6 +233,45 @@ public class QuestionResponseServiceTests
     }
 
     [Fact]
+    public async Task UpdateAsync_AResponseLinkedTwice_KeepsTheFirstLink_EvenForAQuestionSurveysUse()
+    {
+        // Two creates at once, or the GSS web app, may have linked 10 twice; dropping the repeat takes nothing away.
+        Links(10, 11, 10);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [10, 11] });
+
+        result.IsSuccess.Should().BeTrue();
+        _links.Verify(l => l.DeleteRangeAsync(
+            It.Is<IReadOnlyList<QuestionResponse>>(x => x.Count == 1 && x[0].QuestionResponseId == 3), It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(l => l.UpdateRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _links.Verify(l => l.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_LeavingOutAResponseLinkedTwice_StillRemovesIt()
+    {
+        Links(10, 11, 10);
+        _usages.Add(Usage(surveyId: 1, "Health", department: 30));
+
+        var result = await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [11] });
+
+        result.IsConflict.Should().BeTrue();
+        VerifyNothingWritten();
+    }
+
+    [Fact]
+    public async Task GetByQuestionAsync_AResponseLinkedTwice_IsShownOnce()
+    {
+        Links(11, 10, 11);
+
+        var result = await _service.GetByQuestionAsync(5);
+
+        result.Value!.ResponseIds.Should().Equal(11, 10);
+        result.Value.ResponseNames.Should().Equal("No", "Yes");
+    }
+
+    [Fact]
     public async Task DeleteAsync_OfAQuestionSurveysUse_IsAConflict()
     {
         Links(10);
@@ -260,6 +326,55 @@ public class QuestionResponseServiceTests
         result[0].Should().Match<QuestionResponseDto>(d => d.QuestionId == 5 && d.Question == "Pick one" && d.QuestionType == "Drop Down"
             && d.DepartmentId == 30 && d.ResponseIds.SequenceEqual(new[] { 11, 10 }) && d.ResponseNames.SequenceEqual(new[] { "No", "Yes" }));
         result[1].ResponseNames.Should().Equal("N/A");
+    }
+
+    [Fact]
+    public async Task OnlyLinksToResponsesThatAreGone_CountAsNoResponses()
+    {
+        // 99 is no active response of the department: never shown, so the question reads as having none.
+        Links(99);
+
+        (await _service.GetByQuestionAsync(5)).IsNotFound.Should().BeTrue();
+        (await _service.UpdateAsync(5, new UpdateQuestionResponseDto { ResponseIds = [10] })).IsNotFound.Should().BeTrue();
+        VerifyNothingWritten();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenOnlyLinksToResponsesThatAreGoneRemain_ReplacesThem()
+    {
+        QuestionResponse gone = new() { QuestionResponseId = 1, QuestionId = 5, ResponseId = 99, DisplayOrder = 1 };
+        _links.SetupSequence(l => l.GetByQuestionAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([gone])
+            .ReturnsAsync([gone, new QuestionResponse { QuestionResponseId = 2, QuestionId = 5, ResponseId = 10, DisplayOrder = 1 }]);
+
+        var result = await _service.CreateAsync(new CreateQuestionResponseDto { QuestionId = 5, ResponseIds = [10] });
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.ResponseIds.Should().Equal(10);
+        _links.Verify(l => l.DeleteRangeAsync(It.Is<IReadOnlyList<QuestionResponse>>(x => x.Single() == gone), It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(l => l.AddRangeAsync(
+            It.Is<IReadOnlyList<QuestionResponse>>(x => x.Single().ResponseId == 10), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetByDepartmentsAsync_ShowsOnlyResponsesOfTheQuestionsDepartment()
+    {
+        // 13 moved to department 31, also one of the caller's: question 5 of department 30 can't offer it.
+        _responses.Setup(r => r.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new Response { ResponseId = 10, DepartmentId = 30, Name = "Yes" },
+            new Response { ResponseId = 13, DepartmentId = 31, Name = "Moved" }
+        ]);
+        _links.Setup(l => l.GetByDepartmentsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new QuestionResponse { QuestionResponseId = 1, QuestionId = 5, ResponseId = 10, DisplayOrder = 1 },
+            new QuestionResponse { QuestionResponseId = 2, QuestionId = 5, ResponseId = 13, DisplayOrder = 2 },
+            new QuestionResponse { QuestionResponseId = 3, QuestionId = 8, ResponseId = 13, DisplayOrder = 1 }
+        ]);
+
+        var result = await _service.GetByDepartmentsAsync([30, 31]);
+
+        result.Should().ContainSingle().Which.ResponseIds.Should().Equal(10);
     }
 
     /// <summary>Question 5 offers the responses, in this order.</summary>

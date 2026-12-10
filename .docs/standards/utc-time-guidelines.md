@@ -29,7 +29,7 @@ GSS represents instants in UTC and obtains the current time through dependency-i
 
 ## Boundary Normalization
 
-- `UtcDateTimeJsonConverter` treats offsetless JSON `DateTime` input as UTC and writes UTC.
+- `UtcDateTimeJsonConverter` treats offsetless JSON `DateTime` input as UTC and writes UTC. The OpenAPI generator leaves a type with a custom converter untyped, so `UtcDateTimeSchemaTransformer` (`Api/Helpers`) restores `type: string` (`["null", "string"]` for `DateTime?`) on every `date-time` schema.
 - `UtcDateTimeModelBinder` applies the same rule to query/route values.
 - Database connection strings are configured to use UTC.
 - Prefer `DateTimeOffset` for external instants that arrive with an offset. Normalize before comparison/storage according to the contract.

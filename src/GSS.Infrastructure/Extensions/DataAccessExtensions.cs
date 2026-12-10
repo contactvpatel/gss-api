@@ -67,6 +67,8 @@ public static class DataAccessExtensions
         services.AddScoped<ISurveyFieldRuleRepository, SurveyFieldRuleRepository>();
         services.AddScoped<ISurveyFieldRuleConditionRepository, SurveyFieldRuleConditionRepository>();
         services.AddScoped<ISurveyFieldRuleActionRepository, SurveyFieldRuleActionRepository>();
+        services.AddScoped<ISurveyFieldRuleBranchRepository, SurveyFieldRuleBranchRepository>();
+        services.AddScoped<ISurveyFieldRuleEffectRepository, SurveyFieldRuleEffectRepository>();
         services.AddScoped<ISurveyScheduleRepository, SurveyScheduleRepository>();
         services.AddScoped<ISurveyOwnerRepository, SurveyOwnerRepository>();
         services.AddScoped<ISurveyEntityRepository, SurveyEntityRepository>();
@@ -79,6 +81,9 @@ public static class DataAccessExtensions
         services.AddScoped<IDesignAssetRepository, DesignAssetRepository>();
         services.AddScoped<ISurveyLaunchRepository, SurveyLaunchRepository>();
         services.AddScoped<ISurveyResponseRepository, SurveyResponseRepository>();
+        services.AddScoped<ISurveyResultsRepository, SurveyResultsRepository>();
+        services.AddScoped<ISurveyResponseBrowseRepository, SurveyResponseBrowseRepository>();
+        services.AddScoped<ISurveyResponseExportRepository, SurveyResponseExportRepository>();
         services.AddScoped<ISurveyCompletionOutboxRepository, SurveyCompletionOutboxRepository>();
 
         return services;

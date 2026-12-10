@@ -299,6 +299,15 @@ public abstract class ApiControllerBase : ControllerBase
     }
 
     /// <summary>
+    /// The error response of a failed Result, mapped as the helpers above map it (a 404 names the entity and ID), for
+    /// actions that answer with something other than a <see cref="Response{T}"/> on success (a file); null on success.
+    /// </summary>
+    protected ObjectResult? FailureResponseOrNull<T>(Result<T> result, string entityName, object id)
+    {
+        return result.IsSuccess ? null : ErrorResponse<T, object>(result, () => HandleNotFound<object>(entityName, "ID", id));
+    }
+
+    /// <summary>
     /// Maps a failed Result: NotFound 404 (with its message when it has one), Failure 400, Conflict 409.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown for an uninitialized (default) result.</exception>

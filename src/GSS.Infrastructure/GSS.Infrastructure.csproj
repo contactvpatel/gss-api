@@ -23,6 +23,7 @@
     <PackageReference Include="CodeStyle.NET" />
     <PackageReference Include="Dapper" />
     <PackageReference Include="dbup-sqlserver" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="HttpResilience.NET" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
   </ItemGroup>

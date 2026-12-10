@@ -82,7 +82,7 @@ All settings live under `ApiPipeline` in [appsettings.json](../../src/GSS.Api/ap
     "AllowedOrigins": [ "https://your-production-domain.com", "https://www.your-production-domain.com" ],
     "AllowedMethods": [ "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS" ],
     "AllowedHeaders": [ "*" ],
-    "AllowCredentials": false,
+    "AllowCredentials": true,
     "PreflightMaxAge": "01:00:00"
   },
   "RateLimiting": {
@@ -148,7 +148,7 @@ Package defaults, written on every response unless the endpoint already set the 
 - `AllowAllInDevelopment: true`: in Development any origin, method and header is allowed (startup logs a warning). Ignored in every other environment.
 - Elsewhere the configured policy is the default policy: the exact origins in `AllowedOrigins` (`scheme://host[:port]`, no trailing slash or wildcard pattern; a bad entry fails startup). Replace the placeholder origins per environment with environment variables.
 - `AllowedHeaders: ["*"]` because clients send `Authorization`, `api-version` and the `x-app-position-id`/`-role-id`/`-division-id`/`-department-id` headers. Narrow it to an explicit list if you prefer.
-- `AllowCredentials: false`: the SSO token travels in `Authorization`, not a cookie.
+- `AllowCredentials: true`: the UI sends the refresh cookie to the SSO endpoints (see [SSO Authentication](sso-authentication.md#refresh-cookie)); the access token still travels in `Authorization`. Only the exact origins in `AllowedOrigins` get credentials.
 - Do not add `AddCors(o => o.AddDefaultPolicy(...))`: it conflicts with the package's policy and fails startup outside Development. Named policies with `RequireCors("name")` still work.
 
 ## Rate Limiting

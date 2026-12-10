@@ -92,6 +92,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [security-configuration-comparison.md](architecture/security-configuration-comparison.md) | AllowedHosts vs CSP vs CORS — when each applies. |
 | [service-registration-layering.md](architecture/service-registration-layering.md) | Dual SSO/MIS/ASM registration across Infrastructure and Business. |
 | [sso-authentication.md](architecture/sso-authentication.md) | SSOv2 authentication, PKCE exchange, renewal, logout and WSO2 introspection. |
+| [survey-feature-gap-analysis.md](architecture/survey-feature-gap-analysis.md) | Features GSS lacks compared with Microsoft Forms, Google Forms and Zoho Forms, by area, with gap IDs, priorities, a phased roadmap and a status tracker. |
 | [survey-host-embedding.md](architecture/survey-host-embedding.md) | How EMS and ERS show surveys today, the interim legacy survey entry (`/embed/legacy`, built) and the step-by-step move to the new GSS embed with launch tickets (proposal; shared launch building blocks built). |
 | [survey-legacy-url-compatibility.md](architecture/survey-legacy-url-compatibility.md) | The gss-ui survey entry that answers the legacy GSS survey URLs (EMS and ERS change only their `Gss:SurveyUrl` setting), so the MVC app can be retired: plan, design, implementation status and how the entry itself is retired after the move to launches. |
 | [validation-filter.md](architecture/validation-filter.md) | Automatic FluentValidation pipeline for requests. |
@@ -130,6 +131,9 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [sections-feature.md](features/sections-feature.md) | Sections: department-owned groups of a survey's questions. |
 | [survey-design-feature.md](features/survey-design-feature.md) | Survey design: themes, overrides, thank-you page, design images and history. |
 | [survey-render-feature.md](features/survey-render-feature.md) | Survey render: everything needed to draw a survey in one request. |
+| [survey-results-feature.md](features/survey-results-feature.md) | Survey results: a survey's response summary, per question counts, averages and latest answers. |
+| [survey-response-export-feature.md](features/survey-response-export-feature.md) | Survey response export: every response as one Excel or CSV file, downloaded at once or prepared in the background. |
+| [survey-responses-feature.md](features/survey-responses-feature.md) | Survey responses: a survey's respondents page by page and one response with its answers; anonymity rules. |
 | [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey sub-types: second level under a survey type; reference for the legacy-table conventions. |
 | [survey-types-feature.md](features/survey-types-feature.md) | Survey types: department-owned first level of classification. |
 | [surveys-feature.md](features/surveys-feature.md) | Surveys: list and wizard steps (basic info, questions and layout, field rules, languages, schedule, owners, coverage), progress, publishing, clone and assignment. |

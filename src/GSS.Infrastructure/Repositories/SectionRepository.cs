@@ -105,10 +105,14 @@ public sealed class SectionRepository(
             return [];
         }
 
-        return await QueryAsync<int>(
-            "SELECT DISTINCT [SectionId] FROM [dbo].[SurveyTemplate] WHERE [SectionId] IN @Ids AND [IsDeleted] = 0",
-            new { Ids = sectionIds },
-            cancellationToken).ConfigureAwait(false);
+        // A deleted survey leaves its rows active; they hold nothing.
+        const string sql = @"
+            SELECT DISTINCT t.[SectionId]
+            FROM [dbo].[SurveyTemplate] t
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE t.[SectionId] IN @Ids AND t.[IsDeleted] = 0";
+
+        return await QueryAsync<int>(sql, new { Ids = sectionIds }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -26,7 +26,7 @@ public sealed class QuestionRepository(
 
     /// <summary>Every read starts here: the table's columns, named like the entity's properties.</summary>
     private const string Select = @"
-        SELECT [QuestionId], [Name], [QuestionTypeId], [DepartmentId], [LanguageMetadata],
+        SELECT [QuestionId], [Name], [QuestionTypeId], [DepartmentId], [LanguageMetadata], [Settings],
                [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
         FROM [dbo].[Question]";
 
@@ -40,16 +40,17 @@ public sealed class QuestionRepository(
         Column("Name", e => e.Name, "NVARCHAR(512)"),
         Column("QuestionTypeId", e => e.QuestionTypeId),
         Column("DepartmentId", e => e.DepartmentId),
-        Column("LanguageMetadata", e => e.LanguageMetadata, "NVARCHAR(MAX)")
+        Column("LanguageMetadata", e => e.LanguageMetadata, "NVARCHAR(MAX)"),
+        Column("Settings", e => e.Settings, "NVARCHAR(MAX)")
     ];
 
     protected override string BuildInsertSql()
     {
         return @"
             INSERT INTO [dbo].[Question]
-                ([Name], [QuestionTypeId], [DepartmentId], [LanguageMetadata], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
+                ([Name], [QuestionTypeId], [DepartmentId], [LanguageMetadata], [Settings], [IsDeleted], [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy])
             VALUES
-                (@Name, @QuestionTypeId, @DepartmentId, @LanguageMetadata, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
+                (@Name, @QuestionTypeId, @DepartmentId, @LanguageMetadata, @Settings, @IsDeleted, @Created, @CreatedBy, @LastUpdated, @LastUpdatedBy);
             SELECT CAST(SCOPE_IDENTITY() AS int)";
     }
 
@@ -58,7 +59,7 @@ public sealed class QuestionRepository(
         return @"
             UPDATE [dbo].[Question]
             SET [Name] = @Name, [QuestionTypeId] = @QuestionTypeId, [DepartmentId] = @DepartmentId, [LanguageMetadata] = @LanguageMetadata,
-                [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
+                [Settings] = @Settings, [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [QuestionId] = @QuestionId AND [IsDeleted] = 0";
     }
 
@@ -110,10 +111,24 @@ public sealed class QuestionRepository(
             return [];
         }
 
-        return await QueryAsync<int>(
-            "SELECT DISTINCT [QuestionId] FROM [dbo].[SurveyTemplate] WHERE [QuestionId] IN @Ids AND [IsDeleted] = 0",
-            new { Ids = questionIds },
-            cancellationToken).ConfigureAwait(false);
+        // A deleted survey leaves its rows active; they hold nothing.
+        const string sql = @"
+            SELECT DISTINCT t.[QuestionId]
+            FROM [dbo].[SurveyTemplate] t
+            INNER JOIN [dbo].[Survey] s ON s.[SurveyId] = t.[SurveyId] AND s.[IsDeleted] = 0
+            WHERE t.[QuestionId] IN @Ids AND t.[IsDeleted] = 0";
+
+        return await QueryAsync<int>(sql, new { Ids = questionIds }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> LockAsync(int questionId, CancellationToken cancellationToken = default)
+    {
+        // Runs on the transaction's connection (the read helper enlists), so the lock lasts until it ends.
+        const string sql = @"
+            SELECT [QuestionId] FROM [dbo].[Question] WITH (UPDLOCK, ROWLOCK) WHERE [QuestionId] = @QuestionId AND [IsDeleted] = 0";
+
+        return await QueryFirstOrDefaultAsync<int?>(sql, new { QuestionId = questionId }, cancellationToken).ConfigureAwait(false) is not null;
     }
 
     /// <inheritdoc />

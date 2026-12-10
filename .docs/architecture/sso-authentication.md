@@ -7,6 +7,7 @@
 - [Overview](#overview)
 - [Configuration and deployment](#configuration-and-deployment)
 - [Session endpoints](#session-endpoints)
+- [Refresh cookie](#refresh-cookie)
 - [Protected requests](#protected-requests)
 - [Errors](#errors)
 
@@ -22,17 +23,25 @@ The UI uses the same issuer, public client ID, and redirect URI. Deploy the API 
 
 ## Session endpoints
 
-All endpoints use the standard response envelope. Token responses contain `token`, `refreshToken`, `expiresIn` and any `idToken`, `scope` or `tokenType` provided by WSO2. `expiresIn` is in seconds.
+All endpoints use the standard response envelope. Token responses contain `token`, `expiresIn` and any `idToken`, `scope` or `tokenType` provided by WSO2. `expiresIn` is in seconds. The refresh token is never in the body: it is set as an HttpOnly cookie (see [Refresh cookie](#refresh-cookie)).
 
 | Endpoint | Request | WSO2 operation |
 | --- | --- | --- |
 | `POST /api/v1/sso/token` | `X-Authorization-Code`, `X-Code-Verifier`, empty body | Authorization-code grant at `oauth2/token` |
-| `POST /api/v1/sso/renew-token` | Current bearer access token and JSON `{ refreshToken }` | Refresh grant at `oauth2/token` |
-| `POST /api/v1/sso/logout` | Authenticated bearer token, empty body | Access-token revocation at `oauth2/revoke` |
+| `POST /api/v1/sso/renew-token` | Current bearer access token; the refresh cookie, or JSON `{ refreshToken }` from a client without it | Refresh grant at `oauth2/token` |
+| `POST /api/v1/sso/logout` | Bearer token, empty body | Access-token revocation at `oauth2/revoke` |
 
-Code exchange is anonymous and rate-limited. Renewal reads the access token from the header and permits expired SSOv2 tokens. WSO2 checks the opaque refresh token and may omit a replacement when rotation is disabled. GSS returns the supplied refresh token in that case. A successful code exchange includes an ID token for the registered client.
+Code exchange is anonymous and rate-limited. Renewal reads the access token from the header and permits expired SSOv2 tokens. WSO2 checks the opaque refresh token and may omit a replacement when rotation is disabled. GSS keeps the supplied refresh token in that case. A successful code exchange includes an ID token for the registered client.
+
+Logout is anonymous, so a missing, refused or expired token gets the action's own 401 rather than the authentication challenge. It revokes only a token the handler validated, and clears the caller's cache entries.
 
 The OAuth client sends form-urlencoded requests with the client ID and secret in the Basic header. The client does not retry POSTs. Codes, verifiers, tokens, credentials, and upstream response bodies must stay out of request logs. Token response endpoints send `Cache-Control: no-store`.
+
+## Refresh cookie
+
+Code exchange and every renewal set the refresh token as the `__Secure-gss-refresh` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/sso`, no expiry, so it ends with the browser session), so script never reads it. Renewal uses a body `refreshToken` when one is sent, else the cookie. The cookie alone renews nothing: the `Authorization` header is still required, which another site cannot add without a preflight. Logout deletes the cookie whenever the request has a bearer header, whether or not the token is still valid, and leaves it otherwise, so a form posted from another site cannot sign the user out.
+
+The UI and the API must be **same-site** (same scheme and registrable domain, or one origin behind a proxy). When they are different origins, list the UI origin in `ApiPipeline:Cors:AllowedOrigins`, with `AllowCredentials: true`. ApiPipeline.NET's Development allow-all policy sends no credentials, so run the local UI through its dev-server proxy.
 
 ## Protected requests
 

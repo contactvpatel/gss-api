@@ -298,6 +298,49 @@ public class QuestionServiceTests
     }
 
     [Fact]
+    public async Task UpdateWithOptionsAsync_MovingAListQuestion_RemovesItsResponses()
+    {
+        // The responses belong to the old department, and a question offers only its own department's responses.
+        var links = SetupLinked(DropDownType);
+
+        var result = await _service.UpdateWithOptionsAsync(7, new UpdateQuestionDto { DepartmentId = 31 });
+
+        result.IsSuccess.Should().BeTrue();
+        _questionResponses.Verify(r => r.DeleteRangeAsync(links, It.IsAny<CancellationToken>()), Times.Once);
+        _questionResponses.Verify(
+            r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _unitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateWithOptionsAsync_MovingASingleCheckBox_LinksTheNewDepartmentsFixedOptions()
+    {
+        var links = SetupLinked(SingleCheckBoxType);
+        IReadOnlyList<QuestionResponse>? added = null;
+        _questionResponses.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<QuestionResponse>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<QuestionResponse>, CancellationToken>((l, _) => added = l)
+            .Returns(Task.CompletedTask);
+
+        var result = await _service.UpdateWithOptionsAsync(7, new UpdateQuestionDto { DepartmentId = 31 });
+
+        result.IsSuccess.Should().BeTrue();
+        _questionResponses.Verify(r => r.DeleteRangeAsync(links, It.IsAny<CancellationToken>()), Times.Once);
+        added!.Select(l => (l.QuestionId, l.ResponseId, l.DisplayOrder)).Should().Equal((7, 100, 1), (7, 101, 2));
+        _responses.Verify(r => r.FindByNameAsync("Unchecked", 31, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateWithOptionsAsync_SameDepartment_KeepsTheResponses()
+    {
+        SetupLinked(DropDownType);
+
+        var result = await _service.UpdateWithOptionsAsync(7, new UpdateQuestionDto { Name = "Age now?", DepartmentId = 30 });
+
+        result.IsSuccess.Should().BeTrue();
+        VerifyResponsesUntouched();
+    }
+
+    [Fact]
     public async Task UpdateWithOptionsAsync_BetweenListTypes_KeepsTheResponses()
     {
         SetupLinked(DropDownType);

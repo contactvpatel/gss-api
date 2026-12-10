@@ -95,7 +95,7 @@ Reproducing them is the safe default; each fix changes what a host sees. Recomme
 | Q2 | Existing-answer lookup without `eid` and without occurrence matches **any** response of the survey and application | Two respondents of a survey with no event share (and overwrite) one response; a link with no values shows someone else's answers | **Fixed** (decided 2026-12-03): a lookup finds a response only when the link names an event or an occurrence (`SurveyResponseLookup.NamesAResponse`); otherwise nothing is loaded and a save adds a new response. Every such opening is still logged (EventId 3212). `surveyResponseId` in the link stays unused: the links need no sign-in, so it would let anyone read any response by its number |
 | Q3 | `Region Drop Down` is not in the view's `switch` | Legacy draws "(Region Drop Down) : TBD" | Draw it properly (the MIS list already exists in the controller); harmless improvement |
 | Q4 | Double submit creates two responses | Duplicate rows, two callbacks | Fix: lock the lookup key in the save transaction (see below) |
-| Q5 | No server-side validation of required / regex | Server accepts anything the client sends | Validate structure (question in survey, response in question, sizes) always; required/regex in **log-only** mode first, enforce after a clean cycle |
+| Q5 | No server-side validation of required / regex | Server accepts anything the client sends | Validate structure (question in survey, response in question, sizes) always. **Regex enforced** (2026-12-05): a typed answer that fails a pattern of its question refuses the whole save (400, with the pattern's message); a pattern that does not compile is skipped, and one that cannot be matched within 250 ms counts as failed. Required stays **log-only** |
 | Q6 | Save trusts the posted `SurveyResponseId` and context hidden fields | Anyone can overwrite another response of the same survey | Fix: context and response id come from the server-side entry row, never from the save body |
 | Q7 | Survey state (published, schedule window, deleted) is not checked | A host can open a closed survey | Keep (hosts decide windows today); log |
 
@@ -335,7 +335,7 @@ flowchart TD
     L -->|no| X1(["404: page re-mints<br/>from captured query"])
     L -->|yes| V{"Mode = View?"}
     V -->|yes| X2(["Refused: read-only"])
-    V -->|no| C["Structural checks<br/>required and regex log-only, Q5"]
+    V -->|no| C["Structural checks<br/>regex enforced, required log-only, Q5"]
     C --> T["Begin transaction"]
     T --> AL["sp_getapplock on survey, app,<br/>event, occurrence, person, Q4"]
     AL --> LK{"Existing response?<br/>server lookup, Q6"}
@@ -405,7 +405,7 @@ flowchart LR
     end
     subgraph UiTrack["gss-ui track"]
         S3["Step 3<br/>Hosted survey<br/>bindings, answers,<br/>value formats"]
-        S4["Step 4<br/>Legacy entry page<br/>routes, raw query,<br/>headers, e2e"]
+        S4["Step 4<br/>Legacy entry page<br/>routes, raw query,<br/>headers"]
     end
     S5["Step 5<br/>Parity on QA"]
     S6["Step 6<br/>Cutover per environment"]
@@ -449,7 +449,7 @@ flowchart LR
 
 1. Routes, raw query capture, `LegacySurveyEntryPage`, result and error pages, re-mint on expiry, all behind `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`.
 2. `_redirects` and `_headers` rules for `/embed/legacy/*` per environment.
-3. e2e tests with a plain EMS URL and an encrypted ERS URL against the mock backend; a test that the router never rewrites the raw query.
+3. Unit tests with a plain EMS URL and an encrypted ERS URL; a test that the router never rewrites the raw query.
 
 ### Step 5: Parity on QA
 
@@ -472,7 +472,7 @@ Retiring the legacy entry itself, once the hosts are on launch tickets, is a sep
 
 Build a fixture set on QA **before** writing the save code, from legacy itself:
 
-- **Surveys**: one per question type (Text Box, Text Area, Date, Time, Drop Down, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider, Reorder Response Options, Center/Zone/Region/KathaSevak/Pujya Saint drop-downs), plus field rules, multi-language, anonymous Yes and Optional, a `FamilyInfoSurveyIds` survey, an occurrence survey.
+- **Surveys**: one per question type (Text Box, Text Area, Date, Time, Drop Down, Multiple CheckBox, Single Checkbox, Multiple Radio Button, Rating Options, Rating Star, Rating Slider, Ranking, Center/Zone/Region/KathaSevak/Pujya Saint drop-downs), plus field rules, multi-language, anonymous Yes and Optional, a `FamilyInfoSurveyIds` survey, an occurrence survey.
 - **URLs**: real EMS and ERS URLs for those surveys (with and without `eid`, `prid`, `pid`, occurrence, view mode).
 - **Expected output**: after submitting each through legacy, record the `dbo.SurveyResponse` / `dbo.SurveyResponseAnswer` rows (excluding identities and times) and the callback request (point a callback entry at a request recorder).
 
@@ -516,7 +516,7 @@ flowchart LR
 | Rule | gss-ui | gss-api |
 |------|--------|---------|
 | One way in | `...LEGACY_ENTRY_ROUTES` in `app.routes.ts`, `provideLegacyEntry()` in `app.config.ts` | `LegacySurveyEntryController` (all anonymous routes, `survey-launches/legacy`), one DI line for `LegacySurveyEntryService` |
-| Legacy-only code named `Legacy*` and kept together | `features/surveys/legacy-entry/` (page, matcher, serializer, `LegacyEntryApi`), `mock/handlers/legacy-entry.handler.ts` | `LegacySurveyEntryController`, `LegacySurveyEntryService`, `LegacySurveyQuery`, `LegacySurveyContext`, `CreateLegacySurveyLaunchDto` and its validator, `LegacySurveyEntryOptions` |
+| Legacy-only code named `Legacy*` and kept together | `features/surveys/legacy-entry/` (page, matcher, serializer, `LegacyEntryApi`) | `LegacySurveyEntryController`, `LegacySurveyEntryService`, `LegacySurveyQuery`, `LegacySurveyContext`, `CreateLegacySurveyLaunchDto` and its validator, `LegacySurveyEntryOptions` |
 | Shared code knows no legacy names | `HostedSurveyComponent`, `data/answer-values.ts`, `data/survey-launch.model.ts`, `DESIGN_IMAGE_LOADER` | `SurveyLaunchService` takes a `SurveyLaunchAccess` instead of checking `LegacyUrl`; MIS drop-down settings are `SurveyDropDowns`, not `LegacySurveyEntry`; `SurveyLaunchRecord.Source` has no default |
 | Hosting rules marked | One `/embed/legacy/*` line in `_redirects`, one marked block in `_headers` | One rate-limit policy, `legacy-entry` |
 | Kill switch | none needed (the API answers 404) | `LegacySurveyEntry:Enabled = false`: every legacy route answers 404, nothing else changes |
@@ -527,9 +527,8 @@ flowchart LR
 gss-ui:
 
 1. `src/app/features/surveys/legacy-entry/`, and the `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()` lines.
-2. `src/app/mock/handlers/legacy-entry.handler.ts` and its spec, and its two lines in `mock-backend.interceptor.ts`.
-3. The `/embed/legacy/*` line in `public/_redirects`, the marked block in `public/_headers`, the legacy test in `scripts/check-routing.test.mjs`.
-4. `npm run i18n:extract` (drops `app.route.legacySurvey`); the legacy section of `docs/embedding.md`.
+2. The `/embed/legacy/*` line in `public/_redirects`, the marked block in `public/_headers`, the legacy test in `scripts/check-routing.test.mjs`.
+3. `npm run i18n:extract` (drops `app.route.legacySurvey`); the legacy section of `docs/embedding.md`.
 
 gss-api:
 
@@ -552,7 +551,7 @@ Keep: `dbo.SurveyLaunch` (no migration; `LegacyUrl` rows expire and the hourly c
 
 ## Implementation Status
 
-Built on 2026-11-30 (branch `vpatel/gssv2` in gss-api, working tree of gss-ui, new `gss-host` demo app):
+Built on 2026-11-30 (branch `vpatel/gssv2` in gss-api, working tree of gss-ui):
 
 | Part | Where | What |
 |------|-------|------|
@@ -564,12 +563,11 @@ Built on 2026-11-30 (branch `vpatel/gssv2` in gss-api, working tree of gss-ui, n
 | MIS drop downs | `SurveyExternalOptionsService` | Region, Center, Zone (position's assigned entities walked down), KathaSevak (role holders), Pujya Saint (person list, cached) |
 | Callbacks | `SurveyCompletionService`, `SurveyCallbackService`, `SurveyCompletionOutboxHostedService` | Old `EventSurveyCompletion` body; one inline attempt, then retries (30 s doubling to 1 h, `MaxAttempts`); occurrence surveys send none |
 | Settings | `LegacySurveyEntry`, `SurveyDropDowns`, `SurveyCallbacks` | Key and callback headers through the environment only |
-| gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `HostedSurveyComponent`, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count), view-only, anonymity, re-open on expiry, `_redirects`/`_headers`, mock backend for the endpoints (mock-data dev server), `npm run start:host-demo` against the local gss-api |
-| Demo host | `~/Projects/gss-new/gss-host` | EMS and ERS legacy links (built as their code builds them), new iframe, `<gss-survey>`, planned launch ticket |
+| gss-ui | `features/surveys/legacy-entry/` (in through `LEGACY_ENTRY_ROUTES` and `provideLegacyEntry()`), `HostedSurveyComponent`, `answer-values.ts`, `survey-launch.model.ts` | `/embed/legacy` routes, raw-query serializer, legacy value formats (`MM/dd/yyyy`, `hh:mm AM`, comma-joined ids, `true`/`false`, star count; the formatted types' forms are in `answer-formats.ts`), view-only, anonymity, re-open on expiry, `_redirects`/`_headers` |
 | Survey Hosting | gss-ui `/surveys/hosting` (ASM `SURHOST`) | The same ways inside gss-ui, in every environment: legacy survey links (`/surveys/hosting/legacy`: one form of every parameter `LegacySurveyQuery` reads, loaded as a plain query or an encrypted one built with a key the person types; or pasted, either kind), iframe, in-page, `<gss-survey>`, planned launch ticket. A read-only sample: every legacy link is View only (a pasted encrypted link is decrypted with the typed key and made View only), and the popup opens it as a preview: the saved answers of the response the link names, answers checked on Submit, the thank-you page, nothing sent (gss-api refuses a save on a View launch anyway); the other ways are previews too |
-| Tests | gss-api, gss-ui | Integration (EMS link save, update and callback; ERS decrypt, view-only, bad input; host down, entry off), parser with ERS's exact encryption code, `familyinfo` value types, payload, delivery, launch access by source and user, save lock name per lookup, save validator (null answers, repeats, sizes); gss-ui page, serializer, codecs, mock handler |
+| Tests | gss-api, gss-ui | Integration (EMS link save, update and callback; ERS decrypt, view-only, bad input; host down, entry off), parser with ERS's exact encryption code, `familyinfo` value types, payload, delivery, launch access by source and user, save lock name per lookup, save validator (null answers, repeats, sizes); gss-ui page, serializer, codecs |
 
-Not built yet: parity fixtures from legacy on QA (Step 0 and 5), server-side enforcement of required and regex answers (Q5), reorderable lists (the renderer shows options in a saved answer's order, else their stored order, and saves that order back unchanged), the `ems` look beyond a smaller font, and the launch-ticket host endpoints.
+Not built yet: parity fixtures from legacy on QA (Step 0 and 5), server-side enforcement of required and regex answers (Q5), the `ems` look beyond a smaller font, and the launch-ticket host endpoints.
 
 ## References
 

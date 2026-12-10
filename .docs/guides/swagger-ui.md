@@ -24,7 +24,7 @@ The API's interactive documentation is **Swagger UI**, served by `Swashbuckle.As
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| `AddOpenApi(...)` | `OpenApiExtensions.ConfigureOpenApi` | Generates the `v1` document; `ApiTitleDocumentTransformer` sets the title, `RequestExampleSchemaTransformer` adds request body examples, and `MultipleOkResponsesOperationTransformer` and `ApiSecurityOperationTransformer` shape operations (see [below](#document-transformation)). |
+| `AddOpenApi(...)` | `OpenApiExtensions.ConfigureOpenApi` | Generates the `v1` document; `ApiTitleDocumentTransformer` sets the title, `RequestExampleSchemaTransformer` adds request body examples, `UtcDateTimeSchemaTransformer` types dates as strings, and `MultipleOkResponsesOperationTransformer` and `ApiSecurityOperationTransformer` shape operations (see [below](#document-transformation)). |
 | `MapOpenApi()` | `OpenApiExtensions.ConfigureOpenApiEndpoints` | Serves `/openapi/v1.json` (anonymous, outside Production). |
 | `UseSwaggerUiIfEnabled` | `OpenApiExtensions`, called from the ApiPipeline.NET pipeline | Serves Swagger UI at `/swagger`, pointed at `/openapi/v1.json`, with its own CSP. |
 
@@ -51,6 +51,7 @@ The document is shaped by `Microsoft.AspNetCore.OpenApi` transformers registered
 - **Paths**: the versioned API Explorer runs with `SubstituteApiVersionInUrl = true` ([ApiVersioningExtensions.cs](../../src/GSS.Api/Extensions/Features/ApiVersioningExtensions.cs)), so route templates such as `api/v{version:apiVersion}/items` already reach the document as `/api/v1/items`, and the `version` route parameter is removed. Swagger UI has no version to fill in.
 - **Title**: `ApiTitleDocumentTransformer` (an `IOpenApiDocumentTransformer`) sets `info.title` to `"<ApplicationName> | v<ApplicationVersion> | Build # <APP_BUILD_NUMBER>"` from `AppSettings` and the `APP_BUILD_NUMBER` environment variable, skipping unset parts. Its `GetApiTitle` also supplies the Swagger UI page title and document name.
 - **Request examples**: `RequestExampleSchemaTransformer` (an `IOpenApiSchemaTransformer`) adds an example per request DTO.
+- **Date types**: the generator leaves a type with a custom JSON converter untyped, and `UtcDateTimeJsonConverter` is one. `UtcDateTimeSchemaTransformer` gives `DateTime` schemas `type: string` (`["null", "string"]` for `DateTime?`) beside `format: date-time`. String properties stay typed because the request-trimming converter is only in the controllers' JSON options, which the document does not read.
 - **Summaries and descriptions**: every `src/` project sets `GenerateDocumentationFile` in `Directory.Build.props`, so controller and DTO XML comments flow into operations, parameters and schemas. These comments are public API text; developer notes belong in `//` comments. See [XML Comments Guidelines](../standards/xml-comments-guidelines.md).
 
 `OpenApiIntegrationTests` asserts the substituted paths, title, examples and security, proves comments reach operations, parameters and schemas, requires a summary on every operation, rejects developer notes in public text, and checks that Swagger UI loads anonymously.

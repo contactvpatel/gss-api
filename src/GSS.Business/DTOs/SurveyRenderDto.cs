@@ -18,6 +18,9 @@ public sealed record SurveyRenderDto
     /// <summary>One section at a time, with Back and Next; else every section at once.</summary>
     public bool ShowSectionsAsSteps { get; init; }
 
+    /// <summary>Every question shows its text beside its answer; else the text is above the answer.</summary>
+    public bool ShowQuestionsSideBySide { get; init; }
+
     /// <summary>The questions, in layout order.</summary>
     public IReadOnlyList<SurveyQuestionDto> Questions { get; init; } = [];
 

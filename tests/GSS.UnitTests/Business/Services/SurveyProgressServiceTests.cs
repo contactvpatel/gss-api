@@ -26,6 +26,8 @@ public class SurveyProgressServiceTests
     private readonly Mock<ISurveyFieldRuleRepository> _rules = new();
     private readonly Mock<ISurveyFieldRuleConditionRepository> _conditions = new();
     private readonly Mock<ISurveyFieldRuleActionRepository> _actions = new();
+    private readonly Mock<ISurveyFieldRuleBranchRepository> _branches = new();
+    private readonly Mock<ISurveyFieldRuleEffectRepository> _effects = new();
     private readonly Mock<ISurveyDesignRepository> _designs = new();
     private readonly SurveyProgressService _service;
 
@@ -43,6 +45,8 @@ public class SurveyProgressServiceTests
     private readonly List<SurveyFieldRule> _storedRules = [];
     private readonly List<SurveyFieldRuleCondition> _storedConditions = [];
     private readonly List<SurveyFieldRuleAction> _storedActions = [];
+    private readonly List<SurveyFieldRuleBranch> _storedBranches = [];
+    private readonly List<SurveyFieldRuleEffect> _storedEffects = [];
     private readonly List<SurveyQuestionInfo> _questions =
         [new() { QuestionId = 8, Name = "Colour", QuestionTypeName = "Text Box" }];
     private readonly List<QuestionOption> _options = [];
@@ -70,11 +74,17 @@ public class SurveyProgressServiceTests
             .ReturnsAsync(() => _storedConditions);
         _actions.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _storedActions);
+        _branches.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _storedBranches);
+        _effects.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _storedEffects);
         Mock<IUnitOfWork> unitOfWork = new();
         unitOfWork.SetupGet(u => u.HasActiveTransaction).Returns(true);
 
         _service = new SurveyProgressService(
-            _surveys.Object, _templates.Object, _rules.Object, _conditions.Object, _actions.Object, _designs.Object, unitOfWork.Object,
+            _surveys.Object, _templates.Object, _rules.Object, _conditions.Object, _actions.Object, _branches.Object, _effects.Object,
+            _designs.Object,
+            unitOfWork.Object,
             NullLogger<SurveyProgressService>.Instance);
     }
 
@@ -132,7 +142,7 @@ public class SurveyProgressServiceTests
     [InlineData("Single Checkbox")]
     [InlineData("Rating Options")]
     [InlineData("Rating Slider")]
-    [InlineData("Reorder Response Options")]
+    [InlineData("Ranking")]
     public async Task ChoiceQuestionWithoutResponses_Blocks(string type)
     {
         _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = type };
@@ -208,6 +218,70 @@ public class SurveyProgressServiceTests
             "Rule 'empty' has no condition.",
             "Rule 'empty' has no action.",
             "Rule 'stray' uses a question that is not on the survey.");
+    }
+
+    [Fact]
+    public async Task RuleWithOnlyABranch_HasAnAction()
+    {
+        _stored.Add(new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = 9, QuestionOrder = 2, SectionId = 200 });
+        AddRule(70, "jump");
+        AddCondition(70, 8);
+        AddBranch(70, "GoToSection", 200);
+
+        var step = await StepAsync("rules");
+
+        step.Status.Should().Be("complete");
+        step.Issues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RuleWithOnlyAnEffect_HasAnAction()
+    {
+        _stored.Add(new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = 9, QuestionOrder = 2 });
+        AddRule(70, "require");
+        AddCondition(70, 8);
+        AddEffect(70, "Require", 9);
+
+        var step = await StepAsync("rules");
+
+        step.Status.Should().Be("complete");
+        step.Issues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BrokenEffects_Block_NamingEachProblem()
+    {
+        _stored.Add(new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = 9, QuestionOrder = 2 });
+        _options.Add(new QuestionOption { QuestionId = 9, ResponseId = 6 });
+        AddRule(70, "gone");
+        AddCondition(70, 8);
+        AddEffect(70, "Disable", 99);
+        AddRule(71, "stale");
+        AddCondition(71, 8);
+        AddEffect(71, "SetValue", 9, responseId: 5);
+
+        await AssertBlockedAsync(
+            "rules",
+            "Rule 'gone' uses a question that is not on the survey.",
+            "Rule 'stale' uses a response that its question no longer offers.");
+    }
+
+    [Fact]
+    public async Task BrokenBranches_Block_NamingEachProblem()
+    {
+        // Question 8 has no section; question 9 (in section 200) was moved before it after the rule was saved.
+        _stored.Add(new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = 9, QuestionOrder = -1, SectionId = 200 });
+        AddRule(70, "gone");
+        AddCondition(70, 8);
+        AddBranch(70, "ShowSection", 300);
+        AddRule(71, "back");
+        AddCondition(71, 8);
+        AddBranch(71, "GoToSection", 200);
+
+        await AssertBlockedAsync(
+            "rules",
+            "Rule 'gone' uses a section that is not on the survey.",
+            "Rule 'back' goes to a section that does not come after its questions.");
     }
 
     [Fact]
@@ -365,6 +439,29 @@ public class SurveyProgressServiceTests
         (await _service.PublishAsync(SurveyId)).IsNotFound.Should().BeTrue();
         _survey.IsActive = true;
         (await _service.UnpublishAsync(SurveyId)).IsNotFound.Should().BeTrue();
+    }
+
+    private void AddEffect(int ruleId, string type, int questionId, int? responseId = null)
+    {
+        _storedEffects.Add(new SurveyFieldRuleEffect
+        {
+            SurveyFieldRuleEffectId = _storedEffects.Count + 1,
+            SurveyFieldRuleId = ruleId,
+            EffectType = type,
+            QuestionId = questionId,
+            ResponseId = responseId
+        });
+    }
+
+    private void AddBranch(int ruleId, string type, int? sectionId)
+    {
+        _storedBranches.Add(new SurveyFieldRuleBranch
+        {
+            SurveyFieldRuleBranchId = _storedBranches.Count + 1,
+            SurveyFieldRuleId = ruleId,
+            BranchType = type,
+            SectionId = sectionId
+        });
     }
 
     private async Task AssertBlockedAsync(string key, params string[] issues)

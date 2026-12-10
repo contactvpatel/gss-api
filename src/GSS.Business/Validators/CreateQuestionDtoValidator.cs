@@ -31,5 +31,9 @@ public class CreateQuestionDtoValidator : AbstractValidator<CreateQuestionDto>
         RuleFor(x => x.Translations)
             .SetValidator(new QuestionTranslationsValidator()!)
             .When(x => x.Translations != null);
+
+        RuleFor(x => x.Settings)
+            .SetValidator(new QuestionSettingsValidator()!)
+            .When(x => x.Settings != null);
     }
 }

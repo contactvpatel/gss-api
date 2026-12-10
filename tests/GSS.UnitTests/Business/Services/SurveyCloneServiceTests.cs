@@ -23,6 +23,8 @@ public class SurveyCloneServiceTests
     private readonly Mock<ISurveyFieldRuleRepository> _rules = new();
     private readonly Mock<ISurveyFieldRuleConditionRepository> _conditions = new();
     private readonly Mock<ISurveyFieldRuleActionRepository> _actions = new();
+    private readonly Mock<ISurveyFieldRuleBranchRepository> _branches = new();
+    private readonly Mock<ISurveyFieldRuleEffectRepository> _effects = new();
     private readonly Mock<ISurveyScheduleRepository> _schedules = new();
     private readonly Mock<ISurveyOwnerRepository> _owners = new();
     private readonly Mock<ISurveyEntityRepository> _coverage = new();
@@ -42,7 +44,8 @@ public class SurveyCloneServiceTests
         PrimaryLanguageId = 61,
         LanguageMetadata = "{\"gu\":{\"Name\":\"n\",\"Description\":\"d\"}}",
         AllowDeletedQuestionResponseInDataDump = true,
-        ShowSectionsAsSteps = true
+        ShowSectionsAsSteps = true,
+        ShowQuestionsSideBySide = true
     };
 
     private readonly List<SurveyTemplate> _storedTemplates = [];
@@ -50,6 +53,8 @@ public class SurveyCloneServiceTests
     private readonly List<SurveyFieldRule> _storedRules = [];
     private readonly List<SurveyFieldRuleCondition> _storedConditions = [];
     private readonly List<SurveyFieldRuleAction> _storedActions = [];
+    private readonly List<SurveyFieldRuleBranch> _storedBranches = [];
+    private readonly List<SurveyFieldRuleEffect> _storedEffects = [];
     private readonly List<SurveySchedule> _storedSchedules = [];
     private readonly List<SurveyOwner> _storedOwners = [];
     private readonly List<SurveyEntity> _storedCoverage = [];
@@ -61,6 +66,8 @@ public class SurveyCloneServiceTests
     private readonly List<SurveyFieldRule> _addedRules = [];
     private readonly List<SurveyFieldRuleCondition> _addedConditions = [];
     private readonly List<SurveyFieldRuleAction> _addedActions = [];
+    private readonly List<SurveyFieldRuleBranch> _addedBranches = [];
+    private readonly List<SurveyFieldRuleEffect> _addedEffects = [];
     private readonly List<SurveySchedule> _addedSchedules = [];
     private readonly List<SurveyOwner> _addedOwners = [];
     private readonly List<SurveyEntity> _addedCoverage = [];
@@ -95,6 +102,10 @@ public class SurveyCloneServiceTests
             .ReturnsAsync(() => _storedConditions);
         _actions.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _storedActions);
+        _branches.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _storedBranches);
+        _effects.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _storedEffects);
         _schedules.Setup(r => r.GetBySurveyAsync(SourceId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _storedSchedules);
         _owners.Setup(r => r.GetBySurveyAsync(SourceId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _storedOwners);
         _coverage.Setup(r => r.GetBySurveyAsync(SourceId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _storedCoverage);
@@ -104,6 +115,8 @@ public class SurveyCloneServiceTests
         CaptureAdds<ISurveyFieldRuleRepository, SurveyFieldRule>(_rules, _addedRules.AddRange);
         CaptureAdds<ISurveyFieldRuleConditionRepository, SurveyFieldRuleCondition>(_conditions, _addedConditions.AddRange);
         CaptureAdds<ISurveyFieldRuleActionRepository, SurveyFieldRuleAction>(_actions, _addedActions.AddRange);
+        CaptureAdds<ISurveyFieldRuleBranchRepository, SurveyFieldRuleBranch>(_branches, _addedBranches.AddRange);
+        CaptureAdds<ISurveyFieldRuleEffectRepository, SurveyFieldRuleEffect>(_effects, _addedEffects.AddRange);
         CaptureAdds<ISurveyScheduleRepository, SurveySchedule>(_schedules, _addedSchedules.AddRange);
         CaptureAdds<ISurveyOwnerRepository, SurveyOwner>(_owners, _addedOwners.AddRange);
         CaptureAdds<ISurveyEntityRepository, SurveyEntity>(_coverage, _addedCoverage.AddRange);
@@ -120,7 +133,7 @@ public class SurveyCloneServiceTests
 
         _service = new SurveyCloneService(
             _surveys.Object, _templates.Object, _validations.Object, _rules.Object, _conditions.Object, _actions.Object,
-            _schedules.Object, _owners.Object, _coverage.Object, _designs.Object, unitOfWork.Object,
+            _branches.Object, _effects.Object, _schedules.Object, _owners.Object, _coverage.Object, _designs.Object, unitOfWork.Object,
             NullLogger<SurveyCloneService>.Instance);
     }
 
@@ -170,6 +183,16 @@ public class SurveyCloneServiceTests
             ResponseValue = "yes"
         });
         _storedActions.Add(new SurveyFieldRuleAction { SurveyFieldRuleActionId = 51, SurveyFieldRuleId = 31, ActionId = 7, QuestionId = 101 });
+        _storedBranches.Add(new SurveyFieldRuleBranch { SurveyFieldRuleBranchId = 61, SurveyFieldRuleId = 32, BranchType = "GoToSection", SectionId = 9 });
+        _storedBranches.Add(new SurveyFieldRuleBranch
+        {
+            SurveyFieldRuleBranchId = 62,
+            SurveyFieldRuleId = 31,
+            BranchType = "EndSurvey",
+            EndingJson = """{"heading":"Done"}"""
+        });
+        _storedEffects.Add(new SurveyFieldRuleEffect { SurveyFieldRuleEffectId = 71, SurveyFieldRuleId = 31, EffectType = "SetValue", QuestionId = 101, ResponseId = 8 });
+        _storedEffects.Add(new SurveyFieldRuleEffect { SurveyFieldRuleEffectId = 72, SurveyFieldRuleId = 32, EffectType = "SetValue", QuestionId = 102, Value = "42" });
 
         await CloneAsync();
 
@@ -182,6 +205,12 @@ public class SurveyCloneServiceTests
             .Should().Be((rule.Id, 100, 5, 6, "yes"));
         var action = _addedActions.Should().ContainSingle().Subject;
         (action.SurveyFieldRuleId, action.ActionId, action.QuestionId).Should().Be((rule.Id, 7, 101));
+        _addedBranches.Select(b => (b.SurveyFieldRuleId, b.BranchType, b.SectionId, b.EndingJson)).Should().Equal(
+            (_addedRules[1].Id, "GoToSection", 9, null),
+            (rule.Id, "EndSurvey", null, """{"heading":"Done"}"""));
+        _addedEffects.Select(e => (e.SurveyFieldRuleId, e.EffectType, e.QuestionId, e.ResponseId, e.Value)).Should().Equal(
+            (rule.Id, "SetValue", 101, (int?)8, (string?)null),
+            (_addedRules[1].Id, "SetValue", 102, null, "42"));
     }
 
     [Fact]
@@ -227,6 +256,8 @@ public class SurveyCloneServiceTests
         _validations.VerifyNoOtherCalls();
         _conditions.VerifyNoOtherCalls();
         _actions.VerifyNoOtherCalls();
+        _branches.VerifyNoOtherCalls();
+        _effects.VerifyNoOtherCalls();
         _addedTemplates.Should().BeEmpty();
         _addedRules.Should().BeEmpty();
         _addedSchedules.Should().BeEmpty();

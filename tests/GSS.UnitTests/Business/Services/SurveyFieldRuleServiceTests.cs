@@ -19,6 +19,8 @@ public class SurveyFieldRuleServiceTests
     private const int Source = 8;
     private const int Target = 9;
     private const int NotOnSurvey = 99;
+    private const int SourceSection = 100;
+    private const int TargetSection = 200;
 
     private const int MatchAny = 32;
     private const int MatchAll = 33;
@@ -32,11 +34,16 @@ public class SurveyFieldRuleServiceTests
     private readonly Mock<ISurveyFieldRuleRepository> _rules = new();
     private readonly Mock<ISurveyFieldRuleConditionRepository> _conditions = new();
     private readonly Mock<ISurveyFieldRuleActionRepository> _actions = new();
+    private readonly Mock<ISurveyFieldRuleBranchRepository> _branches = new();
+    private readonly Mock<ISurveyFieldRuleEffectRepository> _effects = new();
+    private readonly Mock<ISectionRepository> _sections = new();
     private readonly SurveyFieldRuleService _service;
 
     private readonly List<SurveyFieldRule> _storedRules = [];
     private readonly List<SurveyFieldRuleCondition> _storedConditions = [];
     private readonly List<SurveyFieldRuleAction> _storedActions = [];
+    private readonly List<SurveyFieldRuleBranch> _storedBranches = [];
+    private readonly List<SurveyFieldRuleEffect> _storedEffects = [];
 
     /// <summary>Every repository write, in order.</summary>
     private readonly List<string> _writes = [];
@@ -56,9 +63,12 @@ public class SurveyFieldRuleServiceTests
         ]);
         _templates.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync(
         [
-            new SurveyTemplate { SurveyTemplateId = 1, SurveyId = SurveyId, QuestionId = Source },
-            new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = Target }
+            new SurveyTemplate { SurveyTemplateId = 1, SurveyId = SurveyId, QuestionId = Source, QuestionOrder = 1, SectionId = SourceSection },
+            new SurveyTemplate { SurveyTemplateId = 2, SurveyId = SurveyId, QuestionId = Target, QuestionOrder = 2, SectionId = TargetSection }
         ]);
+        _sections.Setup(r => r.FindByIdsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) =>
+                ids.Where(id => id == TargetSection).Select(id => new Section { SectionId = id, Name = "Follow-up" }).ToList());
         _templates.Setup(r => r.GetQuestionInfosAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => ids.Select(id => new SurveyQuestionInfo
             {
@@ -79,6 +89,18 @@ public class SurveyFieldRuleServiceTests
             .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _storedConditions.Where(c => ids.Contains(c.SurveyFieldRuleId)).ToList());
         _actions.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _storedActions.Where(a => ids.Contains(a.SurveyFieldRuleId)).ToList());
+        _branches.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _storedBranches.Where(b => ids.Contains(b.SurveyFieldRuleId)).ToList());
+        _branches.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<SurveyFieldRuleBranch>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _writes.Add("add branches")).Returns(Task.CompletedTask);
+        _branches.Setup(r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<SurveyFieldRuleBranch>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _writes.Add("delete branches")).Returns(Task.CompletedTask);
+        _effects.Setup(r => r.GetByRulesAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<int> ids, CancellationToken _) => _storedEffects.Where(e => ids.Contains(e.SurveyFieldRuleId)).ToList());
+        _effects.Setup(r => r.AddRangeAsync(It.IsAny<IReadOnlyList<SurveyFieldRuleEffect>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _writes.Add("add effects")).Returns(Task.CompletedTask);
+        _effects.Setup(r => r.DeleteRangeAsync(It.IsAny<IReadOnlyList<SurveyFieldRuleEffect>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _writes.Add("delete effects")).Returns(Task.CompletedTask);
 
         _rules.Setup(r => r.AddAsync(It.IsAny<SurveyFieldRule>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SurveyFieldRule rule, CancellationToken _) =>
@@ -108,7 +130,220 @@ public class SurveyFieldRuleServiceTests
 
         _service = new SurveyFieldRuleService(
             _surveys.Object, _templates.Object, _responses.Object, _rules.Object, _conditions.Object, _actions.Object,
-            unitOfWork.Object, NullLogger<SurveyFieldRuleService>.Instance);
+            _branches.Object, _effects.Object, _sections.Object, unitOfWork.Object, NullLogger<SurveyFieldRuleService>.Instance);
+    }
+
+    [Fact]
+    public async Task CreateAsync_BranchesOnly_WritesThem_AndReturnsSectionNamesAndEnding()
+    {
+        SurveyRuleEndingDto ending = new()
+        {
+            Heading = "Not eligible",
+            Message = "Thanks anyway.",
+            Translations = new Dictionary<string, SurveyThankYouTranslationDto> { ["gu"] = new() { Heading = "આભાર", Message = "" } }
+        };
+
+        var result = await _service.CreateAsync(SurveyId, Request(actions: []) with
+        {
+            Branches =
+            [
+                Branch("ShowSection", TargetSection),
+                Branch("EndSurvey", ending: ending)
+            ]
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("add rule", "add conditions", "add branches");
+        _branches.Verify(r => r.AddRangeAsync(
+            It.Is<IReadOnlyList<SurveyFieldRuleBranch>>(b => b.Count == 2 && b.All(x => x.SurveyFieldRuleId == 70)
+                && b[0].BranchType == "ShowSection" && b[0].SectionId == TargetSection && b[0].EndingJson == null
+                && b[1].BranchType == "EndSurvey" && b[1].SectionId == null && b[1].EndingJson!.Contains("આભાર")),
+            It.IsAny<CancellationToken>()), Times.Once);
+        result.Value.Actions.Should().BeEmpty();
+        result.Value.Branches.Should().HaveCount(2);
+        result.Value.Branches[0].SectionName.Should().Be("Follow-up");
+        result.Value.Branches[1].SectionName.Should().BeNull();
+        result.Value.Branches[1].Ending.Should().BeEquivalentTo(ending);
+    }
+
+    [Theory]
+    [InlineData("GoToSection", SourceSection, "Section 100 does not come after the rule's questions, so the rule cannot go to it.")]
+    [InlineData("HideSection", SourceSection, "Section 100 holds a question of the rule's conditions, so the rule cannot show or hide it.")]
+    [InlineData("ShowSection", 300, "Section 300 is not on the survey.")]
+    public async Task CreateAsync_BrokenBranch_FailsWithoutWriting(string type, int sectionId, string message)
+    {
+        var result = await _service.CreateAsync(SurveyId, Request() with { Branches = [Branch(type, sectionId)] });
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Be(message);
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_GoToALaterSection_IsAccepted()
+    {
+        var result = await _service.CreateAsync(SurveyId, Request() with { Branches = [Branch("GoToSection", TargetSection)] });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("add rule", "add conditions", "add actions", "add branches");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithoutBranches_KeepsTheStoredOnes()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredBranch(4, "GoToSection", TargetSection);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request(actions: []) with { Name = "renamed" });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("update rule");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NoActionLeft_Fails()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredBranch(4, "EndSurvey", null);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request(actions: []) with { Branches = [] });
+
+        // The validator answers this request first; the service also holds when the stored branches are the last action.
+        result.IsSuccess.Should().BeFalse();
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_EmptyBranches_RemovesTheStoredOnes()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredAction(2, Target, Show);
+        AddStoredBranch(4, "EndSurvey", null);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request() with { Branches = [] });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("delete branches", "update rule");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ConditionMovedAfterTheGoToSection_Fails()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredAction(2, Target, Show);
+        AddStoredBranch(4, "GoToSection", TargetSection);
+        _templates.Setup(r => r.GetQuestionOptionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new QuestionOption { QuestionId = Source, ResponseId = 1, Name = "Yes" }, new QuestionOption { QuestionId = Target, ResponseId = 2, Name = "No" }]);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request(actions: []) with
+        {
+            Conditions = [Condition(Target, Equal, responseId: 2)]
+        });
+
+        result.ErrorMessage.Should().Be("Section 200 does not come after the rule's questions, so the rule cannot go to it.");
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_EffectsOnly_WritesThem_AndReturnsNames()
+    {
+        _templates.Setup(r => r.GetQuestionOptionsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new QuestionOption { QuestionId = Source, ResponseId = 1, Name = "Yes" }, new QuestionOption { QuestionId = Target, ResponseId = 2, Name = "No" }]);
+        _responses.Setup(r => r.FindByIdsAsync(It.IsAny<IReadOnlyList<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Response { ResponseId = 1, Name = "Yes" }, new Response { ResponseId = 2, Name = "No" }]);
+
+        var result = await _service.CreateAsync(SurveyId, Request(actions: []) with
+        {
+            Effects = [Effect("Require", Target), Effect("SetValue", Target, responseId: 2)]
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("add rule", "add conditions", "add effects");
+        _effects.Verify(r => r.AddRangeAsync(
+            It.Is<IReadOnlyList<SurveyFieldRuleEffect>>(e => e.Count == 2 && e.All(x => x.SurveyFieldRuleId == 70 && x.QuestionId == Target)
+                && e[0].EffectType == "Require" && e[0].ResponseId == null && e[1].EffectType == "SetValue" && e[1].ResponseId == 2),
+            It.IsAny<CancellationToken>()), Times.Once);
+        result.Value!.Effects.Should().HaveCount(2);
+        result.Value.Effects[0].QuestionName.Should().Be("question 9");
+        result.Value.Effects[0].ResponseName.Should().BeNull();
+        result.Value.Effects[1].ResponseName.Should().Be("No");
+    }
+
+    [Fact]
+    public async Task CreateAsync_SetValueOffTheQuestionsResponses_FailsWithoutWriting()
+    {
+        var result = await _service.CreateAsync(SurveyId, Request() with { Effects = [Effect("SetValue", Target, responseId: 1)] });
+
+        result.ErrorMessage.Should().Be("Question 9 needs one of its responses.");
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithoutEffects_KeepsTheStoredOnes()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredEffect(5, "Disable", Target);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request(actions: []) with { Name = "renamed" });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("update rule");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_EmptyEffects_RemovesTheStoredOnes()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredAction(2, Target, Show);
+        AddStoredEffect(5, "Require", Target);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request() with { Effects = [] });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        _writes.Should().Equal("delete effects", "update rule");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RemovingTheLastEffect_Fails()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredEffect(5, "Require", Target);
+
+        var result = await _service.UpdateAsync(SurveyId, 70, Request(actions: []) with { Effects = [] });
+
+        result.ErrorMessage.Should().Be("At least one action is required.");
+        _writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesEffectsToo()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredEffect(5, "Enable", Target);
+
+        (await _service.DeleteAsync(SurveyId, 70)).IsSuccess.Should().BeTrue();
+
+        _writes.Should().Equal("delete conditions", "delete effects", "delete rule");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesBranchesToo()
+    {
+        AddStoredRule();
+        AddStoredCondition(1, Source, Equal, responseId: 1);
+        AddStoredBranch(4, "EndSurvey", null);
+
+        (await _service.DeleteAsync(SurveyId, 70)).IsSuccess.Should().BeTrue();
+
+        _writes.Should().Equal("delete conditions", "delete branches", "delete rule");
     }
 
     [Fact]
@@ -489,6 +724,38 @@ public class SurveyFieldRuleServiceTests
             QuestionId = questionId,
             ComparisonOperatorId = operatorId,
             ResponseId = responseId
+        });
+    }
+
+    private static SurveyFieldRuleBranchInputDto Branch(string type, int? sectionId = null, SurveyRuleEndingDto? ending = null)
+    {
+        return new SurveyFieldRuleBranchInputDto { Type = type, SectionId = sectionId, Ending = ending };
+    }
+
+    private static SurveyFieldRuleEffectInputDto Effect(string type, int questionId, int? responseId = null, string? value = null)
+    {
+        return new SurveyFieldRuleEffectInputDto { Type = type, QuestionId = questionId, ResponseId = responseId, Value = value };
+    }
+
+    private void AddStoredEffect(int id, string type, int questionId)
+    {
+        _storedEffects.Add(new SurveyFieldRuleEffect
+        {
+            SurveyFieldRuleEffectId = id,
+            SurveyFieldRuleId = 70,
+            EffectType = type,
+            QuestionId = questionId
+        });
+    }
+
+    private void AddStoredBranch(int id, string type, int? sectionId)
+    {
+        _storedBranches.Add(new SurveyFieldRuleBranch
+        {
+            SurveyFieldRuleBranchId = id,
+            SurveyFieldRuleId = 70,
+            BranchType = type,
+            SectionId = sectionId
         });
     }
 

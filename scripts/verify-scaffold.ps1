@@ -98,7 +98,30 @@ $allowedSqlArtifacts = @(
     # Survey design history: one row per Design step save.
     'src/GSS.Infrastructure/DbUp/Migrations/20261130-090000-GSS-013-Survey-Design-Versions.sql',
     # Legacy survey entry: survey launches and the completion outbox.
-    'src/GSS.Infrastructure/DbUp/Migrations/20261130-120000-GSS-014-Survey-Launch-And-Completion-Outbox.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261130-120000-GSS-014-Survey-Launch-And-Completion-Outbox.sql',
+    # Survey layout column: each question's text beside its answer.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261206-140000-GSS-015-Survey-ShowQuestionsSideBySide.sql',
+    # Options of a question's type (decimal places, currency, consent terms).
+    'src/GSS.Infrastructure/DbUp/Migrations/20261206-150000-GSS-016-Question-Settings.sql',
+    # Report text of Signature answers.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261206-150100-GSS-017-Report-Values-For-New-Question-Types.sql',
+    # The formatted question types, in every environment.
+    'src/GSS.Infrastructure/DbUp/Seeds/Development/20261206-150200-GSS-018-Question-Types.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/QA/20261206-150200-GSS-018-Question-Types.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/UAT/20261206-150200-GSS-018-Question-Types.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/Production/20261206-150200-GSS-018-Question-Types.sql',
+    # The Ranking question type: report counts by its name, and its type row in every environment.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261207-100000-GSS-019-Ranking-Question-Type.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/Development/20261207-100100-GSS-020-Ranking-Question-Type.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/QA/20261207-100100-GSS-020-Ranking-Question-Type.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/UAT/20261207-100100-GSS-020-Ranking-Question-Type.sql',
+    'src/GSS.Infrastructure/DbUp/Seeds/Production/20261207-100100-GSS-020-Ranking-Question-Type.sql',
+    # Field rule branches: show or hide a section, go to a section, end the survey.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261207-120000-GSS-021-SurveyFieldRule-Branches.sql',
+    # Field rule effects: require, enable, disable or set the answer of a question.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261207-140000-GSS-022-SurveyFieldRule-Effects.sql',
+    # Survey response exports prepared in the background.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261208-100000-GSS-023-Survey-Response-Export.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts

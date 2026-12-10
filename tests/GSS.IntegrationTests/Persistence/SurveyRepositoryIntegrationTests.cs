@@ -45,6 +45,7 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         survey.LanguageMetadata = """{"gu":{"Name":"નિયમ"}}""";
         survey.AllowDeletedQuestionResponseInDataDump = true;
         survey.ShowSectionsAsSteps = true;
+        survey.ShowQuestionsSideBySide = true;
 
         await seed.Repository.AddAsync(survey);
 
@@ -55,12 +56,14 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
         stored.Name = "Renamed";
         stored.AllowDeletedQuestionResponseInDataDump = false;
         stored.ShowSectionsAsSteps = false;
+        stored.ShowQuestionsSideBySide = false;
         (await seed.Repository.UpdateAsync(stored)).Should().BeTrue();
 
         var updated = (await seed.Repository.GetByIdAsync(survey.SurveyId))!;
         updated.Name.Should().Be("Renamed");
         updated.AllowDeletedQuestionResponseInDataDump.Should().BeFalse();
         updated.ShowSectionsAsSteps.Should().BeFalse();
+        updated.ShowQuestionsSideBySide.Should().BeFalse();
     }
 
     [Fact]
@@ -76,7 +79,9 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
             VALUES (N'Legacy', N'd', {seed.SubTypeA}, {DepartmentA}, {seed.AssignmentCode}, 62, 0, 0, 1, 1);
             SELECT CAST(SCOPE_IDENTITY() AS int)");
 
-        (await seed.Repository.GetByIdAsync(id))!.ShowSectionsAsSteps.Should().BeFalse();
+        var legacy = (await seed.Repository.GetByIdAsync(id))!;
+        legacy.ShowSectionsAsSteps.Should().BeFalse();
+        legacy.ShowQuestionsSideBySide.Should().BeFalse();
     }
 
     [Theory]
@@ -436,6 +441,59 @@ public class SurveyRepositoryIntegrationTests(TestDatabaseFixture fixture, WebAp
             (expression, asking.Id, "Asking", DepartmentA, true));
         (await sections.GetSurveyUsagesAsync([])).Should().BeEmpty();
         (await expressions.GetSurveyUsagesAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteGuards_CountOnlyQuestionsOnLiveSurveys()
+    {
+        var seed = await ArrangeAsync();
+        Survey live = NewSurvey(seed, "Live", DepartmentA);
+        Survey gone = NewSurvey(seed, "Gone", DepartmentA);
+        await seed.Repository.AddRangeAsync([live, gone]);
+        int onLive = await InsertQuestionAsync("on live", DepartmentA);
+        int onGone = await InsertQuestionAsync("on gone", DepartmentA);
+        int takenOff = await InsertQuestionAsync("taken off", DepartmentA);
+        int liveSection = await InsertSectionAsync("Live section");
+        int goneSection = await InsertSectionAsync("Gone section");
+        int liveExpression = await InsertRegularExpressionAsync("Live digits");
+        int goneExpression = await InsertRegularExpressionAsync("Gone digits");
+        int takenOffExpression = await InsertRegularExpressionAsync("Taken off digits");
+
+        int onLiveTemplate = await InsertTemplateAsync(live.Id, onLive, isDeleted: false);
+        await PlaceInSectionAsync(onLiveTemplate, liveSection);
+        await InsertValidationAsync(onLiveTemplate, liveExpression, isDeleted: false);
+
+        // Deleting a survey leaves its rows active: they hold nothing any more.
+        int onGoneTemplate = await InsertTemplateAsync(gone.Id, onGone, isDeleted: false);
+        await PlaceInSectionAsync(onGoneTemplate, goneSection);
+        await InsertValidationAsync(onGoneTemplate, goneExpression, isDeleted: false);
+        await seed.Repository.DeleteAsync(gone);
+
+        // A validation row left active on a question taken off a live survey.
+        int takenOffTemplate = await InsertTemplateAsync(live.Id, takenOff, isDeleted: true);
+        await InsertValidationAsync(takenOffTemplate, takenOffExpression, isDeleted: false);
+
+        var questions = fixture.CreateRepository<QuestionRepository>();
+        var sections = fixture.CreateRepository<SectionRepository>();
+        var expressions = fixture.CreateRepository<RegularExpressionRepository>();
+
+        (await questions.FindIdsWithActiveSurveyTemplatesAsync([onLive, onGone, takenOff])).Should().Equal(onLive);
+        (await sections.FindIdsWithActiveSurveyTemplatesAsync([liveSection, goneSection])).Should().Equal(liveSection);
+        (await expressions.FindIdsInUseAsync([liveExpression, goneExpression, takenOffExpression])).Should().Equal(liveExpression);
+    }
+
+    [Fact]
+    public async Task QuestionLock_FindsOnlyAnActiveQuestion()
+    {
+        await ArrangeAsync();
+        int active = await InsertQuestionAsync("active", DepartmentA);
+        int deleted = await InsertQuestionAsync("deleted", DepartmentA);
+        await ScalarAsync<int>($"UPDATE [dbo].[Question] SET [IsDeleted] = 1 WHERE [QuestionId] = {deleted}; SELECT @@ROWCOUNT");
+        var questions = fixture.CreateRepository<QuestionRepository>();
+
+        (await questions.LockAsync(active)).Should().BeTrue();
+        (await questions.LockAsync(deleted)).Should().BeFalse();
+        (await questions.LockAsync(int.MaxValue)).Should().BeFalse();
     }
 
     [Fact]

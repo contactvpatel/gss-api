@@ -202,7 +202,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
     [InlineData("none")]
     public async Task Logout_WithoutAValidatedToken_Returns401(string scenario)
     {
-        // Logout only runs after the bearer token has been authenticated.
+        // Anonymous, so the cookie is still deleted; only a token the handler validated is revoked.
         string? token = scenario switch
         {
             "rejected" => FakeSsoV2Service.RejectedToken,
@@ -215,7 +215,7 @@ public class AuthenticationIntegrationTests(WebAppFactory factory) : ApiIntegrat
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         var body = await response.Content.ReadFromJsonAsync<Response<object>>();
-        body!.Message.Should().Be("Authentication failed");
+        body!.Message.Should().Be("Logout failed");
     }
 
     [Fact]

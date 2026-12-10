@@ -11,6 +11,18 @@ public static class SurveyAnonymity
 
     /// <summary>The respondent chooses.</summary>
     public const string Optional = "Optional";
+
+    /// <summary>The anonymity named by a survey's anonymity code (its name in the code table); <see cref="No"/> for
+    /// any other name.</summary>
+    public static string FromCodeName(string? name)
+    {
+        return name?.Trim() switch
+        {
+            var n when string.Equals(n, Yes, StringComparison.OrdinalIgnoreCase) => Yes,
+            var n when string.Equals(n, Optional, StringComparison.OrdinalIgnoreCase) => Optional,
+            _ => No
+        };
+    }
 }
 
 /// <summary>Values of <see cref="DTOs.SurveyLaunchSavedDto.Completion"/>.</summary>

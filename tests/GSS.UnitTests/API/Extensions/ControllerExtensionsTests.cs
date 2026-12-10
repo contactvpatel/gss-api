@@ -65,7 +65,7 @@ public class ControllerExtensionsTests
         using ServiceProvider provider = BuildProvider();
         using IServiceScope scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetService<IValidator<SsoRenewTokenRequest>>().Should().NotBeNull();
+        scope.ServiceProvider.GetService<IValidator<SaveSurveyThemeDto>>().Should().NotBeNull();
         scope.ServiceProvider.GetService<IValidator<PaginationQuery>>().Should().NotBeNull();
     }
 }

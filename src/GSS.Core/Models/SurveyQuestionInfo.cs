@@ -23,4 +23,7 @@ public sealed class SurveyQuestionInfo
 
     /// <summary>The question's translations as stored (legacy JSON); null when none.</summary>
     public string? LanguageMetadata { get; init; }
+
+    /// <summary>Options of the question's type as stored (JSON); null when none.</summary>
+    public string? Settings { get; init; }
 }
