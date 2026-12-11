@@ -258,6 +258,41 @@ public class ShareLinkPublicFlowTests(WebAppFactory factory) : ApiIntegrationTes
         _captcha.Tokens.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("GET", "/api/v1/share-links/short")]
+    [InlineData("GET", "/api/v1/share-links/AAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("POST", "/api/v1/share-links/short/public-launches")]
+    [InlineData("POST", "/api/v1/share-links/short/launches")]
+    [InlineData("GET", "/api/v1/share-links/short/anything/else")]
+    public async Task MalformedToken_FromAnAnonymousCaller_Is404_NotA401(string method, string url)
+    {
+        using var host = CreatePublicHost();
+        using var client = AnonymousClient(host);
+
+        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url)
+        {
+            Content = method == "POST" ? JsonContent.Create(new OpenPublicShareLinkDto { CaptchaToken = GoodCaptcha }) : null
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        string body = await response.Content.ReadAsStringAsync();
+        body.Should().Contain("\"succeeded\":false").And.Contain("Share link not found").And.NotContain("short");
+        _captcha.Tokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CatchAll_DoesNotShadowTheRealRoutes()
+    {
+        using var host = CreatePublicHost();
+        using var client = AnonymousClient(host);
+
+        // A well-formed but unknown token reaches the real action (its own 404), and a PUT to a launch key is not the catch-all's.
+        using var info = await client.GetAsync("/api/v1/share-links/AAAAAAAAAAAAAAAAAAAAAA");
+        info.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var save = await client.PutAsJsonAsync("/api/v1/share-links/public-launches/not-a-launch/response", new { });
+        save.StatusCode.Should().NotBe(HttpStatusCode.MethodNotAllowed);
+    }
+
     private WebApplicationFactory<GSS.Api.Program> CreatePublicHost(Dictionary<string, string?>? settings = null)
     {
         Dictionary<string, string?> overrides = new(settings ?? []) { ["ShareLinks:UiBaseUrl"] = UiBaseUrl };

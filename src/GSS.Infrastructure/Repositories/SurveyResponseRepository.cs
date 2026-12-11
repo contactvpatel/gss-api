@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Dapper;
+using GSS.Core.Exceptions;
 using GSS.Core.Interfaces;
 using GSS.Core.Models;
 using GSS.Infrastructure.Helpers;
@@ -116,9 +117,24 @@ JOIN OPENJSON(@Json) WITH ([SurveyResponseAnswerId] int, [ResponseId] int, [Valu
                 cancellationToken: cancellationToken)),
             "The survey response lock").ConfigureAwait(false);
 
-        if (result < 0)
+        EnsureLockGranted(result);
+    }
+
+    /// <summary>
+    /// Reads sp_getapplock's result. A wait that ran out (-1) is a busy database, not a bug: it surfaces as a database
+    /// timeout (503), like the other waits that run out. Any other refusal is unexpected.
+    /// </summary>
+    public static void EnsureLockGranted(int result)
+    {
+        switch (result)
         {
-            throw new InvalidOperationException($"sp_getapplock refused the survey response lock with result {result}.");
+            case >= 0:
+                return;
+            case -1:
+                throw new DatabaseException(
+                    DatabaseFailure.Timeout, "Timed out waiting for the survey response lock; another save of the same answers is still running.");
+            default:
+                throw new InvalidOperationException($"sp_getapplock refused the survey response lock with result {result}.");
         }
     }
 

@@ -44,6 +44,18 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
     private const string LaunchEntityName = "Survey launch";
 
     /// <summary>
+    /// Any anonymous GET or POST under share-links that no other route took, a malformed token above all. Without it
+    /// the fallback authentication policy would answer such a caller 401 and so tell a probe nothing about the token
+    /// shape; this answers the same 404 as an unknown link. Constrained and literal routes outrank a catch-all, so it
+    /// shadows no real route.
+    /// </summary>
+    [HttpGet("{**rest}")]
+    [HttpPost("{**rest}")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [EnableRateLimiting(OpenPolicy)]
+    public ActionResult<Response<object>> NoSuchRoute() => NotFoundResponse<object>(NotFoundMessage);
+
+    /// <summary>
     /// Shows what a share link opens before answering: the survey's name, who may answer and whether new answers are
     /// taken now.
     /// </summary>
