@@ -45,6 +45,9 @@ public partial class SurveyLaunchService(
 
     private const string UnpublishedMessage = "This survey is no longer published, so answers can't be saved.";
 
+    private const string AlreadySubmittedMessage =
+        "These answers were already submitted. Open the link again to send another response.";
+
     private static readonly HashSet<string> TypedAnswerTypes =
         ["Text Box", "Text Area (Multiline Text Box)", "Date", "Time", "Rating Star", "Single Checkbox", "Multiple CheckBox", QuestionTypeNames.Ranking];
 
@@ -107,6 +110,14 @@ public partial class SurveyLaunchService(
             return Result<SurveyLaunchSavedDto>.Conflict(UnpublishedMessage);
         }
 
+        // A public launch accepts one save; the consume inside the transaction is the guard, this only answers early
+        // (after the link and publish checks, which come first).
+        bool isPublic = launch.Source == SurveyLaunchSources.PublicLink;
+        if (isPublic && launch.ConsumedAt is not null)
+        {
+            return Result<SurveyLaunchSavedDto>.Conflict(AlreadySubmittedMessage);
+        }
+
         var render = await renderService.GetAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
         if (!render.IsSuccess)
         {
@@ -130,11 +141,14 @@ public partial class SurveyLaunchService(
             LogNoCallback(launch.ApplicationId);
         }
 
-        // A signed-in link keeps one response per person across all the survey's signed-in links (revoked ones too).
+        // A signed-in link keeps one response per person across all the survey's signed-in links (revoked and deleted
+        // ones too).
         IReadOnlyList<Guid> personLinks = launch.Source == SurveyLaunchSources.SsoLink
             ? await linkRepository.GetSsoApplicationIdsAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false)
             : [];
         var lookup = Lookup(launch);
+        // A public response names no one: CreatedBy 0 (read as unknown) and no person, whatever the launch says.
+        int author = isPublic ? 0 : launch.UserId;
         int? outboxId = null;
         var saved = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -146,16 +160,29 @@ public partial class SurveyLaunchService(
                 existing = await responseRepository.FindLinkResponseAsync(launch.SurveyId, personLinks, launch.UserId, ct)
                     .ConfigureAwait(false);
             }
+            else if (isPublic)
+            {
+                // Always a new response, never looked up, so no response lock: the lock of a launch without an event
+                // is one per survey, and would queue a whole crowd answering one QR code behind it.
+                existing = null;
+            }
             else
             {
                 await responseRepository.LockAsync(lookup, ct).ConfigureAwait(false);
                 existing = await FindExistingAsync(lookup, ct).ConfigureAwait(false);
             }
 
+            // A capped link counts under its own lock (public saves too), before the launch is used up.
             if (existing is null && link is not null
                 && await RefuseNewResponseAsync(link, now, ct).ConfigureAwait(false) is { } refusal)
             {
                 return Result<SurveyLaunchSavedDto>.Conflict(refusal);
+            }
+
+            // One response per public launch: the first save to mark it wins, and a rollback leaves it unused.
+            if (isPublic && !await launchRepository.TryConsumeAsync(launch.LaunchKey, now, ct).ConfigureAwait(false))
+            {
+                return Result<SurveyLaunchSavedDto>.Conflict(AlreadySubmittedMessage);
             }
 
             bool created = existing is null;
@@ -174,12 +201,12 @@ public partial class SurveyLaunchService(
                     PositionId = launch.PositionId,
                     SurveyOccurrenceId = launch.SurveyOccurrenceId,
                     ApplicationId = launch.ApplicationId,
-                    PersonId = anonymous ? null : launch.PersonId,
+                    PersonId = anonymous || isPublic ? null : launch.PersonId,
                     PersonEntityId = launch.PersonEntityId,
                     Created = now,
-                    CreatedBy = launch.UserId,
+                    CreatedBy = author,
                     LastUpdated = now,
-                    LastUpdatedBy = launch.UserId
+                    LastUpdatedBy = author
                 }, ct).ConfigureAwait(false);
                 answers.AddRange(dto.Answers.Select(a => ToRecord(response.SurveyResponseId, a, 0)));
             }
@@ -196,7 +223,7 @@ public partial class SurveyLaunchService(
                 answers.AddRange(dto.Answers.Select(a => ToRecord(response.SurveyResponseId, a, current.GetValueOrDefault(a.QuestionId))));
             }
 
-            await responseRepository.SaveAnswersAsync(answers, launch.UserId, now, ct).ConfigureAwait(false);
+            await responseRepository.SaveAnswersAsync(answers, author, now, ct).ConfigureAwait(false);
 
             if (tellHost)
             {
@@ -335,8 +362,9 @@ public partial class SurveyLaunchService(
     }
 
     /// <summary>
-    /// Why the link takes no new response now, or null when it does. A capped link counts under its own lock, so two
-    /// people's first saves cannot both take its last place.
+    /// Why the link takes no new response now, or null when it does. A capped link counts under its own lock
+    /// (<c>share-link-cap:{linkId}</c>), so two first saves cannot both take its last place; an uncapped link takes no
+    /// lock at all.
     /// </summary>
     private async Task<string?> RefuseNewResponseAsync(SurveyShareLink link, DateTime nowUtc, CancellationToken cancellationToken)
     {

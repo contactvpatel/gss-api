@@ -14,8 +14,9 @@ public interface ISurveyLaunchRepository
     Task<SurveyLaunchRecord?> GetActiveAsync(Guid launchKey, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Marks the launch used at <paramref name="nowUtc"/> if it was not yet; true for exactly one caller, however many race
-    /// (a public launch accepts one response).
+    /// Marks a public launch used at <paramref name="nowUtc"/> if it was not yet and has not run out; true for exactly
+    /// one caller, however many race (a public launch accepts one response). Always false for a launch of another
+    /// source, an expired one or an unknown key.
     /// </summary>
     Task<bool> TryConsumeAsync(Guid launchKey, DateTime nowUtc, CancellationToken cancellationToken = default);
 

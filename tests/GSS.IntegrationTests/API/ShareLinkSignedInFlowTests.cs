@@ -364,6 +364,21 @@ public class ShareLinkSignedInFlowTests(WebAppFactory factory) : ApiIntegrationT
             Guid launchKey, int personId, int designAssetId, CancellationToken cancellationToken = default) =>
             Count<DesignAssetFileDto>();
 
+        public Task<Result<ShareLinkLaunchDto>> OpenPublicAsync(
+            string token, string captchaToken, string? clientIp, CancellationToken cancellationToken = default) =>
+            Count<ShareLinkLaunchDto>();
+
+        public Task<Result<SurveyLaunchFormDto>> GetPublicFormAsync(Guid launchKey, CancellationToken cancellationToken = default) =>
+            Count<SurveyLaunchFormDto>();
+
+        public Task<Result<SurveyLaunchSavedDto>> SavePublicResponseAsync(
+            Guid launchKey, SaveSurveyLaunchResponseDto dto, CancellationToken cancellationToken = default) =>
+            Count<SurveyLaunchSavedDto>();
+
+        public Task<Result<DesignAssetFileDto>> GetPublicAssetAsync(
+            Guid launchKey, int designAssetId, CancellationToken cancellationToken = default) =>
+            Count<DesignAssetFileDto>();
+
         private Task<Result<T>> Count<T>()
         {
             Interlocked.Increment(ref _calls);

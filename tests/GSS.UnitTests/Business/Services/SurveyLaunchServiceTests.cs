@@ -397,4 +397,201 @@ public class SurveyLaunchServiceTests
         _links.VerifyNoOtherCalls();
         (_added!.EventId, _added.CreatedBy).Should().Be(((int?)55, 11));
     }
+
+    // ---- public saves ----
+
+    private static readonly Guid PublicApp = Guid.Parse("0E6D1C70-1D7B-4B8E-A0C4-6F6A3F7B0003");
+    private static readonly SurveyLaunchAccess Public = new(SurveyLaunchSources.PublicLink);
+
+    private bool _consumable = true;
+
+    private void PublicLaunch(int? cap = null)
+    {
+        _launch = new SurveyLaunchRecord
+        {
+            SurveyLaunchId = 4,
+            LaunchKey = LaunchKey,
+            Source = SurveyLaunchSources.PublicLink,
+            SurveyId = SurveyId,
+            ApplicationId = PublicApp,
+            UserId = 0,
+            Mode = SurveyLaunchModes.Respond,
+            Created = Now.AddMinutes(-5),
+            ExpiresAt = Now.AddMinutes(25)
+        };
+        _link = new SurveyShareLink
+        {
+            SurveyShareLinkId = 9,
+            SurveyId = SurveyId,
+            ApplicationId = PublicApp,
+            AccessMode = ShareLinkAccessModes.Public,
+            MaxResponses = cap,
+            IsActive = true
+        };
+        _links.Setup(r => r.GetByApplicationIdAsync(PublicApp, It.IsAny<CancellationToken>())).ReturnsAsync(() => _link);
+        _launches.Setup(r => r.TryConsumeAsync(LaunchKey, Now, It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("consume"))
+            .ReturnsAsync(() => _consumable);
+    }
+
+    private void PublicLinkHasResponses(int count) =>
+        _responses.Setup(r => r.CountByApplicationIdsAsync(
+                SurveyId, It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { PublicApp })), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("count"))
+            .ReturnsAsync(new Dictionary<Guid, int> { [PublicApp] = count });
+
+    private void VerifyNothingSaved()
+    {
+        _responses.Verify(r => r.AddAsync(It.IsAny<SurveyResponseRecord>(), It.IsAny<CancellationToken>()), Times.Never);
+        _responses.Verify(r => r.SaveAnswersAsync(
+            It.IsAny<IReadOnlyList<SurveyResponseAnswerRecord>>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// No response lock: a public save never looks a response up, and the per-survey lock a launch without an event
+    /// would take is the same for every save of the survey, queueing a whole crowd behind one lock.
+    /// </summary>
+    [Fact]
+    public async Task PublicSave_Uncapped_TakesNoLock_ConsumesTheLaunch_AndInsertsAnUnnamedResponse_InOneTransaction()
+    {
+        PublicLaunch();
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsSuccess.Should().BeTrue();
+        (result.Value.SurveyResponseId, result.Value.Created, result.Value.Completion).Should().Be((77, true, SurveyCompletionStates.None));
+        _calls.Should().Equal("begin", "consume", "insert", "commit");
+        _locks.Should().BeEmpty();
+        _responses.Verify(r => r.LockAsync(It.IsAny<SurveyResponseLookup>(), It.IsAny<CancellationToken>()), Times.Never);
+        _responses.Verify(r => r.LockResourceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _responses.Verify(r => r.FindAsync(It.IsAny<SurveyResponseLookup>(), It.IsAny<CancellationToken>()), Times.Never);
+        _responses.Verify(r => r.FindLinkResponseAsync(
+            It.IsAny<int>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        _responses.Verify(r => r.CountByApplicationIdsAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _added!.ApplicationId.Should().Be(PublicApp);
+        (_added.CreatedBy, _added.LastUpdatedBy, _added.PersonId).Should().Be((0, 0, (int?)null));
+        (_added.EventId, _added.SurveyOccurrenceId, _added.GeoLevelId, _added.EntityId, _added.DepartmentId, _added.RoleId, _added.PositionId, _added.PersonEntityId)
+            .Should().Be(((int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null));
+        _responses.Verify(r => r.SaveAnswersAsync(It.IsAny<IReadOnlyList<SurveyResponseAnswerRecord>>(), 0, Now, It.IsAny<CancellationToken>()), Times.Once);
+        VerifyNoHostCallback();
+    }
+
+    [Fact]
+    public async Task PublicSave_LaunchAlreadyUsed_Conflict_AndNothingIsWritten()
+    {
+        PublicLaunch();
+        _consumable = false;
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Contain("already");
+        _calls.Should().Equal("begin", "consume", "rollback");
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task PublicSave_LaunchMarkedUsed_Conflict_BeforeAnyTransaction()
+    {
+        PublicLaunch();
+        _launch.ConsumedAt = Now.AddMinutes(-1);
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsConflict.Should().BeTrue();
+        _calls.Should().BeEmpty();
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task PublicSave_CappedLink_CountsUnderTheLinksLock_BeforeConsuming()
+    {
+        PublicLaunch(cap: 5);
+        PublicLinkHasResponses(4);
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsSuccess.Should().BeTrue();
+        _locks.Should().Equal("share-link-cap:9");
+        _calls.Should().Equal("begin", "lock", "count", "consume", "insert", "commit");
+    }
+
+    [Fact]
+    public async Task PublicSave_CappedLinkFull_Conflict_AndTheLaunchStaysUnused()
+    {
+        PublicLaunch(cap: 5);
+        PublicLinkHasResponses(5);
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsConflict.Should().BeTrue();
+        _calls.Should().Equal("begin", "lock", "count", "rollback");
+        VerifyNothingSaved();
+    }
+
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("notyet")]
+    public async Task PublicSave_LinkNoLongerOpen_Conflict_AndTheLaunchStaysUnused(string why)
+    {
+        PublicLaunch();
+        if (why == "closed")
+        {
+            _link!.ClosesAt = Now;
+        }
+        else
+        {
+            _link!.OpensAt = Now.AddMinutes(1);
+        }
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsConflict.Should().BeTrue();
+        _calls.Should().Equal("begin", "rollback");
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task PublicSave_LinkRevokedOrDeleted_NotFound_AndSurveyUnpublished_Conflict()
+    {
+        PublicLaunch();
+        _link!.IsActive = false;
+        (await _service.SaveResponseAsync(Public, LaunchKey, Answers())).IsNotFound.Should().BeTrue();
+
+        _link = null;
+        (await _service.SaveResponseAsync(Public, LaunchKey, Answers())).IsNotFound.Should().BeTrue();
+
+        PublicLaunch();
+        _published = false;
+        (await _service.SaveResponseAsync(Public, LaunchKey, Answers())).IsConflict.Should().BeTrue();
+        _calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublicAndSignedInLaunches_AreServedOnlyByTheirOwnRoutes()
+    {
+        PublicLaunch();
+        (await _service.SaveResponseAsync(SignedIn, LaunchKey, Answers())).IsNotFound.Should().BeTrue();
+        (await _service.GetFormAsync(SignedIn, LaunchKey)).IsNotFound.Should().BeTrue();
+        (await _service.GetAssetAsync(SignedIn, LaunchKey, 5)).IsNotFound.Should().BeTrue();
+
+        _launch = SignedInLaunch(SecondLink);
+        _link = SsoLink(SecondLink);
+        (await _service.SaveResponseAsync(Public, LaunchKey, Answers())).IsNotFound.Should().BeTrue();
+        (await _service.GetFormAsync(Public, LaunchKey)).IsNotFound.Should().BeTrue();
+        (await _service.GetAssetAsync(Public, LaunchKey, 5)).IsNotFound.Should().BeTrue();
+        _calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublicForm_ShowsNoResponse()
+    {
+        PublicLaunch();
+
+        var form = await _service.GetFormAsync(Public, LaunchKey);
+
+        form.IsSuccess.Should().BeTrue();
+        (form.Value.SurveyResponseId, form.Value.Answers.Count).Should().Be(((int?)null, 0));
+        _responses.Verify(r => r.FindAsync(It.IsAny<SurveyResponseLookup>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

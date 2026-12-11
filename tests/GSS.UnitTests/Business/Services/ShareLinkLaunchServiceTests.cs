@@ -5,7 +5,9 @@ using GSS.Business.Models;
 using GSS.Business.Services;
 using GSS.Business.Services.Interfaces;
 using GSS.Core.Entities;
+using GSS.Core.Exceptions;
 using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Services;
 using GSS.Core.Models;
 using GSS.UnitTests.Common;
 using GSS.Util.Models;
@@ -30,11 +32,16 @@ public class ShareLinkLaunchServiceTests
     private readonly Mock<ISurveyResponseRepository> _responses = new();
     private readonly Mock<ISurveyRenderService> _render = new();
     private readonly Mock<ISurveyLaunchService> _launches = new();
+    private readonly Mock<ISurveyLaunchRepository> _launchRows = new();
+    private readonly Mock<ICaptchaVerifier> _captcha = new();
     private readonly ShareLinkOptions _options = new();
+    private readonly CaptchaOptions _captchaOptions = new() { SiteKey = "site-key-1", SecretKey = "secret" };
+    private readonly List<string> _calls = [];
     private readonly ShareLinkLaunchService _service;
     private readonly string _token = ShareLinkTokens.Generate();
     private SurveyShareLink _link;
     private SurveyLaunchRecord? _createdLaunch;
+    private SurveyLaunchRecord? _storedLaunch;
 
     public ShareLinkLaunchServiceTests()
     {
@@ -58,13 +65,23 @@ public class ShareLinkLaunchServiceTests
                 return Result<SurveyLaunchFormDto>.Success(new SurveyLaunchFormDto { LaunchId = launch.LaunchKey, ExpiresAt = launch.ExpiresAt });
             });
 
+        _captcha.Setup(c => c.VerifyAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("captcha"))
+            .ReturnsAsync(CaptchaResult.Passed);
+        _launchRows.Setup(r => r.AddAsync(It.IsAny<SurveyLaunchRecord>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("store"))
+            .ReturnsAsync((SurveyLaunchRecord launch, CancellationToken _) => _storedLaunch = launch);
+
         _service = new ShareLinkLaunchService(
             _links.Object,
             _surveys.Object,
             _responses.Object,
+            _launchRows.Object,
             _render.Object,
             _launches.Object,
+            _captcha.Object,
             Options.Create(_options),
+            Options.Create(_captchaOptions),
             new ManualTimeProvider(new DateTimeOffset(Now)),
             NullLogger<ShareLinkLaunchService>.Instance);
     }
@@ -158,7 +175,9 @@ public class ShareLinkLaunchServiceTests
     {
         _link = Link(ShareLinkAccessModes.Public);
 
-        (await _service.GetInfoAsync(_token)).Value.AccessMode.Should().Be(ShareLinkAccessModes.Public);
+        var info = (await _service.GetInfoAsync(_token)).Value;
+
+        (info.AccessMode, info.CaptchaSiteKey).Should().Be((ShareLinkAccessModes.Public, "site-key-1"));
     }
 
     [Theory]
@@ -308,5 +327,169 @@ public class ShareLinkLaunchServiceTests
         (await _service.GetSignedInFormAsync(launchKey, PersonId)).Value.LaunchId.Should().Be(launchKey);
         (await _service.SaveSignedInResponseAsync(launchKey, PersonId, body)).Value.SurveyResponseId.Should().Be(3);
         (await _service.GetSignedInAssetAsync(launchKey, PersonId, 4)).IsNotFound.Should().BeTrue();
+    }
+
+    // ---- OpenPublicAsync ----
+
+    private const string CaptchaToken = "captcha-token";
+    private const string ClientIp = "203.0.113.7";
+
+    private void PublicLink() => _link = Link(ShareLinkAccessModes.Public);
+
+    private void VerifyNothingOpened()
+    {
+        _launchRows.Verify(r => r.AddAsync(It.IsAny<SurveyLaunchRecord>(), It.IsAny<CancellationToken>()), Times.Never);
+        _launches.Verify(l => l.CreateAsync(It.IsAny<SurveyLaunchRecord>(), It.IsAny<SurveyRenderDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OpenPublic_VerifiesTheCaptchaFirst_ThenStoresAnUnnamedLaunch_ForThirtyMinutes()
+    {
+        PublicLink();
+
+        var result = await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp);
+
+        result.IsSuccess.Should().BeTrue();
+        _captcha.Verify(c => c.VerifyAsync(CaptchaToken, ClientIp, It.IsAny<CancellationToken>()), Times.Once);
+        _calls.Should().Equal("captcha", "store");
+        var launch = _storedLaunch!;
+        (launch.Source, launch.SurveyId, launch.ApplicationId, launch.UserId, launch.PersonId, launch.Mode)
+            .Should().Be((SurveyLaunchSources.PublicLink, SurveyId, LinkApplication, 0, (int?)null, SurveyLaunchModes.Respond));
+        (launch.Created, launch.ExpiresAt, launch.ConsumedAt).Should().Be((Now, Now.AddMinutes(30), (DateTime?)null));
+        (launch.EventId, launch.SurveyOccurrenceId, launch.PositionId, launch.RoleId, launch.DepartmentId, launch.EntityId, launch.GeoLevelId, launch.PersonEntityId)
+            .Should().Be(((int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null));
+        (launch.HostTheme, launch.PrefillJson).Should().Be(((string?)null, (string?)null));
+        launch.LaunchKey.Should().NotBeEmpty();
+        result.Value.Should().Be(new ShareLinkLaunchDto { LaunchKey = launch.LaunchKey, ExpiresAt = Now.AddMinutes(30), HasResponse = false });
+        _launches.VerifyNoOtherCalls();
+        _responses.Verify(r => r.FindLinkResponseAsync(
+            It.IsAny<int>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OpenPublic_UsesTheConfiguredLifetime()
+    {
+        PublicLink();
+        _options.PublicLaunchLifetime = TimeSpan.FromMinutes(10);
+
+        (await _service.OpenPublicAsync(_token, CaptchaToken, null)).Value.ExpiresAt.Should().Be(Now.AddMinutes(10));
+    }
+
+    [Fact]
+    public async Task OpenPublic_CaptchaFailed_Failure_AndNothingOpened()
+    {
+        PublicLink();
+        _captcha.Setup(c => c.VerifyAsync(CaptchaToken, ClientIp, It.IsAny<CancellationToken>())).ReturnsAsync(CaptchaResult.Failed);
+
+        var result = await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp);
+
+        result.IsFailure.Should().BeTrue();
+        result.IsConflict.Should().BeFalse();
+        result.ErrorMessage.Should().Be("The CAPTCHA could not be verified. Please try again.");
+        VerifyNothingOpened();
+    }
+
+    [Fact]
+    public async Task OpenPublic_CaptchaServiceDown_ThrowsUnavailable_AndNothingOpened()
+    {
+        PublicLink();
+        _captcha.Setup(c => c.VerifyAsync(CaptchaToken, ClientIp, It.IsAny<CancellationToken>())).ReturnsAsync(CaptchaResult.Unavailable);
+
+        Func<Task> act = () => _service.OpenPublicAsync(_token, CaptchaToken, ClientIp);
+
+        (await act.Should().ThrowAsync<ExternalServiceException>()).Which.Failure.Should().Be(ExternalServiceFailure.Unavailable);
+        VerifyNothingOpened();
+    }
+
+    [Fact]
+    public async Task OpenPublic_SignedInLink_NotFound_WithoutAskingTheCaptcha()
+    {
+        var result = await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp);
+
+        result.IsNotFound.Should().BeTrue();
+        _captcha.VerifyNoOtherCalls();
+        VerifyNothingOpened();
+    }
+
+    [Fact]
+    public async Task OpenPublic_UnknownRevokedOrUnpublished_NotFound_WithoutAskingTheCaptcha()
+    {
+        PublicLink();
+        (await _service.OpenPublicAsync(ShareLinkTokens.Generate(), CaptchaToken, ClientIp)).IsNotFound.Should().BeTrue();
+        (await _service.OpenPublicAsync("not-a-token", CaptchaToken, ClientIp)).IsNotFound.Should().BeTrue();
+
+        _link.IsActive = false;
+        (await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp)).IsNotFound.Should().BeTrue();
+
+        _link.IsActive = true;
+        _surveys.Setup(r => r.GetByIdAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Survey { SurveyId = SurveyId, IsActive = false });
+        (await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp)).IsNotFound.Should().BeTrue();
+
+        _captcha.VerifyNoOtherCalls();
+        VerifyNothingOpened();
+    }
+
+    [Fact]
+    public async Task OpenPublic_QuestionTypeAPublicLinkCannotServe_Conflict_WithoutAskingTheCaptcha()
+    {
+        PublicLink();
+        _render.Setup(r => r.GetAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyRenderDto>.Success(Render(Question("Text Box", "Name"), Question("Pujya Saint Name Drop Down", "Which saint?"))));
+
+        var result = await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp);
+
+        result.IsConflict.Should().BeTrue();
+        result.ErrorMessage.Should().Contain("Which saint?");
+        _captcha.VerifyNoOtherCalls();
+        VerifyNothingOpened();
+    }
+
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("notyet")]
+    [InlineData("full")]
+    public async Task OpenPublic_LinkNotOpen_Conflict_WithoutAskingTheCaptcha(string why)
+    {
+        PublicLink();
+        switch (why)
+        {
+            case "closed": _link.ClosesAt = Now.AddMinutes(-1); break;
+            case "notyet": _link.OpensAt = Now.AddMinutes(1); break;
+            default: _link.MaxResponses = 2; LinkHasResponses(2); break;
+        }
+
+        var result = await _service.OpenPublicAsync(_token, CaptchaToken, ClientIp);
+
+        result.IsConflict.Should().BeTrue();
+        _captcha.VerifyNoOtherCalls();
+        VerifyNothingOpened();
+    }
+
+    [Fact]
+    public async Task OpenSignedIn_PublicLaunchesNeverComeFromIt_AndNoCaptchaIsAsked()
+    {
+        (await _service.OpenSignedInAsync(_token, PersonId)).IsSuccess.Should().BeTrue();
+
+        _captcha.VerifyNoOtherCalls();
+        _createdLaunch!.Source.Should().Be(SurveyLaunchSources.SsoLink);
+    }
+
+    [Fact]
+    public async Task PublicLaunchRoutes_UseOnlyPublicLaunches()
+    {
+        Guid launchKey = Guid.NewGuid();
+        var expected = new SurveyLaunchAccess(SurveyLaunchSources.PublicLink);
+        var body = new SaveSurveyLaunchResponseDto();
+        _launches.Setup(l => l.GetFormAsync(expected, launchKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyLaunchFormDto>.Success(new SurveyLaunchFormDto { LaunchId = launchKey }));
+        _launches.Setup(l => l.SaveResponseAsync(expected, launchKey, body, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyLaunchSavedDto>.Success(new SurveyLaunchSavedDto { SurveyResponseId = 3 }));
+        _launches.Setup(l => l.GetAssetAsync(expected, launchKey, 4, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<DesignAssetFileDto>.NotFound());
+
+        (await _service.GetPublicFormAsync(launchKey)).Value.LaunchId.Should().Be(launchKey);
+        (await _service.SavePublicResponseAsync(launchKey, body)).Value.SurveyResponseId.Should().Be(3);
+        (await _service.GetPublicAssetAsync(launchKey, 4)).IsNotFound.Should().BeTrue();
     }
 }

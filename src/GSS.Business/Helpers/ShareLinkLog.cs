@@ -22,4 +22,7 @@ internal static partial class ShareLinkLog
 
     [LoggerMessage(EventId = 3305, Level = LogLevel.Information, Message = "Share link {ShareLinkId} of survey {SurveyId} refused a new response: {State}")]
     public static partial void NewResponseRefused(this ILogger logger, int shareLinkId, int surveyId, string state);
+
+    [LoggerMessage(EventId = 3306, Level = LogLevel.Information, Message = "Public share link {ShareLinkId} of survey {SurveyId} not opened: the CAPTCHA was refused")]
+    public static partial void CaptchaRefused(this ILogger logger, int shareLinkId, int surveyId);
 }

@@ -3,7 +3,9 @@ using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
 using GSS.Core.Entities;
+using GSS.Core.Exceptions;
 using GSS.Core.Interfaces;
+using GSS.Core.Interfaces.Services;
 using GSS.Core.Models;
 using GSS.Util.Models;
 using Microsoft.Extensions.Logging;
@@ -15,18 +17,28 @@ namespace GSS.Business.Services;
 /// Respondents' side of share links. A token is found only through the SHA-256 of its bytes, and every call checks,
 /// in order: the link exists and is active, the survey is published, the link's mode suits the route. Signed-in links
 /// open a launch for the signed-in person; answering it goes through <see cref="ISurveyLaunchService"/> with access to
-/// that person's signed-in launches only, which keeps one response per person and survey.
+/// that person's signed-in launches only, which keeps one response per person and survey. Public links open a launch
+/// for anyone after a CAPTCHA, verified before anything is written; each such launch saves one response.
 /// </summary>
 public class ShareLinkLaunchService(
     ISurveyShareLinkRepository linkRepository,
     ISurveyRepository surveyRepository,
     ISurveyResponseRepository responseRepository,
+    ISurveyLaunchRepository launchRepository,
     ISurveyRenderService renderService,
     ISurveyLaunchService launchService,
+    ICaptchaVerifier captchaVerifier,
     IOptions<ShareLinkOptions> options,
+    IOptions<CaptchaOptions> captchaOptions,
     TimeProvider timeProvider,
     ILogger<ShareLinkLaunchService> logger) : IShareLinkLaunchService
 {
+    /// <summary>The 400 message of a refused CAPTCHA.</summary>
+    public const string CaptchaFailedMessage = "The CAPTCHA could not be verified. Please try again.";
+
+    /// <summary>Public launches only, whoever holds the key: the launch itself is the credential.</summary>
+    private static readonly SurveyLaunchAccess PublicAccess = new(SurveyLaunchSources.PublicLink);
+
     /// <inheritdoc />
     public async Task<Result<ShareLinkInfoDto>> GetInfoAsync(string token, CancellationToken cancellationToken = default)
     {
@@ -43,8 +55,7 @@ public class ShareLinkLaunchService(
             SurveyName = survey.Name,
             AccessMode = link.AccessMode,
             State = state,
-            // Public links get their CAPTCHA site key with the public launch routes.
-            CaptchaSiteKey = null
+            CaptchaSiteKey = link.AccessMode == ShareLinkAccessModes.Public ? captchaOptions.Value.SiteKey : null
         });
     }
 
@@ -66,12 +77,9 @@ public class ShareLinkLaunchService(
             return Result<ShareLinkLaunchDto>.NotFound();
         }
 
-        // Questions can change after the link was made, so the check made at creation is repeated.
-        string[] blocking = ShareLinkQuestionRules.Check(render.Value.Questions, link.AccessMode);
-        if (blocking.Length > 0)
+        if (BlockingQuestions(render.Value, link) is { } blocked)
         {
-            return Result<ShareLinkLaunchDto>.Conflict(
-                $"This survey can't be answered through this link: these questions need the respondent's position: {string.Join(", ", blocking)}.");
+            return blocked;
         }
 
         var applicationIds = await linkRepository.GetSsoApplicationIdsAsync(link.SurveyId, cancellationToken).ConfigureAwait(false);
@@ -118,6 +126,94 @@ public class ShareLinkLaunchService(
     }
 
     /// <inheritdoc />
+    public async Task<Result<ShareLinkLaunchDto>> OpenPublicAsync(
+        string token, string captchaToken, string? clientIp, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(captchaToken);
+        var (link, survey) = await FindAsync(token, cancellationToken).ConfigureAwait(false);
+        if (link is null || survey is null || link.AccessMode != ShareLinkAccessModes.Public)
+        {
+            return Result<ShareLinkLaunchDto>.NotFound();
+        }
+
+        var render = await renderService.GetAsync(link.SurveyId, cancellationToken).ConfigureAwait(false);
+        if (!render.IsSuccess)
+        {
+            return Result<ShareLinkLaunchDto>.NotFound();
+        }
+
+        if (BlockingQuestions(render.Value, link) is { } blocked)
+        {
+            return blocked;
+        }
+
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        string state = await ShareLinkStates.ReadAsync(link, responseRepository, now, cancellationToken).ConfigureAwait(false);
+        if (state != ShareLinkStates.Open)
+        {
+            logger.NewResponseRefused(link.SurveyShareLinkId, link.SurveyId, state);
+            return Result<ShareLinkLaunchDto>.Conflict(ShareLinkStates.RefusalMessage(state));
+        }
+
+        // Only once the link is known to take a response, and before anything is written: an external call never runs
+        // inside a Unit of Work, and opening writes nothing else.
+        switch (await captchaVerifier.VerifyAsync(captchaToken, clientIp, cancellationToken).ConfigureAwait(false))
+        {
+            case CaptchaResult.Passed:
+                break;
+            case CaptchaResult.Failed:
+                logger.CaptchaRefused(link.SurveyShareLinkId, link.SurveyId);
+                return Result<ShareLinkLaunchDto>.Failure(CaptchaFailedMessage);
+            default:
+                // Fail closed: the exception handler answers 503 (and logs it once).
+                throw new ExternalServiceException(
+                    "Captcha", ExternalServiceFailure.Unavailable, "The CAPTCHA provider gave no verdict; public links cannot open.");
+        }
+
+        // Stored directly, not through ISurveyLaunchService.CreateAsync: a public launch shows no saved answers, so
+        // there is no form to build until the page asks for it.
+        var launch = await launchRepository.AddAsync(new SurveyLaunchRecord
+        {
+            LaunchKey = Guid.NewGuid(),
+            Source = SurveyLaunchSources.PublicLink,
+            SurveyId = link.SurveyId,
+            ApplicationId = link.ApplicationId,
+            UserId = 0,
+            PersonId = null,
+            Mode = SurveyLaunchModes.Respond,
+            Created = now,
+            ExpiresAt = now + options.Value.PublicLaunchLifetime
+        }, cancellationToken).ConfigureAwait(false);
+
+        logger.Opened(link.SurveyShareLinkId, link.SurveyId, launch.LaunchKey, false);
+        return Result<ShareLinkLaunchDto>.Success(new ShareLinkLaunchDto
+        {
+            LaunchKey = launch.LaunchKey,
+            ExpiresAt = launch.ExpiresAt,
+            HasResponse = false
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Result<SurveyLaunchFormDto>> GetPublicFormAsync(Guid launchKey, CancellationToken cancellationToken = default)
+    {
+        return launchService.GetFormAsync(PublicAccess, launchKey, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<SurveyLaunchSavedDto>> SavePublicResponseAsync(
+        Guid launchKey, SaveSurveyLaunchResponseDto dto, CancellationToken cancellationToken = default)
+    {
+        return launchService.SaveResponseAsync(PublicAccess, launchKey, dto, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<DesignAssetFileDto>> GetPublicAssetAsync(Guid launchKey, int designAssetId, CancellationToken cancellationToken = default)
+    {
+        return launchService.GetAssetAsync(PublicAccess, launchKey, designAssetId, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<Result<SurveyLaunchFormDto>> GetSignedInFormAsync(Guid launchKey, int personId, CancellationToken cancellationToken = default)
     {
         return launchService.GetFormAsync(SignedIn(personId), launchKey, cancellationToken);
@@ -135,6 +231,25 @@ public class ShareLinkLaunchService(
         Guid launchKey, int personId, int designAssetId, CancellationToken cancellationToken = default)
     {
         return launchService.GetAssetAsync(SignedIn(personId), launchKey, designAssetId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Conflict naming the questions the link's mode can't serve, or null. Questions can change after the link was made,
+    /// so the check made at creation is repeated on every opening.
+    /// </summary>
+    private static Result<ShareLinkLaunchDto>? BlockingQuestions(SurveyRenderDto survey, SurveyShareLink link)
+    {
+        string[] blocking = ShareLinkQuestionRules.Check(survey.Questions, link.AccessMode);
+        if (blocking.Length == 0)
+        {
+            return null;
+        }
+
+        string why = link.AccessMode == ShareLinkAccessModes.Public
+            ? "these questions need the respondent's position, or would publish an MIS list"
+            : "these questions need the respondent's position";
+        return Result<ShareLinkLaunchDto>.Conflict(
+            $"This survey can't be answered through this link: {why}: {string.Join(", ", blocking)}.");
     }
 
     /// <summary>Only the person's own signed-in launches.</summary>

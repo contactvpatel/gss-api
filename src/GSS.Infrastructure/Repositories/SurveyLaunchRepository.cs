@@ -30,7 +30,10 @@ FROM [dbo].[SurveyLaunch]
 WHERE [LaunchKey] = @LaunchKey AND [ExpiresAt] > @Now";
 
     private const string ConsumeSql = @"UPDATE [dbo].[SurveyLaunch] SET [ConsumedAt] = @Now
-WHERE [LaunchKey] = @LaunchKey AND [ConsumedAt] IS NULL";
+WHERE [LaunchKey] = @LaunchKey AND [ConsumedAt] IS NULL AND [ExpiresAt] > @Now AND [Source] = @Source";
+
+    /// <summary>The launch source column's width (<c>nvarchar(20)</c>), so the parameter matches it.</summary>
+    private const int SourceLength = 20;
 
     private const string DeleteExpiredSql = @"DELETE TOP (@BatchSize) FROM [dbo].[SurveyLaunch]
 WHERE [ExpiresAt] < @Before";
@@ -71,7 +74,15 @@ WHERE [ExpiresAt] < @Before";
     {
         int rows = await DapperCalls.WriteAsync(_connectionFactory, _transactionManager,
             (connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
-                ConsumeSql, new { LaunchKey = launchKey, Now = nowUtc }, transaction, cancellationToken: cancellationToken)),
+                ConsumeSql,
+                new
+                {
+                    LaunchKey = launchKey,
+                    Now = nowUtc,
+                    Source = new DbString { Value = SurveyLaunchSources.PublicLink, IsAnsi = false, Length = SourceLength }
+                },
+                transaction,
+                cancellationToken: cancellationToken)),
             cancellationToken).ConfigureAwait(false);
         return rows == 1;
     }

@@ -240,6 +240,26 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
         stored.Source.Should().Be(SurveyLaunchSources.PublicLink);
     }
 
+    /// <summary>Only a public launch that has not run out can be used: the save's own read is not the only guard.</summary>
+    [Theory]
+    [InlineData(SurveyLaunchSources.SsoLink, 30)]
+    [InlineData(SurveyLaunchSources.LegacyUrl, 30)]
+    [InlineData(SurveyLaunchSources.HostApi, 30)]
+    [InlineData(SurveyLaunchSources.PublicLink, 0)]
+    [InlineData(SurveyLaunchSources.PublicLink, -1)]
+    public async Task TryConsume_OtherSourcesAndRunOutLaunches_AreNeverConsumed(string source, int minutesLeft)
+    {
+        var seed = await ArrangeAsync();
+        var launch = NewLaunch(seed.Survey, source);
+        launch.ExpiresAt = Now.AddMinutes(minutesLeft);
+        await seed.Launches.AddAsync(launch);
+
+        (await seed.Launches.TryConsumeAsync(launch.LaunchKey, Now)).Should().BeFalse();
+
+        (await ScalarAsync<int>($"SELECT COUNT(*) FROM [dbo].[SurveyLaunch] WHERE [LaunchKey] = '{launch.LaunchKey}' AND [ConsumedAt] IS NULL"))
+            .Should().Be(1);
+    }
+
     [Fact]
     public async Task TryConsume_RacingCallers_HaveExactlyOneWinner()
     {
