@@ -41,6 +41,7 @@ public partial class DocumentationTests
         "features/survey-response-export-feature.md",
         "features/survey-responses-feature.md",
         "features/survey-results-feature.md",
+        "features/survey-share-links-feature.md",
         "features/survey-sub-types-feature.md",
         "features/survey-types-feature.md",
         "features/surveys-feature.md",
