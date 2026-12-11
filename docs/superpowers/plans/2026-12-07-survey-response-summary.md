@@ -19,7 +19,7 @@
 - External drop downs: the top 10 by count, plus `otherCount`. Names come from `dbo.MisEntity` (Center, Zone, Region); otherwise `#<id>` (KathaSevak and Pujya Saint: decided, no MIS call).
 - Access: `[AsmAuthorize(ModuleCode.Surveys, AccessType.View)]`, `RejectSurveyAsync` first, `[ClientCache]`.
 - API files are CRLF; UI files are LF. Every UI string goes through `$localize`, with drafts in `public/i18n/gu.json` and `hi.json`, and `npm run i18n:extract` fresh.
-- Chart colours: `--color-chart-series1` to `--color-chart-series4` from the design system, repeated at 60% opacity for series 5 to 8, then cycled.
+- Chart colors: `--color-chart-series1` to `--color-chart-series4` from the design system, repeated at 60% opacity for series 5 to 8, then cycled.
 - Commit only when the user asks (repository rule). The last task runs every required check in both repositories.
 
 ## Review Focus
@@ -180,7 +180,7 @@
   - vertical bar: Scale, Stars;
   - horizontal bar: MultiChoice, External, Ranking (values = average positions);
   - null: everything else, or `answeredCount === 0`.
-- Produces `seriesColors(count: number, read: (name: string) => string): string[]`, following the colour rule in Global Constraints.
+- Produces `seriesColors(count: number, read: (name: string) => string): string[]`, following the color rule in Global Constraints.
 
 - [ ] **Step 1: Write the failing specs.**
   - The API spec: URL, unwrap, quiet context. Follow the `HttpTestingController` pattern of `field-rules.api.spec.ts`.
@@ -205,7 +205,7 @@
 - Consumes `chartSpec`, `countRows`, `seriesColors`, `SurveyResultQuestion`.
 - Produces `<app-result-chart [spec]="ChartSpec" [label]="string" />`:
   - `role="img"` and `[attr.aria-label]="label"` on its host;
-  - reads colours with `getComputedStyle(document.documentElement).getPropertyValue`;
+  - reads colors with `getComputedStyle(document.documentElement).getPropertyValue`;
   - legend only for doughnuts; no animation when `prefers-reduced-motion: reduce`.
 - Produces `<app-result-question [question]="SurveyResultQuestion" [index]="number" />`. Per kind:
   - **heading:** `{index}. {name}`, with "{n} answered" beside it.

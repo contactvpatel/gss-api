@@ -34,10 +34,10 @@ public class SurveyThemeTokensTests
     }
 
     [Theory]
-    [InlineData("color.primary", "\"A33A3A\"", "'color.primary' must be a colour like #A33A3A.")]
-    [InlineData("color.primary", "\"#A33A3\"", "'color.primary' must be a colour like #A33A3A.")]
-    [InlineData("color.primary", "\"#GGGGGG\"", "'color.primary' must be a colour like #A33A3A.")]
-    [InlineData("color.primary", "12", "'color.primary' must be a colour like #A33A3A.")]
+    [InlineData("color.primary", "\"A33A3A\"", "'color.primary' must be a color like #A33A3A.")]
+    [InlineData("color.primary", "\"#A33A3\"", "'color.primary' must be a color like #A33A3A.")]
+    [InlineData("color.primary", "\"#GGGGGG\"", "'color.primary' must be a color like #A33A3A.")]
+    [InlineData("color.primary", "12", "'color.primary' must be a color like #A33A3A.")]
     [InlineData("header.layout", "\"Cover\"", "'header.layout' must be one of: banner, cover, plain.")]
     [InlineData("header.logoPosition", "\"left\"", "'header.logoPosition' must be one of: above, beside, right.")]
     [InlineData("font.family", "\"Comic Sans\"", "'font.family' must be one of: Inter, Ovo, Noto Serif, Mukta.")]
@@ -57,7 +57,7 @@ public class SurveyThemeTokensTests
     [InlineData("#767676", true)]
     [InlineData("#777777", false)]
     [InlineData("#FFFF00", false)]
-    public void Check_PrimaryColour_NeedsContrastWithWhite(string hex, bool valid)
+    public void Check_PrimaryColor_NeedsContrastWithWhite(string hex, bool valid)
     {
         SurveyThemeTokens.Check("color.primary", Value($"\"{hex}\"")).Should().Be(valid
             ? null
@@ -65,7 +65,7 @@ public class SurveyThemeTokensTests
     }
 
     [Fact]
-    public void Check_BackgroundColour_NeedsNoContrast()
+    public void Check_BackgroundColor_NeedsNoContrast()
     {
         SurveyThemeTokens.Check("background.color", Value("\"#FFFF00\"")).Should().BeNull();
     }
@@ -95,7 +95,7 @@ public class SurveyThemeTokensTests
     }
 
     [Fact]
-    public void Normalize_UpperCasesColours_Only()
+    public void Normalize_UpperCasesColors_Only()
     {
         SurveyThemeTokens.Normalize("color.primary", Value("\"#a33a3a\"")).GetString().Should().Be("#A33A3A");
         SurveyThemeTokens.Normalize("header.layout", Value("\"cover\"")).GetString().Should().Be("cover");

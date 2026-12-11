@@ -53,7 +53,7 @@ The feature fails, even if it works, if:
   | `external-dropdown` (Region, Center, Zone, KathaSevak, Pujya Saint Name Drop Down) | `ResponseId` = MIS entity or person ID |
 
 - **API conventions** (CLAUDE.md): `Response<T>` envelope, `Result<T>` from services, ASM `[AsmAuthorize]`, department scope through `SurveyScopedControllerBase.RejectSurveyAsync`, Dapper SQL in a repository, `[ClientCache]` for a cacheable GET, no `Task.WhenAll`, no HTTP call inside a Unit of Work.
-- **UI conventions** (gss-ui README): standalone components, `injectQuery`, PrimeNG, every string through `$localize` with Gujarati and Hindi drafts, design-system tokens for colour.
+- **UI conventions** (gss-ui README): standalone components, `injectQuery`, PrimeNG, every string through `$localize` with Gujarati and Hindi drafts, design-system tokens for color.
 
 ## Approaches
 
@@ -156,7 +156,7 @@ Every query filters by the survey's ID first, through `IX_SurveyResponse_SurveyI
 - **Route:** `/surveys/:id/results`, outside the workspace steps, like `:id/preview`.
 - **Links:** a "Results" row action in the survey list, and a "Results" link in the workspace header. Shown to everyone who can view the survey.
 - **Data:** `SurveyResultsApi.summary(id)` through `injectQuery`. It refetches every 30 seconds while `document.visibilityState === 'visible'`, stops while the tab is hidden, and refetches when the tab is shown again. A 304 keeps the current data.
-- **Charts:** PrimeNG `ChartModule` with `chart.js` (new dependency), imported only by the results page so it stays in that lazy chunk. Colours come from design-system custom properties (read once with `getComputedStyle`), and fit light and dark themes. Every chart has `role="img"` and an `aria-label` summary, plus a visible count table (option, count, percent) below it, so nothing depends on seeing the chart.
+- **Charts:** PrimeNG `ChartModule` with `chart.js` (new dependency), imported only by the results page so it stays in that lazy chunk. Colors come from design-system custom properties (read once with `getComputedStyle`), and fit light and dark themes. Every chart has `role="img"` and an `aria-label` summary, plus a visible count table (option, count, percent) below it, so nothing depends on seeing the chart.
 - **Language:** question and option names in English, as the builder shows them. Page text through `$localize`, with drafts in `gu.json` and `hi.json`.
 
 ```text

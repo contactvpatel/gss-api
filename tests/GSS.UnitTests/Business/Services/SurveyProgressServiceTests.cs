@@ -48,7 +48,7 @@ public class SurveyProgressServiceTests
     private readonly List<SurveyFieldRuleBranch> _storedBranches = [];
     private readonly List<SurveyFieldRuleEffect> _storedEffects = [];
     private readonly List<SurveyQuestionInfo> _questions =
-        [new() { QuestionId = 8, Name = "Colour", QuestionTypeName = "Text Box" }];
+        [new() { QuestionId = 8, Name = "Color", QuestionTypeName = "Text Box" }];
     private readonly List<QuestionOption> _options = [];
 
     public SurveyProgressServiceTests()
@@ -145,15 +145,15 @@ public class SurveyProgressServiceTests
     [InlineData("Ranking")]
     public async Task ChoiceQuestionWithoutResponses_Blocks(string type)
     {
-        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = type };
+        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Color", QuestionTypeName = type };
 
-        await AssertBlockedAsync("questions", "Question 'Colour' has no responses.");
+        await AssertBlockedAsync("questions", "Question 'Color' has no responses.");
     }
 
     [Fact]
     public async Task ChoiceQuestionWithAResponse_IsComplete()
     {
-        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = "Drop Down" };
+        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Color", QuestionTypeName = "Drop Down" };
         _options.Add(new QuestionOption { QuestionId = 8, ResponseId = 6 });
 
         (await StepAsync("questions")).Status.Should().Be("complete");
@@ -165,7 +165,7 @@ public class SurveyProgressServiceTests
     [InlineData("Rating Star")]
     public async Task QuestionThatTakesNoResponses_IsComplete(string type)
     {
-        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Colour", QuestionTypeName = type };
+        _questions[0] = new SurveyQuestionInfo { QuestionId = 8, Name = "Color", QuestionTypeName = type };
 
         (await StepAsync("questions")).Status.Should().Be("complete");
     }

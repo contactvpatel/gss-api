@@ -13,7 +13,7 @@ namespace GSS.Business.Helpers;
 /// </summary>
 public static class SurveyThemeTokens
 {
-    /// <summary>The least contrast of white text on the primary colour (WCAG AA, normal text).</summary>
+    /// <summary>The least contrast of white text on the primary color (WCAG AA, normal text).</summary>
     public const double MinimumContrast = 4.5;
 
     /// <summary>Name of the built-in GSS default theme, which has no row.</summary>
@@ -79,7 +79,7 @@ public static class SurveyThemeTokens
     /// <summary>What kind of value a token holds.</summary>
     public enum TokenKind
     {
-        /// <summary>A <c>#RRGGBB</c> colour.</summary>
+        /// <summary>A <c>#RRGGBB</c> color.</summary>
         Color,
 
         /// <summary>One of <see cref="TokenRule.Options"/>.</summary>
@@ -100,7 +100,7 @@ public static class SurveyThemeTokens
     /// <param name="Options">The values a choice may take.</param>
     /// <param name="Min">The least whole number.</param>
     /// <param name="Max">The greatest whole number.</param>
-    /// <param name="CheckContrast">A colour white text is written on, so it must contrast with white.</param>
+    /// <param name="CheckContrast">A color white text is written on, so it must contrast with white.</param>
     /// <param name="Advanced">Set on the designer's Advanced level only.</param>
     public sealed record TokenRule(
         TokenKind Kind, IReadOnlyList<string> Options, int Min, int Max, bool CheckContrast, bool Advanced = false)
@@ -129,7 +129,7 @@ public static class SurveyThemeTokens
             case TokenKind.Color:
                 if (value.ValueKind != JsonValueKind.String || !IsHexColor(value.GetString()!))
                 {
-                    return $"'{path}' must be a colour like #A33A3A.";
+                    return $"'{path}' must be a color like #A33A3A.";
                 }
 
                 return rule.CheckContrast && ContrastWithWhite(value.GetString()!) < MinimumContrast
@@ -167,7 +167,7 @@ public static class SurveyThemeTokens
             .Order()];
     }
 
-    /// <summary>The value as stored: a colour in upper case, anything else as given.</summary>
+    /// <summary>The value as stored: a color in upper case, anything else as given.</summary>
     public static JsonElement Normalize(string path, JsonElement value)
     {
         return Rules.TryGetValue(path, out var rule) && rule.Kind == TokenKind.Color && value.ValueKind == JsonValueKind.String
@@ -233,7 +233,7 @@ public static class SurveyThemeTokens
         return root.ToJsonString(WriteOptions);
     }
 
-    /// <summary>WCAG contrast ratio of white on the <c>#RRGGBB</c> colour.</summary>
+    /// <summary>WCAG contrast ratio of white on the <c>#RRGGBB</c> color.</summary>
     public static double ContrastWithWhite(string hex)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hex);

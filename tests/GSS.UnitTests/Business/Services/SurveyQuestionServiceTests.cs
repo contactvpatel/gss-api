@@ -372,7 +372,7 @@ public class SurveyQuestionServiceTests
     public async Task UpdateAsync_NewValidationOnAQuestionThatIsNotTyped_FailsWithoutWriting(string type)
     {
         AddStored(101, 8, order: 1);
-        _questions.Add(Question(8, "Colour", typeName: type));
+        _questions.Add(Question(8, "Color", typeName: type));
         _activeExpressions.Add(new RegularExpression { RegularExpressionId = 74 });
 
         var result = await _service.UpdateAsync(SurveyId, 101, Settings((74, "added")));
@@ -387,7 +387,7 @@ public class SurveyQuestionServiceTests
     public async Task UpdateAsync_KeepsAnExistingValidationOfAQuestionThatIsNotTyped()
     {
         AddStored(101, 8, order: 1);
-        _questions.Add(Question(8, "Colour"));
+        _questions.Add(Question(8, "Color"));
         _storedLinks.Add(Link(201, 101, 71, "old"));
 
         var result = await _service.UpdateAsync(SurveyId, 101, Settings((71, "new")));

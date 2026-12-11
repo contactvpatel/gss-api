@@ -194,7 +194,7 @@ public class SurveyDesignServiceTests
     }
 
     [Fact]
-    public async Task SaveAsync_DropsOverridesEqualToTheTheme_AndStoresColoursUpperCase()
+    public async Task SaveAsync_DropsOverridesEqualToTheTheme_AndStoresColorsUpperCase()
     {
         await _service.SaveAsync(
             SurveyId,

@@ -147,7 +147,7 @@ erDiagram
 | `SurveyDesignId` | `int identity` | Clustered primary key (`PK_SurveyDesign`). |
 | `SurveyId` | `int` | The survey (`FK_SurveyDesign_Survey`). |
 | `SurveyThemeId` | `int null` | The theme (`FK_SurveyDesign_SurveyTheme`); null for the GSS default theme. |
-| `OverridesJson` | `nvarchar(max)` | JSON object of the settings the survey changes, keys in ordinal order, colours in upper case. `{}` for none. |
+| `OverridesJson` | `nvarchar(max)` | JSON object of the settings the survey changes, keys in ordinal order, colors in upper case. `{}` for none. |
 | `ThankYouJson` | `nvarchar(max)` | JSON object of the thank-you page: `heading`, `message`, `picture`, `showClose` and `translations` (set by the Languages step). Gujarati is written unescaped. |
 | `IsDeleted`, `Created`, `CreatedBy`, `LastUpdated`, `LastUpdatedBy` | `bit`, `datetime2(3)`, `int` | Soft delete and audit stamps. No path deletes a design row today. |
 
@@ -215,7 +215,7 @@ A theme and a survey's overrides are both flat JSON objects of setting name to v
 | `choices` (Advanced) | `boxes` or `chips` | `boxes` |
 | `progressBar` | `true` or `false` | `false` |
 
-Choices are compared exactly (case-sensitive); colours may be sent in either case and are stored in upper case. Stored JSON is never trusted: a theme's tokens are read onto the defaults, so a setting that is missing or invalid takes the default value; an invalid stored override is dropped; an unreadable lock list reads as no locks; and an unreadable or invalid thank-you page reads as the default page (`Thank you`, `Your response has been recorded.`, picture `check`, close button shown).
+Choices are compared exactly (case-sensitive); colors may be sent in either case and are stored in upper case. Stored JSON is never trusted: a theme's tokens are read onto the defaults, so a setting that is missing or invalid takes the default value; an invalid stored override is dropped; an unreadable lock list reads as no locks; and an unreadable or invalid thank-you page reads as the default page (`Thank you`, `Your response has been recorded.`, picture `check`, close button shown).
 
 ### Other Features That Read the Design Tables
 
@@ -280,7 +280,7 @@ The setting check (`SurveyThemeTokens.Check`) holds each value to [Design Settin
 | Value | Message |
 | --- | --- |
 | Unknown setting | "'{path}' is not a design setting." |
-| Colour not `#RRGGBB` | "'{path}' must be a colour like #A33A3A." |
+| Color not `#RRGGBB` | "'{path}' must be a color like #A33A3A." |
 | `color.primary` below 4.5:1 against white | "'{path}' is too light: white text on it must have a contrast of at least 4.5:1." |
 | Choice not in the list | "'{path}' must be one of: {options}." |
 | Number out of range or not whole | "'{path}' must be a whole number from {min} to {max}." |
@@ -335,7 +335,7 @@ Every rule failure leaves the tables unchanged: the design save checks and write
 
 On success, in the same transaction:
 
-- **Only real changes are stored.** An override equal to the theme's value is dropped, and colours are stored in upper case, so the stored overrides are exactly what the survey changes. An override that equals the theme today stays dropped if the theme changes later.
+- **Only real changes are stored.** An override equal to the theme's value is dropped, and colors are stored in upper case, so the stored overrides are exactly what the survey changes. An override that equals the theme today stays dropped if the theme changes later.
 - **A version is added** to `dbo.SurveyDesignVersion` (theme, overrides, page without translations), unless the newest version already holds the same values, compared as stored text. A rejected save adds none.
 - **The design row** is inserted by the first save (with no translations) and updated by later ones, writing `SurveyThemeId`, `OverridesJson`, `ThankYouJson`, `LastUpdated` and `LastUpdatedBy`. The survey lock makes two first saves queue, so they never both insert.
 
@@ -352,7 +352,7 @@ A design can be changed while the survey is published; there is no published-sur
 | Every image the tokens name is an active image of the department | `DesignAssets.FindMissingAsync` → `FindInDepartmentAsync` | `DesignAsset` by IDs, `DepartmentId`, `IsDeleted = 0` | 400 "Image {id} does not exist in the department." |
 | No concurrent create took the name | `UX_SurveyTheme_DepartmentId_Name` | the insert itself | 409 (unique violation) |
 
-On success the repository inserts the theme with **every** setting (those left out take the GSS default's values; colours in upper case), the locks sorted, `Version` 1 and audit stamps, and returns 201 with the theme and `usedBySurveys: 0`. With an `Idempotency-Key`, the insert and the stored response commit together.
+On success the repository inserts the theme with **every** setting (those left out take the GSS default's values; colors in upper case), the locks sorted, `Version` 1 and audit stamps, and returns 201 with the theme and `usedBySurveys: 0`. With an `Idempotency-Key`, the insert and the stored response commit together.
 
 ### Theme Update
 
@@ -543,10 +543,10 @@ The design then sets `"header.logoAssetId": 7`.
 
 ## Testing
 
-- Unit, `SurveyDesignServiceTests`: missing survey 404; a never-saved survey reads as the default design; a saved one has the theme with every setting, its overrides and page; a theme deleted since falls back to the default theme keeping the overrides; the first save locks the survey and adds the row, a second updates the same row; the Languages step's translations kept, none on a first save; overrides equal to the theme dropped and colours upper-cased; a locked setting 409 writing nothing, a setting locked by another theme fine; a theme of another department 400; images of the department stored, others 400 writing nothing; versions added without translations, none for an unchanged or rejected save; history newest first with theme names; versions of a missing or another survey 404; a version on a theme deleted since reads the default theme.
+- Unit, `SurveyDesignServiceTests`: missing survey 404; a never-saved survey reads as the default design; a saved one has the theme with every setting, its overrides and page; a theme deleted since falls back to the default theme keeping the overrides; the first save locks the survey and adds the row, a second updates the same row; the Languages step's translations kept, none on a first save; overrides equal to the theme dropped and colors upper-cased; a locked setting 409 writing nothing, a setting locked by another theme fine; a theme of another department 400; images of the department stored, others 400 writing nothing; versions added without translations, none for an unchanged or rejected save; history newest first with theme names; versions of a missing or another survey 404; a version on a theme deleted since reads the default theme.
 - Unit, `SurveyThemeServiceTests`: the list starts with the default, then stored themes in order, counting use of department themes; get finds GSS and own themes, not another department's; create stores every setting, sorted locks and version 1, without a department fails, a taken name 409, another department's image 400; replace raises the version, another department's theme 404, a GSS theme 409, a move 400, deleted meanwhile 404; delete of an unused theme, of a used one 409, of a GSS or unseen one rejected.
 - Unit, `DesignAssetServiceTests`: a new image stored with its hash and size; the same bytes return the stored image; a non-image fails; the download only in the caller's departments.
-- Unit, helpers and validators: `SurveyThemeTokensTests` (defaults complete and valid, each setting kind, the primary colour's contrast, image IDs, upper-cased colours, untrusted stored JSON, ordered serialization), `DesignImagesTests` (type and size from the bytes, other files refused, empty or too large files, pixel limits), `SaveSurveyDesignValidatorTests`, `SaveSurveyThemeValidatorTests`.
+- Unit, helpers and validators: `SurveyThemeTokensTests` (defaults complete and valid, each setting kind, the primary color's contrast, image IDs, upper-cased colors, untrusted stored JSON, ordered serialization), `DesignImagesTests` (type and size from the bytes, other files refused, empty or too large files, pixel limits), `SaveSurveyDesignValidatorTests`, `SaveSurveyThemeValidatorTests`.
 - Unit, controllers: `SurveyDesignControllerTests`, `SurveyThemeControllerTests` and `DesignAssetControllerTests` (403 without a scope, 404 outside it without calling the service, upload without a file 400, the download tagged by its hash and cached privately, a missing image 404 without caching).
 - Unit, the design cases in `SurveyProgressServiceTests`, `SurveyCloneServiceTests`, `SurveyLanguageServiceTests` and `SurveyRenderServiceTests`.
 - Integration (needs SQL Server), `SurveyDesignApiIntegrationTests`: `Design_IsListedSavedReadAndCloned` (themes per department, save twice, read back, Gujarati thank-you text from the Languages step kept by a later design save, progress, clone); `DesignHistory_HoldsEachChange_NewestFirst_AndStaysWithItsSurvey` (each change once, none for a clone); `Design_ThatBreaksARule_IsRejected_WritingNothing`.
