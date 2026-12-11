@@ -376,7 +376,7 @@ FluentValidation runs in `ValidationFilter` before the action; a failure is 400 
 
 | Request | Rules |
 | --- | --- |
-| Add questions (`AddSurveyQuestionsDtoValidator`) | `questionIds`: 1 to 1000 ("At least one question is required."), positive, distinct ("A question can be added only once."). `sectionId`: positive when sent. |
+| Add Questions (`AddSurveyQuestionsDtoValidator`) | `questionIds`: 1 to 1000 ("At least one question is required."), positive, distinct ("A question can be added only once."). `sectionId`: positive when sent. |
 | Question settings (`UpdateSurveyQuestionDtoValidator`) | `isMandatory` required. `remarks`: at most 250, code page 1252 only ("Remarks can use only English and Western European characters."). `validations` required, `[]` for none ("Validations is required; send an empty list for none."), no nulls, each expression once; each with `regularExpressionId` > 0 and a `validationMessage` of 1 to 500 characters. |
 | Layout (`SurveyLayoutDtoValidator`) | `rows` required, no null row; each row has 1 to 3 positive `surveyTemplateIds` ("A row holds one to 3 questions.") and a positive `sectionId` when sent. |
 
