@@ -70,6 +70,7 @@ public class WebAppFactory : WebApplicationFactory<Program>
             ["SsoV2Service:ClientId"] = "gss-test",
             ["SsoV2Service:ClientSecret"] = "test-only-secret",
             ["SsoV2Service:RedirectUri"] = "http://localhost:4200/auth/callback",
+            ["ShareLinks:TokenKeys:1"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
             ["MisService:Url"] = "https://mis.internal.example.com",
             ["AsmService:Url"] = "https://asm.internal.example.com",
         };

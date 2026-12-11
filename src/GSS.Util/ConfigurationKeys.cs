@@ -35,6 +35,9 @@ public static class ConfigurationKeys
     /// <summary>Legacy survey entry (old EMS/ERS survey URLs).</summary>
     public const string LegacySurveyEntry = "LegacySurveyEntry";
 
+    /// <summary>Survey share links (public and signed-in).</summary>
+    public const string ShareLinks = "ShareLinks";
+
     /// <summary>Survey drop downs filled from MIS.</summary>
     public const string SurveyDropDowns = "SurveyDropDowns";
 

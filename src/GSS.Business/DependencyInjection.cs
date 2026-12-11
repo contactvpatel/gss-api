@@ -1,3 +1,4 @@
+using GSS.Business.Helpers;
 using GSS.Business.Mappings;
 using GSS.Business.Services;
 using GSS.Business.Services.Interfaces;
@@ -65,6 +66,9 @@ public static class DependencyInjection
 
         // Legacy survey entry (old EMS/ERS survey links): remove with LegacySurveyEntryController to retire it.
         services.AddScoped<ILegacySurveyEntryService, LegacySurveyEntryService>();
+
+        // Share links: the token protector holds the parsed keys, so it is a singleton.
+        services.AddSingleton<IShareLinkTokenProtector, ShareLinkTokenProtector>();
 
         return services;
     }

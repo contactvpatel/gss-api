@@ -37,6 +37,11 @@ public static class ConfigurationExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<ShareLinkOptions>()
+            .Bind(configuration.GetSection(ConfigurationKeys.ShareLinks))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.AddOptions<SurveyDropDownOptions>()
             .Bind(configuration.GetSection(ConfigurationKeys.SurveyDropDowns))
             .ValidateDataAnnotations()
