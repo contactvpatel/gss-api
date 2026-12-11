@@ -15,6 +15,14 @@ public interface ISurveyResponseRepository
     /// <exception cref="InvalidOperationException">No transaction is open, or the server refused the lock.</exception>
     Task LockAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Holds, until the transaction ends, an exclusive application lock named <paramref name="resource"/> (at most 255
+    /// characters), waiting as <see cref="LockAsync(SurveyResponseLookup, CancellationToken)"/> does. Needs an open
+    /// Unit of Work transaction.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open, or the server refused the lock.</exception>
+    Task LockResourceAsync(string resource, CancellationToken cancellationToken = default);
+
     /// <summary>The first active response matching the lookup, or null.</summary>
     Task<SurveyResponseRecord?> FindAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken = default);
 

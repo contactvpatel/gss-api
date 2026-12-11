@@ -158,6 +158,9 @@ Package defaults, written on every response unless the endpoint already set the 
 | `global` | 100 requests/minute | Every endpoint (`DefaultPolicy` **and** `GlobalPolicy`). |
 | `strict` | 10 requests/minute | `[EnableRateLimiting("strict")]`: `SsoController` logout, on top of `global`. |
 | `renew` | 10 requests/minute per bearer token | `[EnableRateLimiting(RenewTokenPartitionKeyResolver.PolicyName)]`: `SsoController` renew-token, on top of `global`. |
+| `legacy-entry` | 60 requests/minute | `LegacySurveyEntryController` open, on top of `global`. |
+| `share-link-open` | 30 requests/minute | `PublicShareLinkController` link info (anonymous, so per client IP), on top of `global`. |
+| `share-link-save` | 10 requests/minute | `SignedInShareLinkController` save (per signed-in person), on top of `global`. |
 
 - **Partition** (automatic, first match): an application resolver, then authenticated user (`pid`), then client IP (IPv6 by `/64`). Authentication runs first, so a signed-in user has their own bucket. A request with no client IP gets 429 (`AnonymousFallback: Reject`).
 - **Renew is keyed by its token** (`Api/RateLimiting/RenewTokenPartitionKeyResolver`, registered with `AddApiPipelineRateLimitPartitionKeyResolver`). Renew usually carries an expired token, which authentication rejects, so the built-in chain would key it by IP and every user behind one NAT, VPN or carrier address would share 10 renewals a minute. The resolver keys the `renew` policy by SHA-256 of the bearer token (never the raw token), so each client has its own bucket; nobody can spend another client's without its token. Minting tokens for fresh buckets is still capped per IP by `global`. No bearer token: the request falls back to IP. Every other policy is left to the built-in chain.

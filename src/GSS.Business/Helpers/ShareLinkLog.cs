@@ -16,4 +16,10 @@ internal static partial class ShareLinkLog
 
     [LoggerMessage(EventId = 3303, Level = LogLevel.Warning, Message = "Share link {ShareLinkId} can't show its address: key version {KeyVersion} is not configured or the cipher does not match")]
     public static partial void UrlUnavailable(this ILogger logger, int shareLinkId, byte keyVersion);
+
+    [LoggerMessage(EventId = 3304, Level = LogLevel.Information, Message = "Share link {ShareLinkId} of survey {SurveyId} opened as launch {LaunchId} (has response: {HasResponse})")]
+    public static partial void Opened(this ILogger logger, int shareLinkId, int surveyId, Guid launchId, bool hasResponse);
+
+    [LoggerMessage(EventId = 3305, Level = LogLevel.Information, Message = "Share link {ShareLinkId} of survey {SurveyId} refused a new response: {State}")]
+    public static partial void NewResponseRefused(this ILogger logger, int shareLinkId, int surveyId, string state);
 }

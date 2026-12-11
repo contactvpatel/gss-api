@@ -18,6 +18,9 @@ public sealed class SurveyResponseRepository : ISurveyResponseRepository
     /// <summary>How long a save waits for another save of the same answers to finish.</summary>
     private const int LockTimeoutMs = 10_000;
 
+    /// <summary>sp_getapplock's resource is nvarchar(255).</summary>
+    private const int MaxResourceLength = 255;
+
     // sp_getapplock returns its result instead of throwing: 0/1 granted, -1 timed out, -2 canceled, -3 deadlock victim.
     private const string LockSql = @"DECLARE @result int;
 EXEC @result = sp_getapplock @Resource = @Resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @TimeoutMs;
@@ -87,14 +90,23 @@ JOIN OPENJSON(@Json) WITH ([SurveyResponseAnswerId] int, [ResponseId] int, [Valu
     }
 
     /// <inheritdoc />
-    public async Task LockAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken = default)
+    public Task LockAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(lookup);
         string resource = lookup.LockName();
-        if (resource.Length > 255)
+        if (resource.Length > MaxResourceLength)
         {
             resource = "survey-response:sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resource)));
         }
+
+        return LockResourceAsync(resource, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task LockResourceAsync(string resource, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resource);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(resource.Length, MaxResourceLength, nameof(resource));
 
         int result = await DapperCalls.InTransactionAsync(_transactionManager,
             (connection, transaction) => connection.ExecuteScalarAsync<int>(new CommandDefinition(

@@ -3,6 +3,7 @@ using GSS.Business.DTOs;
 using GSS.Business.Helpers;
 using GSS.Business.Models;
 using GSS.Business.Services.Interfaces;
+using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
 using GSS.Core.Interfaces.Services;
@@ -17,8 +18,9 @@ namespace GSS.Business.Services;
 /// Surveys opened for one respondent (launches), whatever opened them. Saves the answers into the legacy response
 /// tables exactly as the old MVC page did, then tells the host through the completion outbox. A launch's context is
 /// fixed when it is stored; a save takes it from there, so a request cannot point the answers at another event, person
-/// or response. Knows nothing of how a launch was opened: the legacy survey entry and host launches each pass the
-/// access their endpoints grant.
+/// or response. Knows nothing of how a launch was opened: the legacy survey entry, host launches and share links each
+/// pass the access their endpoints grant. A share-link launch is used only while its link is active and its survey
+/// published, and is never reported to a host: a link's application ID has no completion callback.
 /// </summary>
 public partial class SurveyLaunchService(
     ISurveyRenderService renderService,
@@ -28,6 +30,7 @@ public partial class SurveyLaunchService(
     IDesignAssetService designAssetService,
     ISurveyLaunchRepository launchRepository,
     ISurveyResponseRepository responseRepository,
+    ISurveyShareLinkRepository linkRepository,
     ISurveyCompletionOutboxRepository outboxRepository,
     ISurveyCallbackService callbackService,
     IUnitOfWork unitOfWork,
@@ -39,6 +42,8 @@ public partial class SurveyLaunchService(
     public const int CleanupBatchSize = 1000;
 
     private const string ReadOnlyMessage = "This survey is open in read-only mode. Changes cannot be saved.";
+
+    private const string UnpublishedMessage = "This survey is no longer published, so answers can't be saved.";
 
     private static readonly HashSet<string> TypedAnswerTypes =
         ["Text Box", "Text Area (Multiline Text Box)", "Date", "Time", "Rating Star", "Single Checkbox", "Multiple CheckBox", QuestionTypeNames.Ranking];
@@ -59,7 +64,7 @@ public partial class SurveyLaunchService(
         SurveyLaunchAccess access, Guid launchId, CancellationToken cancellationToken = default)
     {
         var launch = await GetLaunchAsync(access, launchId, cancellationToken).ConfigureAwait(false);
-        if (launch is null)
+        if (launch is null || !await IsUsableAsync(launch, cancellationToken).ConfigureAwait(false))
         {
             return Result<SurveyLaunchFormDto>.NotFound();
         }
@@ -86,6 +91,22 @@ public partial class SurveyLaunchService(
             return Result<SurveyLaunchSavedDto>.Failure(ReadOnlyMessage);
         }
 
+        SurveyShareLink? link = null;
+        if (IsLinkSource(launch.Source))
+        {
+            link = await GetLinkAsync(launch, cancellationToken).ConfigureAwait(false);
+            if (link is null)
+            {
+                return Result<SurveyLaunchSavedDto>.NotFound();
+            }
+        }
+
+        var survey = await surveyService.GetDetailAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
+        if (link is not null && survey is not { IsSuccess: true, Value.IsActive: true })
+        {
+            return Result<SurveyLaunchSavedDto>.Conflict(UnpublishedMessage);
+        }
+
         var render = await renderService.GetAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
         if (!render.IsSuccess)
         {
@@ -98,21 +119,45 @@ public partial class SurveyLaunchService(
         }
 
         LogMissingRequired(launch.SurveyId, render.Value.Questions, dto.Answers);
-        string anonymity = await GetAnonymityAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
+        string anonymity = await AnonymityOfAsync(survey, cancellationToken).ConfigureAwait(false);
         bool anonymous = anonymity == SurveyAnonymity.Yes || (anonymity == SurveyAnonymity.Optional && dto.Anonymous);
-        bool tellHost = launch.SurveyOccurrenceId is null && callbackService.IsConfigured(launch.ApplicationId);
-        if (launch.SurveyOccurrenceId is null && !tellHost)
+
+        // A share link's application ID never has a completion callback: no host to tell, nothing worth logging, and
+        // no external call that could end up inside the transaction.
+        bool tellHost = link is null && launch.SurveyOccurrenceId is null && callbackService.IsConfigured(launch.ApplicationId);
+        if (link is null && launch.SurveyOccurrenceId is null && !tellHost)
         {
             LogNoCallback(launch.ApplicationId);
         }
 
+        // A signed-in link keeps one response per person across all the survey's signed-in links (revoked ones too).
+        IReadOnlyList<Guid> personLinks = launch.Source == SurveyLaunchSources.SsoLink
+            ? await linkRepository.GetSsoApplicationIdsAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false)
+            : [];
         var lookup = Lookup(launch);
         int? outboxId = null;
         var saved = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-            await responseRepository.LockAsync(lookup, ct).ConfigureAwait(false);
-            var existing = await FindExistingAsync(lookup, ct).ConfigureAwait(false);
+            SurveyResponseRecord? existing;
+            if (launch.Source == SurveyLaunchSources.SsoLink)
+            {
+                await responseRepository.LockResourceAsync(PersonLockName(launch), ct).ConfigureAwait(false);
+                existing = await responseRepository.FindLinkResponseAsync(launch.SurveyId, personLinks, launch.UserId, ct)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await responseRepository.LockAsync(lookup, ct).ConfigureAwait(false);
+                existing = await FindExistingAsync(lookup, ct).ConfigureAwait(false);
+            }
+
+            if (existing is null && link is not null
+                && await RefuseNewResponseAsync(link, now, ct).ConfigureAwait(false) is { } refusal)
+            {
+                return Result<SurveyLaunchSavedDto>.Conflict(refusal);
+            }
+
             bool created = existing is null;
             SurveyResponseRecord response;
             List<SurveyResponseAnswerRecord> answers = [];
@@ -207,7 +252,7 @@ public partial class SurveyLaunchService(
         SurveyLaunchAccess access, Guid launchId, int designAssetId, CancellationToken cancellationToken = default)
     {
         var launch = await GetLaunchAsync(access, launchId, cancellationToken).ConfigureAwait(false);
-        if (launch is null)
+        if (launch is null || !await IsUsableAsync(launch, cancellationToken).ConfigureAwait(false))
         {
             return Result<DesignAssetFileDto>.NotFound();
         }
@@ -244,13 +289,84 @@ public partial class SurveyLaunchService(
         }
 
         var launch = await launchRepository.GetActiveAsync(launchId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken).ConfigureAwait(false);
-        return launch is not null && access.Allows(launch) ? launch : null;
+        if (launch is null || !access.Allows(launch))
+        {
+            return null;
+        }
+
+        // A signed-in link's response is found by its CreatedBy; public ones have 0, so a launch must name a person.
+        return launch.Source == SurveyLaunchSources.SsoLink && launch.UserId <= 0 ? null : launch;
+    }
+
+    private static bool IsLinkSource(string source)
+    {
+        return source is SurveyLaunchSources.SsoLink or SurveyLaunchSources.PublicLink;
+    }
+
+    /// <summary>
+    /// The active link a share-link launch was opened through, when it still serves the launch's mode; null otherwise
+    /// (revoked, deleted, or another mode).
+    /// </summary>
+    private async Task<SurveyShareLink?> GetLinkAsync(SurveyLaunchRecord launch, CancellationToken cancellationToken)
+    {
+        string mode = launch.Source == SurveyLaunchSources.SsoLink ? ShareLinkAccessModes.Sso : ShareLinkAccessModes.Public;
+        var link = await linkRepository.GetByApplicationIdAsync(launch.ApplicationId, cancellationToken).ConfigureAwait(false);
+        return link is { IsActive: true } && link.SurveyId == launch.SurveyId && link.AccessMode == mode ? link : null;
+    }
+
+    /// <summary>
+    /// Whether the launch may still be used: always for other sources; for a share link, while the link is active and
+    /// its survey published (the render read also draws drafts, so it does not check that).
+    /// </summary>
+    private async Task<bool> IsUsableAsync(SurveyLaunchRecord launch, CancellationToken cancellationToken)
+    {
+        if (!IsLinkSource(launch.Source))
+        {
+            return true;
+        }
+
+        if (await GetLinkAsync(launch, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return false;
+        }
+
+        var survey = await surveyService.GetDetailAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
+        return survey is { IsSuccess: true, Value.IsActive: true };
+    }
+
+    /// <summary>
+    /// Why the link takes no new response now, or null when it does. A capped link counts under its own lock, so two
+    /// people's first saves cannot both take its last place.
+    /// </summary>
+    private async Task<string?> RefuseNewResponseAsync(SurveyShareLink link, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        if (link.MaxResponses is not null)
+        {
+            await responseRepository.LockResourceAsync(
+                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"share-link-cap:{link.SurveyShareLinkId}"),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        string state = await ShareLinkStates.ReadAsync(link, responseRepository, nowUtc, cancellationToken).ConfigureAwait(false);
+        if (state == ShareLinkStates.Open)
+        {
+            return null;
+        }
+
+        logger.NewResponseRefused(link.SurveyShareLinkId, link.SurveyId, state);
+        return ShareLinkStates.RefusalMessage(state);
+    }
+
+    /// <summary>Saves of one person's signed-in response to one survey run one after the other.</summary>
+    private static string PersonLockName(SurveyLaunchRecord launch)
+    {
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"share-link-response:{launch.SurveyId}:{launch.UserId}");
     }
 
     private async Task<Result<SurveyLaunchFormDto>> BuildFormAsync(
         SurveyLaunchRecord launch, SurveyRenderDto survey, CancellationToken cancellationToken)
     {
-        var existing = await FindExistingAsync(Lookup(launch), cancellationToken).ConfigureAwait(false);
+        var existing = await FindShownAsync(launch, cancellationToken).ConfigureAwait(false);
         var saved = existing is null
             ? []
             : await responseRepository.GetAnswersAsync(existing.SurveyResponseId, cancellationToken).ConfigureAwait(false);
@@ -291,6 +407,12 @@ public partial class SurveyLaunchService(
     private async Task<string> GetAnonymityAsync(int surveyId, CancellationToken cancellationToken)
     {
         var survey = await surveyService.GetDetailAsync(surveyId, cancellationToken).ConfigureAwait(false);
+        return await AnonymityOfAsync(survey, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The anonymity of a survey already read; <see cref="SurveyAnonymity.No"/> when it was not found.</summary>
+    private async Task<string> AnonymityOfAsync(Result<SurveyDto> survey, CancellationToken cancellationToken)
+    {
         if (!survey.IsSuccess)
         {
             return SurveyAnonymity.No;
@@ -349,6 +471,22 @@ public partial class SurveyLaunchService(
         return lookup.NamesAResponse
             ? await responseRepository.FindAsync(lookup, cancellationToken).ConfigureAwait(false)
             : null;
+    }
+
+    /// <summary>
+    /// The response the launch's form shows: for a signed-in link, the person's response through any of the survey's
+    /// signed-in links; otherwise the one its own values name. A public link's launch never shows one.
+    /// </summary>
+    private async Task<SurveyResponseRecord?> FindShownAsync(SurveyLaunchRecord launch, CancellationToken cancellationToken)
+    {
+        if (launch.Source != SurveyLaunchSources.SsoLink)
+        {
+            return await FindExistingAsync(Lookup(launch), cancellationToken).ConfigureAwait(false);
+        }
+
+        var applicationIds = await linkRepository.GetSsoApplicationIdsAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
+        return await responseRepository.FindLinkResponseAsync(launch.SurveyId, applicationIds, launch.UserId, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static SurveyResponseLookup Lookup(SurveyLaunchRecord launch)

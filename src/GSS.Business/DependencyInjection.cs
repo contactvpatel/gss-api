@@ -70,6 +70,7 @@ public static class DependencyInjection
         // Share links: the token protector holds the parsed keys, so it is a singleton.
         services.AddSingleton<IShareLinkTokenProtector, ShareLinkTokenProtector>();
         services.AddScoped<ISurveyShareLinkService, SurveyShareLinkService>();
+        services.AddScoped<IShareLinkLaunchService, ShareLinkLaunchService>();
 
         return services;
     }
