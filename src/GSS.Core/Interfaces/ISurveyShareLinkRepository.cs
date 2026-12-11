@@ -17,6 +17,12 @@ public interface ISurveyShareLinkRepository : IRepository<SurveyShareLink>
     /// <summary>The survey's links, oldest first.</summary>
     Task<IReadOnlyList<SurveyShareLink>> GetBySurveyAsync(int surveyId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Writes the token's cipher and key version (a new link's cipher needs its ID, so it follows the insert; key
+    /// rotation rewrites it). False when the link is deleted or missing.
+    /// </summary>
+    Task<bool> UpdateTokenCipherAsync(int id, byte[] cipher, byte keyVersion, CancellationToken cancellationToken = default);
+
     /// <summary>The <c>ApplicationId</c> of each of the survey's signed-in links (revoked ones too: their responses still belong to the person).</summary>
     Task<IReadOnlyList<Guid>> GetSsoApplicationIdsAsync(int surveyId, CancellationToken cancellationToken = default);
 

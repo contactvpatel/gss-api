@@ -1,3 +1,4 @@
+using Dapper;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.Core.Interfaces.Base;
@@ -62,6 +63,26 @@ public sealed class SurveyShareLinkRepository(
             SET [Label] = @Label, [OpensAt] = @OpensAt, [ClosesAt] = @ClosesAt, [MaxResponses] = @MaxResponses,
                 [IsActive] = @IsActive, [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
             WHERE [SurveyShareLinkId] = @SurveyShareLinkId AND [IsDeleted] = 0";
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> UpdateTokenCipherAsync(
+        int id, byte[] cipher, byte keyVersion, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cipher);
+        // Only the audit values are taken from this stub; it is never written as a whole.
+        var audit = new SurveyShareLink { SurveyShareLinkId = id };
+        SetAuditFieldsForUpdate(audit);
+
+        int rows = await WriteAsync((connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
+            @"UPDATE [dbo].[SurveyShareLink]
+              SET [TokenCipher] = @Cipher, [TokenKeyVersion] = @KeyVersion,
+                  [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
+              WHERE [SurveyShareLinkId] = @Id AND [IsDeleted] = 0",
+            new { Id = id, Cipher = cipher, KeyVersion = keyVersion, audit.LastUpdated, audit.LastUpdatedBy },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken).ConfigureAwait(false);
+        return rows > 0;
     }
 
     /// <inheritdoc />

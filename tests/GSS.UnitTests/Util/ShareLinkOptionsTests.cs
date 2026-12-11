@@ -19,6 +19,38 @@ public class ShareLinkOptionsTests
     private static List<ValidationResult> Validate(ShareLinkOptions options) =>
         options.Validate(new ValidationContext(options)).ToList();
 
+    private static List<ValidationResult> ValidateProperties(ShareLinkOptions options)
+    {
+        List<ValidationResult> results = [];
+        Validator.TryValidateObject(options, new ValidationContext(options), results, validateAllProperties: true);
+        return results;
+    }
+
+    [Theory]
+    [InlineData("https://gss.example.org")]
+    [InlineData("https://gss.example.org/")]
+    [InlineData("")]
+    public void UiBaseUrl_HttpsOrBlank_Passes(string url)
+    {
+        var options = Valid();
+        options.UiBaseUrl = url;
+
+        ValidateProperties(options).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("http://gss.example.org")]
+    [InlineData("https://localhost")]
+    [InlineData("not a url")]
+    public void UiBaseUrl_NotExternalHttps_IsRejected(string url)
+    {
+        var options = Valid();
+        options.UiBaseUrl = url;
+
+        ValidateProperties(options).Should().ContainSingle()
+            .Which.MemberNames.Should().Contain(nameof(ShareLinkOptions.UiBaseUrl));
+    }
+
     [Fact]
     public void Validate_Passes_ForAValidKey_AndHasLifetimeDefaults()
     {

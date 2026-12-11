@@ -42,7 +42,8 @@ public class ShareLinkTokensTests
     [InlineData("AAAAAAAAAAAAAAAAAAAA+A")]
     [InlineData("AAAAAAAAAAAAAAAAAAAA/A")]
     [InlineData("AAAAAAAAAAAAAAAAAAAAA=")]
-    public void TryParse_RejectsWrongLengthOrAlphabet(string token)
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAB")]
+    public void TryParse_RejectsWrongLengthAlphabetOrNonCanonicalTrailingBits(string token)
     {
         ShareLinkTokens.TryParse(token, out _).Should().BeFalse();
     }

@@ -159,7 +159,7 @@ public abstract class DapperRepositoryBase<T>(
     /// (<see cref="IDapperTransactionManager.EnterCommand"/>), left open for the transaction. Otherwise: on a new write
     /// connection, opened by <see cref="DatabaseConnections.OpenAsync(System.Data.Common.DbConnection, CancellationToken)"/> and disposed afterwards.
     /// </summary>
-    private async Task<TResult> WriteAsync<TResult>(Func<IDbConnection, IDbTransaction?, Task<TResult>> write, CancellationToken cancellationToken)
+    protected async Task<TResult> WriteAsync<TResult>(Func<IDbConnection, IDbTransaction?, Task<TResult>> write, CancellationToken cancellationToken)
     {
         var transaction = transactionManager.GetCurrentTransaction();
         if (transaction?.Connection is IDbConnection transactionConnection)

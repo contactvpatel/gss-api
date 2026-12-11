@@ -18,7 +18,7 @@ public static class ShareLinkTokens
     /// <summary>A new random token, written.</summary>
     public static string Generate() => Encode(RandomNumberGenerator.GetBytes(RawLength));
 
-    /// <summary>Decodes a written token; false for anything but exactly 22 base64url characters of 16 bytes.</summary>
+    /// <summary>Decodes a written token; false for anything but the canonical 22 base64url characters of 16 bytes.</summary>
     public static bool TryParse(string token, out byte[] raw)
     {
         raw = [];
@@ -33,7 +33,14 @@ public static class ShareLinkTokens
             return false;
         }
 
-        raw = buffer[..written].ToArray();
+        byte[] decoded = buffer[..written].ToArray();
+        // Only the canonical spelling is a token: a variant with other trailing bits would reach the same row.
+        if (!string.Equals(Encode(decoded), token, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        raw = decoded;
         return true;
     }
 

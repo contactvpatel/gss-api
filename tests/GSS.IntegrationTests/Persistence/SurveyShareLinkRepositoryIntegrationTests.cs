@@ -81,6 +81,34 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
+    public async Task UpdateTokenCipher_ChangesOnlyTheCipherAndKeyVersion()
+    {
+        var seed = await ArrangeAsync();
+        var link = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 1));
+        byte[] cipher = Enumerable.Range(0, 44).Select(i => (byte)(i + 7)).ToArray();
+
+        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, cipher, 2)).Should().BeTrue();
+
+        var stored = (await seed.Links.GetByIdAsync(link.SurveyShareLinkId))!;
+        stored.TokenCipher.Should().Equal(cipher);
+        stored.TokenKeyVersion.Should().Be(2);
+        stored.TokenHash.Should().Equal(link.TokenHash);
+        stored.Label.Should().Be(link.Label);
+        stored.ApplicationId.Should().Be(link.ApplicationId);
+    }
+
+    [Fact]
+    public async Task UpdateTokenCipher_DeletedOrMissingRow_ReturnsFalse()
+    {
+        var seed = await ArrangeAsync();
+        var link = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 1));
+        await seed.Links.DeleteAsync(link);
+
+        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, new byte[44], 1)).Should().BeFalse();
+        (await seed.Links.UpdateTokenCipherAsync(int.MaxValue, new byte[44], 1)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task TokenHash_AndApplicationId_AreUnique()
     {
         var seed = await ArrangeAsync();

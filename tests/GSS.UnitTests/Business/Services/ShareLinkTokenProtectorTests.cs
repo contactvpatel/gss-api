@@ -35,6 +35,19 @@ public class ShareLinkTokenProtectorTests
         protector.Reveal(42, cipher, version).Should().Be(ShareLinkTokens.Encode(raw));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    [InlineData(17)]
+    public void Protect_RawNot16Bytes_Throws(int length)
+    {
+        var protector = Create(1, 1);
+
+        Action act = () => protector.Protect(42, new byte[length]);
+
+        act.Should().Throw<ArgumentException>();
+    }
+
     [Fact]
     public void Reveal_WithOtherLinkId_ReturnsNull()
     {
