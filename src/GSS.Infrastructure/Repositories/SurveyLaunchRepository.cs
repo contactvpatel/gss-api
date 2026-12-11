@@ -13,7 +13,7 @@ public sealed class SurveyLaunchRepository : ISurveyLaunchRepository
 {
     private const string Columns = @"[SurveyLaunchId], [LaunchKey], [Source], [SurveyId], [ApplicationId], [UserId], [RoleId],
        [PositionId], [EventId], [EntityId], [GeoLevelId], [DepartmentId], [SurveyOccurrenceId], [PersonId],
-       [PersonEntityId], [Mode], [HostTheme], [PrefillJson], [Created], [ExpiresAt]";
+       [PersonEntityId], [Mode], [HostTheme], [PrefillJson], [Created], [ExpiresAt], [ConsumedAt]";
 
     private const string InsertSql = @"INSERT INTO [dbo].[SurveyLaunch]
     ([LaunchKey], [Source], [SurveyId], [ApplicationId], [UserId], [RoleId], [PositionId], [EventId], [EntityId],
@@ -28,6 +28,9 @@ VALUES
     private const string GetActiveSql = "SELECT " + Columns + @"
 FROM [dbo].[SurveyLaunch]
 WHERE [LaunchKey] = @LaunchKey AND [ExpiresAt] > @Now";
+
+    private const string ConsumeSql = @"UPDATE [dbo].[SurveyLaunch] SET [ConsumedAt] = @Now
+WHERE [LaunchKey] = @LaunchKey AND [ConsumedAt] IS NULL";
 
     private const string DeleteExpiredSql = @"DELETE TOP (@BatchSize) FROM [dbo].[SurveyLaunch]
 WHERE [ExpiresAt] < @Before";
@@ -61,6 +64,16 @@ WHERE [ExpiresAt] < @Before";
             (connection, transaction) => connection.QueryFirstOrDefaultAsync<SurveyLaunchRecord>(
                 new CommandDefinition(GetActiveSql, new { LaunchKey = launchKey, Now = nowUtc }, transaction, cancellationToken: cancellationToken)),
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryConsumeAsync(Guid launchKey, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        int rows = await DapperCalls.WriteAsync(_connectionFactory, _transactionManager,
+            (connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
+                ConsumeSql, new { LaunchKey = launchKey, Now = nowUtc }, transaction, cancellationToken: cancellationToken)),
+            cancellationToken).ConfigureAwait(false);
+        return rows == 1;
     }
 
     /// <inheritdoc />

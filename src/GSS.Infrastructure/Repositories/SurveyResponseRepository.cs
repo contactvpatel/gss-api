@@ -35,6 +35,18 @@ WHERE [SurveyId] = @SurveyId AND [ApplicationId] = @ApplicationId AND [IsDeleted
 ORDER BY [SurveyResponseId]
 OPTION (RECOMPILE)";
 
+    private const string FindLinkSql = @"SELECT TOP (1) [SurveyResponseId], [SurveyId], [EventId], [GeoLevelId], [EntityId],
+       [DepartmentId], [RoleId], [PositionId], [SurveyOccurrenceId], [ApplicationId], [PersonId], [PersonEntityId],
+       [Created], [CreatedBy], [LastUpdated], [LastUpdatedBy]
+FROM [dbo].[SurveyResponse]
+WHERE [SurveyId] = @SurveyId AND [ApplicationId] IN @ApplicationIds AND [CreatedBy] = @PersonId AND [IsDeleted] = 0
+ORDER BY [SurveyResponseId]";
+
+    private const string CountByApplicationSql = @"SELECT [ApplicationId], COUNT(*) AS [Total]
+FROM [dbo].[SurveyResponse]
+WHERE [SurveyId] = @SurveyId AND [ApplicationId] IN @ApplicationIds AND [IsDeleted] = 0
+GROUP BY [ApplicationId]";
+
     private const string AnswersSql = @"SELECT [SurveyResponseAnswerId], [SurveyResponseId], [QuestionId], [ResponseId], [Value]
 FROM [dbo].[SurveyResponseAnswer]
 WHERE [SurveyResponseId] = @SurveyResponseId AND [IsDeleted] = 0
@@ -109,6 +121,45 @@ JOIN OPENJSON(@Json) WITH ([SurveyResponseAnswerId] int, [ResponseId] int, [Valu
                 transaction,
                 cancellationToken: cancellationToken)),
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<SurveyResponseRecord?> FindLinkResponseAsync(
+        int surveyId, IReadOnlyList<Guid> applicationIds, int personId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(applicationIds);
+        if (applicationIds.Count == 0)
+        {
+            return Task.FromResult<SurveyResponseRecord?>(null);
+        }
+
+        return DapperCalls.ReadAsync(_connectionFactory, _transactionManager,
+            (connection, transaction) => connection.QueryFirstOrDefaultAsync<SurveyResponseRecord>(new CommandDefinition(
+                FindLinkSql,
+                new { SurveyId = surveyId, ApplicationIds = applicationIds, PersonId = personId },
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Dictionary<Guid, int>> CountByApplicationIdsAsync(
+        int surveyId, IReadOnlyList<Guid> applicationIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(applicationIds);
+        if (applicationIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await DapperCalls.ReadAsync(_connectionFactory, _transactionManager,
+            async (connection, transaction) => (await connection.QueryAsync<(Guid ApplicationId, int Total)>(new CommandDefinition(
+                CountByApplicationSql,
+                new { SurveyId = surveyId, ApplicationIds = applicationIds },
+                transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false)).AsList(),
+            cancellationToken).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.ApplicationId, r => r.Total);
     }
 
     /// <inheritdoc />

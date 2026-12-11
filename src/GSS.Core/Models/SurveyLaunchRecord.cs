@@ -65,6 +65,9 @@ public sealed class SurveyLaunchRecord
 
     /// <summary>When the launch runs out (UTC).</summary>
     public DateTime ExpiresAt { get; set; }
+
+    /// <summary>When a public share-link launch saved its one response (UTC); null until then and for other sources.</summary>
+    public DateTime? ConsumedAt { get; set; }
 }
 
 /// <summary>Values of <see cref="SurveyLaunchRecord.Source"/>.</summary>
@@ -75,6 +78,12 @@ public static class SurveyLaunchSources
 
     /// <summary>Asked for by a host API; reserved for the launch-ticket integration.</summary>
     public const string HostApi = "HostApi";
+
+    /// <summary>Made through a public share link; answered without sign-in, once per launch.</summary>
+    public const string PublicLink = "PublicLink";
+
+    /// <summary>Made through a signed-in share link; answered by the signed-in person.</summary>
+    public const string SsoLink = "SsoLink";
 }
 
 /// <summary>Values of <see cref="SurveyLaunchRecord.Mode"/>.</summary>

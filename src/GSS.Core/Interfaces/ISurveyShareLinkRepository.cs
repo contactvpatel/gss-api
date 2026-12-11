@@ -1,0 +1,26 @@
+using GSS.Core.Entities;
+using GSS.Core.Interfaces.Base;
+
+namespace GSS.Core.Interfaces;
+
+/// <summary>
+/// <see cref="SurveyShareLink"/> data access. Reads skip deleted links; revoked (inactive) ones are returned.
+/// </summary>
+public interface ISurveyShareLinkRepository : IRepository<SurveyShareLink>
+{
+    /// <summary>The link whose token hashes to <paramref name="hash"/>, or null.</summary>
+    Task<SurveyShareLink?> GetByTokenHashAsync(byte[] hash, CancellationToken cancellationToken = default);
+
+    /// <summary>The link marking its launches and responses with <paramref name="applicationId"/>, or null.</summary>
+    Task<SurveyShareLink?> GetByApplicationIdAsync(Guid applicationId, CancellationToken cancellationToken = default);
+
+    /// <summary>The survey's links, oldest first.</summary>
+    Task<IReadOnlyList<SurveyShareLink>> GetBySurveyAsync(int surveyId, CancellationToken cancellationToken = default);
+
+    /// <summary>The <c>ApplicationId</c> of each of the survey's signed-in links (revoked ones too: their responses still belong to the person).</summary>
+    Task<IReadOnlyList<Guid>> GetSsoApplicationIdsAsync(int surveyId, CancellationToken cancellationToken = default);
+
+    /// <summary>Up to <paramref name="take"/> links whose cipher was not made with <paramref name="currentVersion"/>.</summary>
+    Task<IReadOnlyList<SurveyShareLink>> GetNeedingRotationAsync(
+        byte currentVersion, int take, CancellationToken cancellationToken = default);
+}

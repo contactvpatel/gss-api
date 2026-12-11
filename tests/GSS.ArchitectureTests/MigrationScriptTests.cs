@@ -60,6 +60,7 @@ public partial class MigrationScriptTests
         ("Migrations.20261207-120000-GSS-021-SurveyFieldRule-Branches.sql", "a490d7d42eaed23f7d0c12d517619fb54de782bade818a53f2423761b8d5ca60"),
         ("Migrations.20261207-140000-GSS-022-SurveyFieldRule-Effects.sql", "bd27d609d82a7b8fc9e604a3766caf22337b3bf26e69f8c726bef83f980fe847"),
         ("Migrations.20261208-100000-GSS-023-Survey-Response-Export.sql", "575ac57d076776e6911e957b0256eee660d532b7a11fe9b85d1011bbc8e97129"),
+        ("Migrations.20261211-100000-GSS-024-Survey-Share-Links.sql", "a28312f29705a6190540ce53463f0edaecbec9bd3244b129cab7c59a2aa3e18b"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

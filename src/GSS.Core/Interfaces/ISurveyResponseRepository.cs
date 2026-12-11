@@ -18,6 +18,19 @@ public interface ISurveyResponseRepository
     /// <summary>The first active response matching the lookup, or null.</summary>
     Task<SurveyResponseRecord?> FindAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The person's active response to the survey through any of the share links (<paramref name="applicationIds"/>): the
+    /// one with the lowest ID. Matches <c>CreatedBy</c>, not <c>PersonId</c>, which an anonymous answer leaves null.
+    /// </summary>
+    Task<SurveyResponseRecord?> FindLinkResponseAsync(
+        int surveyId, IReadOnlyList<Guid> applicationIds, int personId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// How many active responses the survey has for each application ID; an ID without responses is absent from the result.
+    /// </summary>
+    Task<Dictionary<Guid, int>> CountByApplicationIdsAsync(
+        int surveyId, IReadOnlyList<Guid> applicationIds, CancellationToken cancellationToken = default);
+
     /// <summary>The response's active answers.</summary>
     Task<IReadOnlyList<SurveyResponseAnswerRecord>> GetAnswersAsync(int surveyResponseId, CancellationToken cancellationToken = default);
 
