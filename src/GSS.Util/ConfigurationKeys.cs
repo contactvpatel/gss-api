@@ -38,6 +38,9 @@ public static class ConfigurationKeys
     /// <summary>Survey share links (public and signed-in).</summary>
     public const string ShareLinks = "ShareLinks";
 
+    /// <summary>CAPTCHA of public share links.</summary>
+    public const string Captcha = "Captcha";
+
     /// <summary>Survey drop downs filled from MIS.</summary>
     public const string SurveyDropDowns = "SurveyDropDowns";
 

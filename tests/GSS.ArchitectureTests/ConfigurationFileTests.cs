@@ -94,4 +94,20 @@ public class ConfigurationFileTests
             .Select(f => Path.GetRelativePath(root, f))];
         offenders.Should().BeEmpty(because: "cache failures must degrade, not throw");
     }
+
+    /// <summary>
+    /// The CAPTCHA secret comes only from the environment (Captcha__SecretKey); the tracked settings name the provider's
+    /// verify endpoint and leave both keys blank, so a missing one fails startup instead of using a tracked value.
+    /// </summary>
+    [Fact]
+    public void Captcha_KeysAreNeverTracked()
+    {
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryPaths.Root, "src", "GSS.Api", "appsettings.json"))
+            .Build();
+
+        configuration["Captcha:VerifyUrl"].Should().Be("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+        configuration["Captcha:SecretKey"].Should().BeEmpty();
+        configuration["Captcha:SiteKey"].Should().BeEmpty();
+    }
 }

@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace GSS.Infrastructure.Extensions;
 
 /// <summary>
-/// Registers the SSO, MIS and ASM typed HTTP clients with the HttpResilience.NET pipeline.
+/// Registers the outbound typed HTTP clients (SSO, MIS, ASM, host callbacks, CAPTCHA) with the HttpResilience.NET pipeline.
 /// </summary>
 public static class HttpClientRegistrationExtensions
 {
@@ -23,17 +23,21 @@ public static class HttpClientRegistrationExtensions
     private const string SsoV2ServiceName = ConfigurationKeys.SsoV2Service;
     private const string SurveyCallbackServiceName = "SurveyCallbackService";
 
+    /// <summary>Client name of the CAPTCHA provider (its <c>HttpResilience:Clients</c> section and metric tags).</summary>
+    public const string CaptchaClientName = "TurnstileCaptchaService";
+
     // Responses are buffered (ResponseContentRead), so this caps memory per response.
     private const long MaxResponseBytes = 10 * 1024 * 1024;
 
     /// <summary>
     /// Clients of BAPS services, which log the caller's <c>X-Correlation-Id</c>; the Api adds the forwarding handler to
-    /// these (asm-api forwards it the same way). WSO2 SSO and host callbacks are other organizations' services.
+    /// these (asm-api forwards it the same way). WSO2 SSO, host callbacks and the CAPTCHA provider are other
+    /// organizations' services.
     /// </summary>
     public static readonly IReadOnlyList<string> CorrelatedClientNames = [MisServiceName, AsmServiceName];
 
     /// <summary>
-    /// Registers the SSO/MIS/ASM clients and services, and UserContext.
+    /// Registers the SSO/MIS/ASM, host callback and CAPTCHA clients and services, and UserContext.
     /// Timeouts, retries, circuit breaker and connection pool come from the <c>HttpResilience</c> section.
     /// </summary>
     public static IServiceCollection AddInfrastructureHttpClients(this IServiceCollection services, IConfiguration configuration)
@@ -61,6 +65,11 @@ public static class HttpClientRegistrationExtensions
         // Host completion hooks: absolute URLs per call (validated at startup by SurveyCallbackOptions), no base address.
         RegisterHttpClient<ISurveyCallbackService, SurveyCallbackService, SurveyCallbackOptions>(services, SurveyCallbackServiceName,
             (_, _, _) => { });
+
+        // CAPTCHA of public share links: one absolute verify URL per call, no base address (a trailing slash would
+        // change the path). Startup validation already requires an external HTTPS URL; this re-checks it.
+        RegisterHttpClient<ICaptchaVerifier, TurnstileCaptchaService, CaptchaOptions>(services, CaptchaClientName,
+            (_, options, _) => RequireExternalUrl(options.VerifyUrl, $"{ConfigurationKeys.Captcha}:{nameof(CaptchaOptions.VerifyUrl)}"));
 
         services.AddScoped<IUserContext, UserContext>();
 
@@ -119,6 +128,14 @@ public static class HttpClientRegistrationExtensions
         return string.IsNullOrWhiteSpace(value)
             ? throw new InvalidOperationException($"{serviceName}:Headers:{key} is not configured.")
             : value;
+    }
+
+    private static void RequireExternalUrl(string url, string key)
+    {
+        if (!UrlValidator.IsValidExternalUrl(url, out _))
+        {
+            throw new InvalidOperationException($"{key} must be an HTTPS URL to an external host (not localhost or a private IP).");
+        }
     }
 
     private static void ValidateAndSetBaseAddress(

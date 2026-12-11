@@ -20,6 +20,9 @@ namespace GSS.IntegrationTests.Fixtures;
 /// </summary>
 public class WebAppFactory : WebApplicationFactory<Program>
 {
+    /// <summary>The CAPTCHA site key the test host serves with public links.</summary>
+    public const string CaptchaSiteKey = "test-captcha-site-key";
+
     private static bool s_databaseEnsured;
 
     static WebAppFactory()
@@ -71,6 +74,9 @@ public class WebAppFactory : WebApplicationFactory<Program>
             ["SsoV2Service:ClientSecret"] = "test-only-secret",
             ["SsoV2Service:RedirectUri"] = "http://localhost:4200/auth/callback",
             ["ShareLinks:TokenKeys:1"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            // Startup requires both keys; tests that open public links replace the verifier (no provider is called).
+            ["Captcha:SiteKey"] = CaptchaSiteKey,
+            ["Captcha:SecretKey"] = "test-only-captcha-secret",
             ["MisService:Url"] = "https://mis.internal.example.com",
             ["AsmService:Url"] = "https://asm.internal.example.com",
         };

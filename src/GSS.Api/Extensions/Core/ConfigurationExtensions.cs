@@ -42,6 +42,11 @@ public static class ConfigurationExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<CaptchaOptions>()
+            .Bind(configuration.GetSection(ConfigurationKeys.Captcha))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.AddOptions<SurveyDropDownOptions>()
             .Bind(configuration.GetSection(ConfigurationKeys.SurveyDropDowns))
             .ValidateDataAnnotations()

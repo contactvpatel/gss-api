@@ -50,6 +50,12 @@ public class HttpClientRegistrationTests
             Headers = new AsmServiceHeaders { AuthAppId = "asm-id", AuthAppSecret = "asm-secret" },
             Endpoint = new AsmServiceEndpoints { ApplicationSecurity = "application-security", DepartmentAccess = "department-access" }
         }));
+        services.AddSingleton(Options.Create(new CaptchaOptions
+        {
+            VerifyUrl = "https://captcha.example.com/turnstile/v0/siteverify",
+            SiteKey = "site",
+            SecretKey = "captcha-secret"
+        }));
         services.AddInfrastructureHttpClients(new ConfigurationBuilder().Build());
         services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(() => _handler));
         return services.BuildServiceProvider();
@@ -112,6 +118,43 @@ public class HttpClientRegistrationTests
 
         _handler.Requests.Should().HaveCount(2).And.AllSatisfy(request =>
             request.Headers.UserAgent.ToString().Should().Be(expected));
+    }
+
+    /// <summary>
+    /// The CAPTCHA client posts to the configured verify URL as given (no base address, so no trailing slash is added),
+    /// with the app's User-Agent and no BAPS app credentials; the provider is not a BAPS service, so the caller's
+    /// correlation ID is not forwarded to it.
+    /// </summary>
+    [Fact]
+    public async Task CaptchaRequest_GoesToTheVerifyUrl_WithTheUserAgent_AndNoAppCredentials()
+    {
+        using var provider = BuildServices();
+
+        await provider.GetRequiredService<ICaptchaVerifier>().VerifyAsync("token", null, CancellationToken.None);
+
+        var request = _handler.Requests.Should().ContainSingle().Subject;
+        request.RequestUri.Should().Be(new Uri("https://captcha.example.com/turnstile/v0/siteverify"));
+        request.Headers.UserAgent.ToString().Should().Be("gss-api/QA");
+        request.Headers.Contains(HttpHeaderNames.MisAuthAppId).Should().BeFalse();
+        request.Headers.Contains(HttpHeaderNames.AsmAuthAppId).Should().BeFalse();
+        HttpClientRegistrationExtensions.CorrelatedClientNames.Should().NotContain(HttpClientRegistrationExtensions.CaptchaClientName);
+    }
+
+    /// <summary>Startup validation already requires an external HTTPS URL; registration checks it again, naming the key.</summary>
+    [Fact]
+    public void CaptchaVerifyUrl_NotExternalHttps_FailsWhenTheClientIsBuilt()
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton(Options.Create(new AppSettingModel { ApplicationName = "gss-api", Environment = AppSettingModel.QA }));
+        services.AddSingleton(Mock.Of<IDapperTransactionManager>());
+        services.AddSingleton(Options.Create(new CaptchaOptions { VerifyUrl = "https://10.0.0.5/siteverify", SiteKey = "s", SecretKey = "k" }));
+        services.AddInfrastructureHttpClients(new ConfigurationBuilder().Build());
+        using var provider = services.BuildServiceProvider();
+
+        Action act = () => provider.GetRequiredService<ICaptchaVerifier>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Captcha:VerifyUrl*");
     }
 
     /// <summary>A blank credential that got past validation fails the client, naming the key, instead of being left out.</summary>

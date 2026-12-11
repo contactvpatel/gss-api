@@ -229,6 +229,47 @@ public class ServiceOptionsValidationTests
             .Which.Message.Should().NotContain("secret");
     }
 
+    [Fact]
+    public void Captcha_Defaults_ToTurnstile_AndBindsTheKeys()
+    {
+        var settings = ValidSettings();
+        settings["Captcha:SiteKey"] = "site-key";
+        settings["Captcha:SecretKey"] = "captcha-secret";
+
+        var options = Resolve<CaptchaOptions>(settings);
+
+        (options.VerifyUrl, options.SiteKey, options.SecretKey)
+            .Should().Be(("https://challenges.cloudflare.com/turnstile/v0/siteverify", "site-key", "captcha-secret"));
+    }
+
+    /// <summary>A missing key fails startup naming it, never showing a value.</summary>
+    [Theory]
+    [InlineData("SiteKey", null, "*SiteKey*")]
+    [InlineData("SecretKey", null, "*SecretKey*")]
+    [InlineData("SecretKey", "", "*SecretKey*")]
+    [InlineData("VerifyUrl", "http://challenges.cloudflare.com/turnstile/v0/siteverify", "*VerifyUrl*HTTPS URL to an external host*")]
+    [InlineData("VerifyUrl", "https://127.0.0.1/siteverify", "*VerifyUrl*HTTPS URL to an external host*")]
+    [InlineData("VerifyUrl", "", "*VerifyUrl*")]
+    public void Captcha_BadSetting_FailsNamingTheKey(string key, string? value, string message)
+    {
+        var settings = ValidSettings();
+        settings["Captcha:SiteKey"] = "site-key";
+        settings["Captcha:SecretKey"] = "sentinel-captcha-secret";
+        if (value is null)
+        {
+            settings.Remove($"Captcha:{key}");
+        }
+        else
+        {
+            settings[$"Captcha:{key}"] = value;
+        }
+
+        Action act = () => Resolve<CaptchaOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage(message)
+            .Which.Message.Should().NotContain("sentinel-captcha-secret");
+    }
+
     private static T Resolve<T>(Dictionary<string, string?> settings)
         where T : class
     {

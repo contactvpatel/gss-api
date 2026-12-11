@@ -187,6 +187,8 @@ services:
       SsoV2Service__ClientSecret: ${SsoV2Service__ClientSecret:?set SsoV2Service__ClientSecret in .env}
       SsoV2Service__RedirectUri: ${SsoV2Service__RedirectUri:?set SsoV2Service__RedirectUri in .env}
       ShareLinks__TokenKeys__1: ${ShareLinks__TokenKeys__1:?set ShareLinks__TokenKeys__1 in .env (openssl rand -base64 32)}
+      Captcha__SiteKey: ${Captcha__SiteKey:?set Captcha__SiteKey in .env}
+      Captcha__SecretKey: ${Captcha__SecretKey:?set Captcha__SecretKey in .env}
       MisService__Url: ${MisService__Url:?set MisService__Url in .env}
       AsmService__Url: ${AsmService__Url:?set AsmService__Url in .env}
       MisService__Headers__AuthAppId: ${MisService__Headers__AuthAppId:?set MisService__Headers__AuthAppId in .env}
