@@ -75,12 +75,13 @@ public class SurveyShareLinkController(
     }
 
     /// <summary>
-    /// Changes a link's label, dates, response limit or active flag. A field left out keeps its value. The access mode
-    /// and the address never change: to replace an address, revoke the link and make a new one.
+    /// Replaces a link's label, dates, response limit and active flag. Label and active flag are required; a date or
+    /// limit left out means none, so sending it without them makes the link open-ended. The access mode and the address
+    /// never change: to replace an address, revoke the link and make a new one.
     /// </summary>
     /// <param name="id">Survey ID.</param>
     /// <param name="linkId">Link ID.</param>
-    /// <param name="updateDto">The changes.</param>
+    /// <param name="updateDto">The new values of every editable field.</param>
     /// <returns>200 with the link, 400, or 404.</returns>
     [HttpPut("{linkId:int:min(1)}")]
     [AsmAuthorize(ModuleCode.Surveys, AccessType.Update)]

@@ -137,18 +137,16 @@ public class SurveyShareLinkService(
             return Result<SurveyShareLinkDto>.NotFound();
         }
 
-        // A field left out keeps its stored value, so the dates are checked as they will be stored.
-        var opensAt = dto.OpensAt ?? link.OpensAt;
-        var closesAt = dto.ClosesAt ?? link.ClosesAt;
-        if (!DatesInOrder(opensAt, closesAt))
+        // A full replacement: a null date or limit clears the stored value.
+        if (!DatesInOrder(dto.OpensAt, dto.ClosesAt))
         {
             return Result<SurveyShareLinkDto>.Failure(DatesOutOfOrder);
         }
 
-        link.Label = dto.Label ?? link.Label;
-        link.OpensAt = opensAt;
-        link.ClosesAt = closesAt;
-        link.MaxResponses = dto.MaxResponses ?? link.MaxResponses;
+        link.Label = dto.Label;
+        link.OpensAt = dto.OpensAt;
+        link.ClosesAt = dto.ClosesAt;
+        link.MaxResponses = dto.MaxResponses;
         link.IsActive = dto.IsActive ?? link.IsActive;
         if (!await linkRepository.UpdateAsync(link, cancellationToken).ConfigureAwait(false))
         {
@@ -200,7 +198,9 @@ public class SurveyShareLinkService(
             ShareLinkId = link.SurveyShareLinkId,
             AccessMode = link.AccessMode,
             Label = link.Label,
-            Url = token is null ? null : $"{options.Value.UiBaseUrl.TrimEnd('/')}/f/{token}",
+            Url = token is null || string.IsNullOrWhiteSpace(options.Value.UiBaseUrl)
+                ? null
+                : $"{options.Value.UiBaseUrl.TrimEnd('/')}/f/{token}",
             OpensAt = link.OpensAt,
             ClosesAt = link.ClosesAt,
             MaxResponses = link.MaxResponses,

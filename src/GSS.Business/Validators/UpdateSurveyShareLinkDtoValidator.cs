@@ -4,8 +4,7 @@ using GSS.Business.DTOs;
 namespace GSS.Business.Validators;
 
 /// <summary>
-/// Validates <see cref="UpdateSurveyShareLinkDto"/>. A field left out is not checked; the service checks the dates
-/// against the stored ones.
+/// Validates <see cref="UpdateSurveyShareLinkDto"/>, which replaces every editable field.
 /// </summary>
 public class UpdateSurveyShareLinkDtoValidator : AbstractValidator<UpdateSurveyShareLinkDto>
 {
@@ -14,10 +13,13 @@ public class UpdateSurveyShareLinkDtoValidator : AbstractValidator<UpdateSurveyS
     {
         RuleFor(x => x.Label)
             .NotEmpty()
-            .WithMessage("Label can't be blank.")
+            .WithMessage("Label is required.")
             .MaximumLength(CreateSurveyShareLinkDtoValidator.LabelMaxLength)
-            .WithMessage($"Label must be at most {CreateSurveyShareLinkDtoValidator.LabelMaxLength} characters.")
-            .When(x => x.Label is not null);
+            .WithMessage($"Label must be at most {CreateSurveyShareLinkDtoValidator.LabelMaxLength} characters.");
+
+        RuleFor(x => x.IsActive)
+            .NotNull()
+            .WithMessage("Is active is required.");
 
         RuleFor(x => x.MaxResponses)
             .GreaterThanOrEqualTo(1)

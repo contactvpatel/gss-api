@@ -325,41 +325,75 @@ public class SurveyShareLinkServiceTests
     }
 
     [Fact]
-    public async Task Update_NullFieldsKeepTheStoredValues()
+    public async Task Update_NullDatesAndCap_ClearTheStoredValues()
     {
         var link = StoredLink();
         link.OpensAt = Start;
+        link.ClosesAt = Start.AddDays(1);
         link.MaxResponses = 5;
 
-        await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "Only label" });
+        var result = await _service.UpdateAsync(
+            SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "Open ended", IsActive = true });
 
-        link.Label.Should().Be("Only label");
-        link.OpensAt.Should().Be(Start);
-        link.MaxResponses.Should().Be(5);
-        link.IsActive.Should().BeTrue();
+        result.IsSuccess.Should().BeTrue();
+        link.OpensAt.Should().BeNull();
+        link.ClosesAt.Should().BeNull();
+        link.MaxResponses.Should().BeNull();
+        result.Value.OpensAt.Should().BeNull();
+        result.Value.ClosesAt.Should().BeNull();
+        result.Value.MaxResponses.Should().BeNull();
     }
 
-    [Fact]
-    public async Task Update_ClosesBeforeTheStoredOpensAt_Failure()
+    [Theory]
+    [InlineData("opens")]
+    [InlineData("closes")]
+    [InlineData("cap")]
+    public async Task Update_ClearingOneValue_LeavesTheOthers(string cleared)
     {
         var link = StoredLink();
         link.OpensAt = Start;
+        link.ClosesAt = Start.AddDays(1);
+        link.MaxResponses = 5;
 
-        var result = await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { ClosesAt = Start.AddHours(-1) });
+        await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto
+        {
+            Label = "x",
+            IsActive = true,
+            OpensAt = cleared == "opens" ? null : Start,
+            ClosesAt = cleared == "closes" ? null : Start.AddDays(1),
+            MaxResponses = cleared == "cap" ? null : 5
+        });
 
-        result.IsFailure.Should().BeTrue();
-        _updated.Should().BeNull();
+        (link.OpensAt is null).Should().Be(cleared == "opens");
+        (link.ClosesAt is null).Should().Be(cleared == "closes");
+        (link.MaxResponses is null).Should().Be(cleared == "cap");
     }
 
     [Fact]
-    public async Task Update_OpensAfterTheStoredClosesAt_Failure()
+    public async Task Update_DatesAreCheckedAsSubmitted_NotAgainstTheStoredOnes()
     {
         var link = StoredLink();
-        link.ClosesAt = Start;
+        link.OpensAt = Start.AddDays(10);
 
-        var result = await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { OpensAt = Start });
+        // The stored start is after this end, but the request replaces the start with nothing.
+        var ok = await _service.UpdateAsync(
+            SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "x", IsActive = true, ClosesAt = Start });
+        var bad = await _service.UpdateAsync(
+            SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "x", IsActive = true, OpensAt = Start, ClosesAt = Start });
 
-        result.IsFailure.Should().BeTrue();
+        ok.IsSuccess.Should().BeTrue();
+        bad.IsFailure.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Url_IsNull_WhenTheUiBaseUrlIsBlank()
+    {
+        _options.UiBaseUrl = "";
+        var link = StoredLink(1);
+        _links.Setup(r => r.GetBySurveyAsync(SurveyId, It.IsAny<CancellationToken>())).ReturnsAsync([link]);
+
+        (await _service.CreateAsync(SurveyId, NewDto())).Value.Url.Should().BeNull();
+        (await _service.ListAsync(SurveyId)).Value.Should().ContainSingle().Which.Url.Should().BeNull();
     }
 
     [Fact]
@@ -368,8 +402,8 @@ public class SurveyShareLinkServiceTests
         StoredLink(7, surveyId: 99);
         _links.Setup(r => r.GetByIdAsync(8, It.IsAny<CancellationToken>())).ReturnsAsync((SurveyShareLink?)null);
 
-        (await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "x" })).IsNotFound.Should().BeTrue();
-        (await _service.UpdateAsync(SurveyId, 8, new UpdateSurveyShareLinkDto { Label = "x" })).IsNotFound.Should().BeTrue();
+        (await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "x", IsActive = true })).IsNotFound.Should().BeTrue();
+        (await _service.UpdateAsync(SurveyId, 8, new UpdateSurveyShareLinkDto { Label = "x", IsActive = true })).IsNotFound.Should().BeTrue();
         _updated.Should().BeNull();
     }
 
@@ -379,7 +413,7 @@ public class SurveyShareLinkServiceTests
         StoredLink();
         _links.Setup(r => r.UpdateAsync(It.IsAny<SurveyShareLink>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
-        (await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "x" })).IsNotFound.Should().BeTrue();
+        (await _service.UpdateAsync(SurveyId, 7, new UpdateSurveyShareLinkDto { Label = "x", IsActive = true })).IsNotFound.Should().BeTrue();
     }
 
     [Fact]

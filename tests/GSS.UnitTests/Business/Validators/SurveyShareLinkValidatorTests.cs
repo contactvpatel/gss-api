@@ -50,15 +50,25 @@ public class SurveyShareLinkValidatorTests
         _create.Validate(Valid() with { OpensAt = Start, ClosesAt = Start.AddMinutes(-1) }).IsValid.Should().BeFalse();
     }
 
+    private static UpdateSurveyShareLinkDto ValidUpdate() => new() { Label = "Poster", IsActive = true };
+
     [Fact]
-    public void Update_Empty_Passes() => _update.Validate(new UpdateSurveyShareLinkDto()).IsValid.Should().BeTrue();
+    public void Update_LabelAndActiveOnly_Passes() => _update.Validate(ValidUpdate()).IsValid.Should().BeTrue();
+
+    [Fact]
+    public void Update_OmittedLabel_Fails() =>
+        _update.Validate(new UpdateSurveyShareLinkDto { IsActive = true }).Errors.Should().Contain(e => e.PropertyName == "Label");
+
+    [Fact]
+    public void Update_OmittedIsActive_Fails() =>
+        _update.Validate(new UpdateSurveyShareLinkDto { Label = "x" }).Errors.Should().Contain(e => e.PropertyName == "IsActive");
 
     [Fact]
     public void Update_BadValues_Fail()
     {
-        _update.Validate(new UpdateSurveyShareLinkDto { Label = " " }).IsValid.Should().BeFalse();
-        _update.Validate(new UpdateSurveyShareLinkDto { Label = new string('x', 101) }).IsValid.Should().BeFalse();
-        _update.Validate(new UpdateSurveyShareLinkDto { MaxResponses = 0 }).IsValid.Should().BeFalse();
-        _update.Validate(new UpdateSurveyShareLinkDto { OpensAt = Start, ClosesAt = Start }).IsValid.Should().BeFalse();
+        _update.Validate(ValidUpdate() with { Label = " " }).IsValid.Should().BeFalse();
+        _update.Validate(ValidUpdate() with { Label = new string('x', 101) }).IsValid.Should().BeFalse();
+        _update.Validate(ValidUpdate() with { MaxResponses = 0 }).IsValid.Should().BeFalse();
+        _update.Validate(ValidUpdate() with { OpensAt = Start, ClosesAt = Start }).IsValid.Should().BeFalse();
     }
 }
