@@ -12,7 +12,8 @@ public interface ISurveyResponseRepository
     /// Holds, until the transaction ends, an exclusive lock on one lookup, so two saves of the same answers run one
     /// after the other and the second updates what the first created. Needs an open Unit of Work transaction.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No transaction is open, or the server refused the lock.</exception>
+    /// <exception cref="InvalidOperationException">No transaction is open, or the server refused the lock for a reason other than a timeout.</exception>
+    /// <exception cref="GSS.Core.Exceptions.DatabaseException">The wait ran out (<c>DatabaseFailure.Timeout</c>, answered 503).</exception>
     Task LockAsync(SurveyResponseLookup lookup, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -20,7 +21,8 @@ public interface ISurveyResponseRepository
     /// characters), waiting as <see cref="LockAsync(SurveyResponseLookup, CancellationToken)"/> does. Needs an open
     /// Unit of Work transaction.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No transaction is open, or the server refused the lock.</exception>
+    /// <exception cref="InvalidOperationException">No transaction is open, or the server refused the lock for a reason other than a timeout.</exception>
+    /// <exception cref="GSS.Core.Exceptions.DatabaseException">The wait ran out (<c>DatabaseFailure.Timeout</c>, answered 503).</exception>
     Task LockResourceAsync(string resource, CancellationToken cancellationToken = default);
 
     /// <summary>The first active response matching the lookup, or null.</summary>

@@ -141,11 +141,6 @@ public partial class SurveyLaunchService(
             LogNoCallback(launch.ApplicationId);
         }
 
-        // A signed-in link keeps one response per person across all the survey's signed-in links (revoked and deleted
-        // ones too).
-        IReadOnlyList<Guid> personLinks = launch.Source == SurveyLaunchSources.SsoLink
-            ? await linkRepository.GetSsoApplicationIdsAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false)
-            : [];
         var lookup = Lookup(launch);
         // A public response names no one: CreatedBy 0 (read as unknown) and no person, whatever the launch says.
         int author = isPublic ? 0 : launch.UserId;
@@ -156,9 +151,9 @@ public partial class SurveyLaunchService(
             SurveyResponseRecord? existing;
             if (launch.Source == SurveyLaunchSources.SsoLink)
             {
+                // Read after the lock, so a link created meanwhile is seen.
                 await responseRepository.LockResourceAsync(PersonLockName(launch), ct).ConfigureAwait(false);
-                existing = await responseRepository.FindLinkResponseAsync(launch.SurveyId, personLinks, launch.UserId, ct)
-                    .ConfigureAwait(false);
+                existing = await FindPersonResponseAsync(launch, ct).ConfigureAwait(false);
             }
             else if (isPublic)
             {
@@ -512,6 +507,15 @@ public partial class SurveyLaunchService(
             return await FindExistingAsync(Lookup(launch), cancellationToken).ConfigureAwait(false);
         }
 
+        return await FindPersonResponseAsync(launch, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A signed-in person's one response to the survey: through every signed-in link it ever had (revoked and deleted
+    /// ones too).
+    /// </summary>
+    private async Task<SurveyResponseRecord?> FindPersonResponseAsync(SurveyLaunchRecord launch, CancellationToken cancellationToken)
+    {
         var applicationIds = await linkRepository.GetSsoApplicationIdsAsync(launch.SurveyId, cancellationToken).ConfigureAwait(false);
         return await responseRepository.FindLinkResponseAsync(launch.SurveyId, applicationIds, launch.UserId, cancellationToken)
             .ConfigureAwait(false);

@@ -72,7 +72,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
         }
 
         var result = await launchService.GetSignedInFormAsync(launchKey, personId, cancellationToken);
-        return ToResponse(result, launchKey, "Survey retrieved successfully");
+        return ToResponse(result, "Survey retrieved successfully");
     }
 
     /// <summary>
@@ -96,7 +96,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
         }
 
         var result = await launchService.SaveSignedInResponseAsync(launchKey, personId, request, cancellationToken);
-        return ToResponse(result, launchKey, "Survey saved successfully");
+        return ToResponse(result, "Survey saved successfully");
     }
 
     /// <summary>
@@ -133,7 +133,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
         return int.TryParse(userContext.GetUserId(), NumberStyles.None, CultureInfo.InvariantCulture, out int id) && id > 0 ? id : null;
     }
 
-    private ActionResult<Response<T>> ToResponse<T>(Result<T> result, Guid launchKey, string successMessage)
+    private ActionResult<Response<T>> ToResponse<T>(Result<T> result, string successMessage)
     {
         if (result.IsSuccess)
         {
@@ -151,6 +151,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
             return BadRequestResponse<T>(result.ErrorMessage!);
         }
 
-        return result.ErrorMessage is null ? HandleNotFound<T>(LaunchEntityName, "ID", launchKey) : NotFoundResponse<T>(result.ErrorMessage);
+        // Never HandleNotFound with the key: the launch key is a credential and that helper logs the identifier.
+        return NotFoundResponse<T>(result.ErrorMessage ?? $"{LaunchEntityName} not found");
     }
 }

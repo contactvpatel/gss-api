@@ -166,6 +166,16 @@ public class TurnstileCaptchaServiceTests
     }
 
     [Fact]
+    public async Task AnUnavailableOutcome_IsNotLoggedHere_BecauseTheHandlerLogsTheResultingExceptionOnce()
+    {
+        await Service(new Handler(HttpStatusCode.OK, """{"success":false,"error-codes":["invalid-input-secret"]}""")).VerifyAsync(CaptchaToken, null, CancellationToken.None);
+        await Service(new Handler(HttpStatusCode.ServiceUnavailable, "")).VerifyAsync(CaptchaToken, null, CancellationToken.None);
+        await Service(new Handler(HttpStatusCode.OK, "not json")).VerifyAsync(CaptchaToken, null, CancellationToken.None);
+
+        _logger.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task NeitherTheSecretNorTheToken_IsLogged()
     {
         await Service(new Handler(HttpStatusCode.OK, """{"success":false,"error-codes":["invalid-input-secret"]}""")).VerifyAsync(CaptchaToken, "203.0.113.7", CancellationToken.None);

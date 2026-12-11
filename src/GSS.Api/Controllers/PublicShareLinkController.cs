@@ -120,7 +120,7 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
     public async Task<ActionResult<Response<SurveyLaunchFormDto>>> GetPublicForm([FromRoute] Guid launchKey, CancellationToken cancellationToken)
     {
         var result = await launchService.GetPublicFormAsync(launchKey, cancellationToken);
-        return ToResponse(result, launchKey, "Survey retrieved successfully");
+        return ToResponse(result, "Survey retrieved successfully");
     }
 
     /// <summary>
@@ -139,7 +139,7 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
         [FromRoute] Guid launchKey, [FromBody] SaveSurveyLaunchResponseDto request, CancellationToken cancellationToken)
     {
         var result = await launchService.SavePublicResponseAsync(launchKey, request, cancellationToken);
-        return ToResponse(result, launchKey, "Survey saved successfully");
+        return ToResponse(result, "Survey saved successfully");
     }
 
     /// <summary>
@@ -165,7 +165,7 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
         return File(image.Content, image.ContentType, lastModified: null, entityTag: new EntityTagHeaderValue($"\"{image.Sha256}\""));
     }
 
-    private ActionResult<Response<T>> ToResponse<T>(Result<T> result, Guid launchKey, string successMessage)
+    private ActionResult<Response<T>> ToResponse<T>(Result<T> result, string successMessage)
     {
         if (result.IsSuccess)
         {
@@ -183,6 +183,7 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
             return BadRequestResponse<T>(result.ErrorMessage!);
         }
 
-        return result.ErrorMessage is null ? HandleNotFound<T>(LaunchEntityName, "ID", launchKey) : NotFoundResponse<T>(result.ErrorMessage);
+        // Never HandleNotFound with the key: the launch key is a credential and that helper logs the identifier.
+        return NotFoundResponse<T>(result.ErrorMessage ?? $"{LaunchEntityName} not found");
     }
 }
