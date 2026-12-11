@@ -52,6 +52,7 @@ public static class ServiceExtensions
         services.AddHostedService<HostedServices.IdempotencyCleanupHostedService>();
         services.AddHostedService<HostedServices.SurveyCompletionOutboxHostedService>();
         services.AddHostedService<HostedServices.SurveyResponseExportHostedService>();
+        services.AddHostedService<HostedServices.ShareLinkTokenRotationHostedService>();
 
         services.AddInfrastructure(configuration);
 

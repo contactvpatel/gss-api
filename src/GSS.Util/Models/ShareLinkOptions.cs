@@ -27,6 +27,11 @@ public class ShareLinkOptions : IValidatableObject
     /// <summary>How long a launch made through a public link lasts.</summary>
     public TimeSpan PublicLaunchLifetime { get; set; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// Time between passes that re-encrypt tokens made with an older key (a pass also runs once at startup).
+    /// </summary>
+    public TimeSpan TokenRotationInterval { get; set; } = TimeSpan.FromHours(1);
+
     /// <summary>Checks the keys and the lifetimes.</summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -44,6 +49,12 @@ public class ShareLinkOptions : IValidatableObject
                 yield return new ValidationResult(
                     $"ShareLinks:TokenKeys:{version} must be Base64 of a 32 byte AES-256 key.", [nameof(TokenKeys)]);
             }
+        }
+
+        if (TokenRotationInterval < TimeSpan.FromMinutes(1) || TokenRotationInterval > TimeSpan.FromDays(1))
+        {
+            yield return new ValidationResult(
+                "TokenRotationInterval must be between 1 minute and 1 day.", [nameof(TokenRotationInterval)]);
         }
 
         if (SignedInLaunchLifetime < TimeSpan.FromMinutes(5) || SignedInLaunchLifetime > TimeSpan.FromDays(2))

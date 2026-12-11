@@ -30,7 +30,10 @@ public interface ISurveyShareLinkRepository : IRepository<SurveyShareLink>
     /// </summary>
     Task<IReadOnlyList<Guid>> GetSsoApplicationIdsAsync(int surveyId, CancellationToken cancellationToken = default);
 
-    /// <summary>Up to <paramref name="take"/> links whose cipher was not made with <paramref name="currentVersion"/>.</summary>
+    /// <summary>
+    /// Up to <paramref name="take"/> links, by ID, whose cipher was not made with <paramref name="currentVersion"/>,
+    /// starting after <paramref name="afterId"/> (a cursor, so a row the rotation cannot open is not read again).
+    /// </summary>
     Task<IReadOnlyList<SurveyShareLink>> GetNeedingRotationAsync(
-        byte currentVersion, int take, CancellationToken cancellationToken = default);
+        byte currentVersion, int take, int afterId = 0, CancellationToken cancellationToken = default);
 }

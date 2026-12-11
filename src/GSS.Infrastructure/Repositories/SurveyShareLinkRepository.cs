@@ -70,16 +70,12 @@ public sealed class SurveyShareLinkRepository(
         int id, byte[] cipher, byte keyVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cipher);
-        // Only the audit values are taken from this stub; it is never written as a whole.
-        var audit = new SurveyShareLink { SurveyShareLinkId = id };
-        SetAuditFieldsForUpdate(audit);
-
+        // No audit columns: re-encrypting a token (the rotation pass runs without a signed-in user) is not an edit.
         int rows = await WriteAsync((connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
             @"UPDATE [dbo].[SurveyShareLink]
-              SET [TokenCipher] = @Cipher, [TokenKeyVersion] = @KeyVersion,
-                  [LastUpdated] = @LastUpdated, [LastUpdatedBy] = @LastUpdatedBy
+              SET [TokenCipher] = @Cipher, [TokenKeyVersion] = @KeyVersion
               WHERE [SurveyShareLinkId] = @Id AND [IsDeleted] = 0",
-            new { Id = id, Cipher = cipher, KeyVersion = keyVersion, audit.LastUpdated, audit.LastUpdatedBy },
+            new { Id = id, Cipher = cipher, KeyVersion = keyVersion },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken).ConfigureAwait(false);
         return rows > 0;
@@ -127,12 +123,12 @@ public sealed class SurveyShareLinkRepository(
 
     /// <inheritdoc />
     public Task<IReadOnlyList<SurveyShareLink>> GetNeedingRotationAsync(
-        byte currentVersion, int take, CancellationToken cancellationToken = default)
+        byte currentVersion, int take, int afterId = 0, CancellationToken cancellationToken = default)
     {
         return QueryAsync<SurveyShareLink>(
-            Select + @" WHERE [TokenKeyVersion] <> @CurrentVersion AND [IsDeleted] = 0
+            Select + @" WHERE [TokenKeyVersion] <> @CurrentVersion AND [IsDeleted] = 0 AND [SurveyShareLinkId] > @AfterId
                 ORDER BY [SurveyShareLinkId] OFFSET 0 ROWS FETCH NEXT @Take ROWS ONLY",
-            new { CurrentVersion = currentVersion, Take = take },
+            new { CurrentVersion = currentVersion, Take = take, AfterId = afterId },
             cancellationToken);
     }
 }
