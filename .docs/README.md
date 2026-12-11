@@ -134,7 +134,7 @@ All folders are one level deep. Do not nest further. See [documentation-standard
 | [survey-results-feature.md](features/survey-results-feature.md) | Survey results: a survey's response summary, per question counts, averages and latest answers. |
 | [survey-response-export-feature.md](features/survey-response-export-feature.md) | Survey response export: every response as one Excel or CSV file, downloaded at once or prepared in the background. |
 | [survey-responses-feature.md](features/survey-responses-feature.md) | Survey responses: a survey's respondents page by page and one response with its answers; anonymity rules. |
-| [survey-share-links-feature.md](features/survey-share-links-feature.md) | Survey share links (proposed): signed-in and public links and QR codes that collect answers without a host app. |
+| [survey-share-links-feature.md](features/survey-share-links-feature.md) | Survey share links: signed-in and public links (token storage and key rotation, Turnstile CAPTCHA, rate limits) that collect answers without a host app; the gss-ui pages are still to do. |
 | [survey-sub-types-feature.md](features/survey-sub-types-feature.md) | Survey sub-types: second level under a survey type; reference for the legacy-table conventions. |
 | [survey-types-feature.md](features/survey-types-feature.md) | Survey types: department-owned first level of classification. |
 | [surveys-feature.md](features/surveys-feature.md) | Surveys: list and wizard steps (basic info, questions and layout, field rules, languages, schedule, owners, coverage), progress, publishing, clone and assignment. |

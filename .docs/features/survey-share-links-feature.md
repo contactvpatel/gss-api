@@ -19,14 +19,14 @@
 
 ## Overview
 
-**Status: proposed, not built.** Every route, table, type and setting this document introduces is a design for review, and none exists yet. Statements about existing code are marked *existing* and were checked against branch `vpatel/gssv2` on 2026-12-11.
+**Status: built in gss-api (migration `GSS-024`); the gss-ui pages are not part of this repository.** Facts below were verified against branch `worktree-survey-share-links` on 2026-12-11. gss-ui items (the `/f/:token` page, the Share step, QR output, `_headers`, the SSO callback change) are still to do and are marked as such.
 
 A share link lets GSS collect answers itself, without EMS or ERS hosting the survey. A survey manager creates one or more links for a published survey. Each link is an unguessable URL, `https://<gss-ui>/f/{token}`, which can also be printed as a QR code. A link has one of two access modes:
 
 - **Signed-in (`Sso`)**: the respondent signs in with BAPS SSO first. GSS knows the MIS person from the access token, keeps one response per person, and lets the person change it while the survey stays published.
 - **Public (`Public`)**: anyone holding the link answers without signing in, after a CAPTCHA. Each opening of the form gives one new, unnamed response.
 
-Links write one new table, `dbo.SurveyShareLink`. Each link has its own `ApplicationId` GUID, which every response collected through it carries, so no second table is needed to know which link produced a response. Answers are saved into the legacy `dbo.SurveyResponse` and `dbo.SurveyResponseAnswer` tables through the *existing* launch building blocks (`dbo.SurveyLaunch`, `SurveyLaunchService`), so results, browse and export show them with no change. This closes gaps B1, B2, B3 and B5, and parts of H1, H3, H4 and H7, in [survey-feature-gap-analysis.md](../architecture/survey-feature-gap-analysis.md).
+Links add one new table, `dbo.SurveyShareLink`. Each link has its own `ApplicationId` GUID, which every response collected through it carries, so no second table is needed to know which link produced a response. Answers are saved into the legacy `dbo.SurveyResponse` and `dbo.SurveyResponseAnswer` tables through the launch building blocks (`dbo.SurveyLaunch`, `SurveyLaunchService`), so results, browse and export show them with no change. This closes gaps B1, B2, B3 and B5, and parts of H1, H3, H4 and H7, in [survey-feature-gap-analysis.md](../architecture/survey-feature-gap-analysis.md).
 
 ## Data Model
 
@@ -50,9 +50,9 @@ erDiagram
 | `TokenKeyVersion` | `tinyint` not null | Which `ShareLinks:TokenKeys` entry encrypted `TokenCipher`. |
 | `AccessMode` | `nvarchar(10)` not null, CHECK `Sso`/`Public` | Fixed when the link is created. To change it, create a new link. |
 | `Label` | `nvarchar(100)` not null | For example "Hall entrance poster". Shown to managers only. |
-| `OpensAt`, `ClosesAt` | `datetime2(3)` null | UTC. They bound new responses (H1). |
-| `MaxResponses` | `int` null | Cap on this link's responses (H7). Null means no cap: the link takes responses until it closes, is revoked, or the survey is unpublished. When set, at least 1. Edits by signed-in respondents who already answered never count against it. |
-| `IsActive` | `bit` not null | False means revoked: nothing opens through the link any more. |
+| `OpensAt`, `ClosesAt` | `datetime2(3)` null | UTC. They bound new responses (H1). `ClosesAt` must be later than `OpensAt` when both are set. |
+| `MaxResponses` | `int` null | Cap on this link's responses (H7). Null means no cap: the link takes responses until it closes, is revoked, or the survey is unpublished. When set, at least 1. Edits by signed-in respondents who already answered never count against it; the count is the link's active responses (`ApplicationId` = the link). |
+| `IsActive` | `bit` not null | False means revoked: nothing opens through the link any more, and a launch already made through it stops working (every call re-checks the link). |
 | `IsDeleted`, `Created`, `CreatedBy`, `LastUpdated`, `LastUpdatedBy` | | `EntityBase` audit columns. |
 
 #### Token storage
@@ -66,24 +66,25 @@ The token is never stored in plain text. The database alone, whether a backup, a
   - `ShareLinks:TokenKeyVersion` names the key new links use.
   - The associated data is the link ID and key version, so a cipher copied onto another row fails to decrypt.
   - Only the manager routes decrypt. Respondent routes only hash.
-- **Startup validation.** A missing current key, a key that is not 32 bytes, or a version without a key fails startup naming the key (`IValidatableObject`, as the *existing* `src/GSS.Util/Models/LegacySurveyEntryOptions.cs` checks its AES key).
+- **Startup validation.** A missing current key, a key that is not 32 bytes, or a version without a key fails startup naming the key (`IValidatableObject`, as the `src/GSS.Util/Models/LegacySurveyEntryOptions.cs` checks its AES key).
 - **Key rotation.**
   1. Add the new version and make it current.
-  2. A background pass re-encrypts every row with the current key. The token and every printed QR code stay the same.
-  3. Remove the old key once no row uses its version.
+  2. `ShareLinkTokenRotationHostedService` (`src/GSS.Api/HostedServices`) re-encrypts every row on another key version with the current key. It runs once after startup (`ApplicationStarted`, so migrations are done) and then every `ShareLinks:TokenRotationInterval` (default 1 hour, validated between 1 minute and 1 day), on every pod. It reads rows in batches of 100 by link ID (a cursor, so a row it cannot open is not read again), opens each with its stored version, protects it again with the current key and writes the new cipher and version. The token and every printed QR code stay the same. The write leaves the audit columns alone: the pass has no signed-in user and re-encrypting is not an edit.
+  3. Remove the old key once no row uses its version (`SELECT COUNT(*) FROM dbo.SurveyShareLink WHERE TokenKeyVersion <> <current>` is zero; deleted rows are not rotated, so they may still name an old version and no longer matter).
 
-  A row whose key is gone still opens for respondents (the hash is enough). Only its URL can no longer be shown to managers; revoke it and make a new link.
+  A failed pass is logged at Error and retried by the next one; the loop never stops the host. A row whose key is already gone is skipped and logged at Warning with the link ID and key version only, never the token. It still opens for respondents (the hash is enough). Only its URL can no longer be shown to managers; revoke it and make a new link.
 
-### Changed: `dbo.SurveyLaunch` (*existing*, `GSS-014`)
+### Changed: `dbo.SurveyLaunch` (from `GSS-014`)
 
-- Widen `CK_SurveyLaunch_Source` to accept `PublicLink` and `SsoLink`. Add both constants to `SurveyLaunchSources` (`src/GSS.Core/Models/SurveyLaunchRecord.cs`).
-- No new column. A link launch stores the link's GUID in the *existing* `ApplicationId` column, and a save finds its link through the unique index on `dbo.SurveyShareLink.ApplicationId`.
+- `CK_SurveyLaunch_Source` is widened to accept `PublicLink` and `SsoLink`. Both constants are in `SurveyLaunchSources` (`src/GSS.Core/Models/SurveyLaunchRecord.cs`).
+- New column `ConsumedAt datetime2(3) NULL`: when a public launch saved its one response, null until then. Old pods list explicit columns and ignore it.
+- A link launch stores the link's GUID in the existing `ApplicationId` column, and a save finds its link through the unique index on `dbo.SurveyShareLink.ApplicationId`.
 
 The change is expand-only, so old pods keep working during a rolling deploy.
 
 ### Changed: `dbo.SurveyResponse` (one index)
 
-The columns of `dbo.SurveyResponse` and `dbo.SurveyResponseAnswer` are not altered: the legacy GSS web app shares them. One index is added, because the *existing* indexes (`IX_SurveyResponse_SurveyId_IsDeleted`, `IX_SurveyResponse_SurveyId_EventId_IsDeleted`) cover neither `ApplicationId` nor `CreatedBy`:
+The columns of `dbo.SurveyResponse` and `dbo.SurveyResponseAnswer` are not altered: the legacy GSS web app shares them. One index is added, because the existing indexes (`IX_SurveyResponse_SurveyId_IsDeleted`, `IX_SurveyResponse_SurveyId_EventId_IsDeleted`) cover neither `ApplicationId` nor `CreatedBy`:
 
 ```sql
 CREATE NONCLUSTERED INDEX [IX_SurveyResponse_SurveyId_ApplicationId_CreatedBy]
@@ -109,11 +110,13 @@ A link response is written as follows:
 
 ### Migration
 
-Use one script, `yyyyMMdd-HHmmss-GSS-0NN-Survey-Share-Links.sql` (illustrative name; the ticket number is not yet assigned). Make it idempotent, add its hash to `KnownScripts`, and follow [dbup-migrations.md](../guides/dbup-migrations.md).
+One script, `20261211-100000-GSS-024-Survey-Share-Links.sql`, creates the table and its indexes (unique `TokenHash`, unique `ApplicationId`, `SurveyId`, and a filtered `TokenKeyVersion` index for the rotation pass), widens the source check, adds `ConsumedAt` and the `dbo.SurveyResponse` index. It is idempotent, expand-only (old pods keep working) and listed in `KnownScripts`; see [dbup-migrations.md](../guides/dbup-migrations.md).
 
 ## Endpoints
 
 All routes are under `api/v1`. `{token}` has a route constraint of exactly 22 base64url characters; `{launchKey}` is `guid`; `{linkId}` and `{assetId}` are `int:min(1)`.
+
+An anonymous `GET` or `POST` under `share-links/` that matches none of the routes below (a malformed token above all) is answered by a catch-all in `PublicShareLinkController` with the same 404 `Response<ApiError>` envelope as an unknown link ("Share link not found"; it never repeats the input). Constrained and literal routes outrank a catch-all, so it shadows no real route. Without it the authentication fallback would answer such a caller 401. A signed-in caller reaches it too (the route is anonymous-allowed).
 
 ### Managing links
 
@@ -121,22 +124,22 @@ All routes are under `api/v1`. `{token}` has a route constraint of exactly 22 ba
 | --- | --- | --- | --- |
 | `GET surveys/{id}/share-links` | `SUR` View | 200, links with URL (token decrypted for this response only) and response count | 404 |
 | `POST surveys/{id}/share-links` (`[Idempotent]`) | `SUR` Create | 201 | 400, 404, 409 (survey not published, or a question type the mode can't serve) |
-| `PUT surveys/{id}/share-links/{linkId}` | `SUR` Update | 200 (label, dates, cap, active) | 400, 404 |
+| `PUT surveys/{id}/share-links/{linkId}` | `SUR` Update | 200. A full replace of the editable fields: `label`, `opensAt`, `closesAt`, `maxResponses` (null clears the cap) and, when sent, `isActive` (null keeps it). A field left out is cleared, not kept. | 400, 404 |
 | `DELETE surveys/{id}/share-links/{linkId}` | `SUR` Delete | 204 (soft delete) | 404 |
 
 ### Opening a link (any visitor)
 
 | Method and route | ASM permission | Success | Errors |
 | --- | --- | --- | --- |
-| `GET share-links/{token}` | none, anonymous, rate-limited | 200: survey name, `accessMode`, `state` (`Open`, `NotYetOpen`, `Closed`, `Full`) and the CAPTCHA site key for public links. No questions. | 404 (unknown, revoked, deleted, or survey not published) |
+| `GET share-links/{token}` | none, anonymous, rate-limited (`share-link-open`) | 200: survey name, `accessMode`, `state` (`Open`, `NotYetOpen`, `Closed`, `Full`) and the CAPTCHA site key for public links. No questions. | 404 (unknown, revoked, deleted, or survey not published) |
 
 ### Public links
 
 | Method and route | ASM permission | Success | Errors |
 | --- | --- | --- | --- |
-| `POST share-links/{token}/public-launches` | none, anonymous, rate-limited, CAPTCHA | 200 `{ launchKey, expiresAt }` | 400 (CAPTCHA failed), 404 (unknown, or a signed-in link), 409 (`state` not `Open`), 503 (CAPTCHA service down) |
-| `GET share-links/public-launches/{launchKey}/form` | none | 200, the survey to answer (*existing* `SurveyLaunchFormDto`) | 404 |
-| `PUT share-links/public-launches/{launchKey}/response` | none, rate-limited | 200 `{ surveyResponseId }` | 400, 404, 409 (already submitted, closed or full) |
+| `POST share-links/{token}/public-launches` | none, anonymous, rate-limited (`share-link-open`), CAPTCHA | 200 `{ launchKey, expiresAt }` | 400 (CAPTCHA failed), 404 (unknown, or a signed-in link), 409 (`state` not `Open`), 503 (CAPTCHA service down) |
+| `GET share-links/public-launches/{launchKey}/form` | none | 200, the survey to answer (`SurveyLaunchFormDto`) | 404 |
+| `PUT share-links/public-launches/{launchKey}/response` | none, rate-limited (`share-link-save`) | 200 `{ surveyResponseId }` | 400, 404, 409 (already submitted, closed or full, survey unpublished), 503 (a save lock wait ran out) |
 | `GET share-links/public-launches/{launchKey}/assets/{assetId}` | none | 200 image, 304 | 404 |
 
 ### Signed-in links
@@ -145,10 +148,10 @@ All routes are under `api/v1`. `{token}` has a route constraint of exactly 22 ba
 | --- | --- | --- | --- |
 | `POST share-links/{token}/launches` | signed in only, no ASM module | 200 `{ launchKey, expiresAt, hasResponse }` | 401, 404 (unknown, or a public link), 409 (`state` not `Open` and the person has no response yet) |
 | `GET share-links/launches/{launchKey}/form` | signed in, same person | 200, with the person's saved answers | 401, 404 |
-| `PUT share-links/launches/{launchKey}/response` | signed in, same person | 200 `{ surveyResponseId }` | 400, 401, 404, 409 (survey unpublished, or closed/full for a new response) |
+| `PUT share-links/launches/{launchKey}/response` | signed in, same person, rate-limited (`share-link-save`) | 200 `{ surveyResponseId }` | 400, 401, 404, 409 (survey unpublished, or closed/full for a new response), 503 (a save lock wait ran out) |
 | `GET share-links/launches/{launchKey}/assets/{assetId}` | signed in, same person | 200 image, 304 | 401, 404 |
 
-Each access mode gets its own controller, as the *existing* legacy entry does (`src/GSS.Api/Controllers/LegacySurveyEntryController.cs`). A launch is served only through the routes of its own source, which `SurveyLaunchAccess(Source, UserId)` already enforces. A public route never reads a signed-in launch, and the reverse also holds.
+Each access mode gets its own controller, as the legacy entry does (`src/GSS.Api/Controllers/LegacySurveyEntryController.cs`). A launch is served only through the routes of its own source, which `SurveyLaunchAccess(Source, UserId)` enforces. A public route never reads a signed-in launch, and the reverse also holds.
 
 Launch creation is not `[Idempotent]`. The public route calls the CAPTCHA verifier, and an external HTTP call never runs inside a Unit of Work. A repeated signed-in call only makes another short-lived launch for the same response.
 
@@ -162,8 +165,8 @@ Launch creation is not `[Idempotent]`. The public route calls the CAPTCHA verifi
 | One response per person? | Yes, per survey across all its signed-in links (per-person lock). |
 | Where are link responses stored? | In the legacy response tables only, marked by the link's own `ApplicationId`. There is no separate link-response table. |
 | Can a person edit after submitting? | Yes, while the survey stays published (`Survey.IsActive`). Once it is unpublished, the person can neither open nor save. |
-| CAPTCHA on public links? | Yes, accepted, with the CSP change it needs. |
-| MIS drop-down questions | Open; see [MIS Drop-Down Questions](#mis-drop-down-questions) and the recommendation there. |
+| CAPTCHA on public links? | Yes: Cloudflare Turnstile, with the CSP change it needs in gss-ui. |
+| MIS drop-down questions | Refused as built (409 naming the questions); see [MIS Drop-Down Questions](#mis-drop-down-questions). |
 
 ### Order of checks
 
@@ -174,7 +177,9 @@ Every call through a token or launch checks, in order:
 
 New responses (launch creation for a person without a response, and every public launch) also check `OpensAt`/`ClosesAt` and `MaxResponses`. Each failure answers as listed in [Endpoints](#endpoints).
 
-The *existing* render read does not check that a survey is published, because Preview draws drafts. The link services must check `Survey.IsActive` themselves on every call.
+The render read does not check that a survey is published, because Preview draws drafts. The link services check `Survey.IsActive` themselves on every call.
+
+A save re-checks everything the launch was opened under, because a launch outlives the moment it was made: the link must still be active and of the launch's mode, and the survey still published (else 409 for a published check, 404 for a missing or revoked link). For a new response (a public save, or a signed-in person's first) the link's dates and cap are read again inside the save's transaction. A capped link (`MaxResponses` set) first takes the application lock `share-link-cap:{linkId}`, so two saves cannot both take its last place; an uncapped link takes no lock.
 
 ### Creating and changing links
 
@@ -182,36 +187,38 @@ The *existing* render read does not check that a survey is published, because Pr
 - `ClosesAt` must be later than `OpensAt` when both are set. `MaxResponses` must be at least 1.
 - The token is generated by the server, never accepted from a request, and never changes. Creating a link stores its hash and its cipher, never the token itself (see [Token storage](#token-storage)). To replace a token, revoke the link and create a new one.
 - The token appears only in the manager responses (create and list) and in the link itself. It is never logged.
-- The survey's questions must suit the mode (see [MIS Drop-Down Questions](#mis-drop-down-questions)). This is checked again when a launch is created, because questions can change after the link is made.
+- The survey's questions must suit the mode (see [MIS Drop-Down Questions](#mis-drop-down-questions)), else 409. This is checked again whenever a launch is opened, because questions can change after the link is made.
+- `PUT` replaces all editable fields (see [Endpoints](#managing-links)); the access mode never changes.
 
 ### Signed-in links
 
-- **Identity.** The person is the access token's `pid` (*existing*: the SSO handler maps it to `ClaimTypes.NameIdentifier`). Nothing in the URL or body names a person.
+- **Identity.** The person is the access token's `pid` (the SSO handler maps it to `ClaimTypes.NameIdentifier`). Nothing in the URL or body names a person.
 - **Launch.** The launch is written with `Source = SsoLink`, `UserId` and `PersonId` set to that person, `Mode = Respond`, and the link's `ApplicationId`. Its lifetime is two hours (configurable).
-- **Lookup.** The person's response is the active `dbo.SurveyResponse` row of the survey with `CreatedBy` = the person and `ApplicationId` = any of the survey's signed-in links. If there are several, the lowest `SurveyResponseId` wins.
-  - It matches on `CreatedBy`, not `PersonId`, because an anonymous response stores a null `PersonId` (*existing* rule in `SurveyLaunchService`) while `CreatedBy` always names the person. The lookup therefore works on anonymous surveys too.
-  - Public responses have `CreatedBy = 0` and never match.
-  - The *existing* `SurveyResponseLookup` is not used: it loads a response only when an event or occurrence is set (`NamesAResponse`), so with it every save would add a duplicate.
-- **Save.** The save holds a transaction-owned application lock named `share-link-response:{surveyId}:{personId}` around the lookup and the write. The first save inserts the response with the link's `ApplicationId`. Later saves, through the same link or another signed-in link of the survey, update that response's answers and keep its original `ApplicationId`, so it stays counted under the link that first collected it.
+- **Lookup.** The person's response is the active `dbo.SurveyResponse` row of the survey with `CreatedBy` = the person and `ApplicationId` = any signed-in link the survey ever had, **revoked and soft-deleted links included** (`GetSsoApplicationIdsAsync`; used only for this lookup, never to decide whether a link opens). A person's response therefore survives its link being revoked or deleted: they cannot answer a second time through another link, and can still change it. If there are several, the lowest `SurveyResponseId` wins.
+  - It matches on `CreatedBy`, not `PersonId`, because an anonymous response stores a null `PersonId` while `CreatedBy` always names the person. The lookup therefore works on anonymous surveys too.
+  - Public responses have `CreatedBy = 0` and never match. A person ID is always positive.
+  - `SurveyResponseLookup` is not used: it loads a response only when an event or occurrence is set (`NamesAResponse`), so with it every save would add a duplicate.
+- **Save.** The save holds a transaction-owned application lock named `share-link-response:{surveyId}:{personId}` around the lookup and the write. A wait for it that runs out (10 seconds) is a database timeout: 503, not a 500. The first save inserts the response with the link's `ApplicationId`. Later saves, through the same link or another signed-in link of the survey, update that response's answers and keep its original `ApplicationId`, so it stays counted under the link that first collected it.
 - **No database uniqueness.** One response per person is guaranteed by the lock, because only this feature writes rows with a link's `ApplicationId`. There is no unique index: the legacy table holds other applications' rows, and link GUIDs are not known when the migration runs.
-- **No callback log.** A link's `ApplicationId` never has a completion callback. The save skips the *existing* "no callback configured" log (EventId 3215) for link sources, which would otherwise be written on every save.
+- **No callback log.** A link's `ApplicationId` never has a completion callback. The save skips the "no callback configured" log (EventId 3215) for link sources, which would otherwise be written on every save.
 - **Closing.** `ClosesAt`, `MaxResponses` and a revoked link stop new responses only. A person who already answered may still change the answers through any active link while the survey is published.
 
 ### Public links
 
-- **CAPTCHA.** Launch creation verifies the token server-side once per opening. The recommended provider is Cloudflare Turnstile.
-  - The browser widget token goes in the request body.
-  - gss-api posts it to the provider's `siteverify` endpoint with the secret and the client IP, through a typed HTTP client in Infrastructure (`HttpServiceBase`, `[ExternalHttpsUrl]`, HttpResilience.NET; never inside a Unit of Work).
-  - The secret comes from an environment variable (`Captcha__SecretKey`), never a tracked file.
-  - If the provider is unreachable, the API fails closed with 503.
-- **One response per opening.** A public launch accepts exactly one save. The save inserts the response with the link's `ApplicationId`, then marks the launch used. A second save on that launch is 409. Without this, one solved CAPTCHA could post unlimited responses.
-- **No response lock.** A public save always inserts and never looks anything up, so it takes no per-survey lock. The *existing* lock name for a response without an event or occurrence is the same for every save of a survey, which would queue a crowd scanning one QR code behind one lock. The exception is a link with `MaxResponses`: those saves take a per-link lock (`share-link-cap:{linkId}`) to count and insert atomically.
-- **Lifetime.** A public launch lives 30 minutes (configurable). The *existing* cleanup in `src/GSS.Api/HostedServices/SurveyCompletionOutboxHostedService.cs` deletes expired launches.
-- **Rate limiting.** Add two policies, `share-link-open` and `share-link-save`, partitioned per client IP, and list them in `ApiPipeline:RateLimiting:Policies` (`ConfigurationFileTests`). Starting values: 30 and 10 per minute. Tune them after watching real events: a venue on one NAT address shares one IP partition.
+- **CAPTCHA.** Launch creation verifies the token server-side once per opening, after the link is known to take a response and before anything is written. The provider is Cloudflare Turnstile.
+  - The browser widget token goes in the request body (`captchaToken`).
+  - `TurnstileCaptchaService` (Infrastructure, implements Core's `ICaptchaVerifier`; `HttpServiceBase`, `[ExternalHttpsUrl]`, HttpResilience.NET, never inside a Unit of Work) posts the secret, the token and the client IP to `Captcha:VerifyUrl`. POSTs are not retried: a Turnstile token is single-use.
+  - Only `success: true` passes. A refused token (for example `invalid-input-response`, `timeout-or-duplicate`) is 400. Anything that is not a verdict on the token is unavailable and fails closed with 503 (logged at Error when our own secret was refused or the provider failed, at Warning when it was unreachable): no answer, a non-2xx answer, a timeout, an unreadable body, and the error codes `missing-input-secret`, `invalid-input-secret` and `internal-error` (our own secret is wrong or the provider failed). Neither the secret nor the token is logged.
+  - The secret comes from an environment variable (`Captcha__SecretKey`), never a tracked file. `Captcha:SiteKey` and `Captcha:SecretKey` are `[Required]` and validated at startup **in every environment** (see the release note under [Known Limits](#known-limits)).
+  - The `hostname` and `action` Turnstile returns are not checked (see [Known Limits](#known-limits)).
+- **One response per opening.** A public launch accepts exactly one save. Inside the save's transaction `TryConsumeAsync` runs one `UPDATE ... SET ConsumedAt` that matches only a launch of source `PublicLink` that is not yet consumed and not expired; the first save to mark it wins and a second is 409. A failed save rolls the transaction back and leaves the launch unused. Without this, one solved CAPTCHA could post unlimited responses.
+- **No response lock.** A public save always inserts and never looks anything up, so it takes no per-survey lock. The lock name for a response without an event or occurrence is the same for every save of a survey, which would queue a crowd scanning one QR code behind one lock. The exception is a link with `MaxResponses`: those saves take the per-link lock `share-link-cap:{linkId}` to count and insert atomically.
+- **Lifetime.** A public launch lives 30 minutes (`ShareLinks:PublicLaunchLifetime`), a signed-in one 2 hours (`SignedInLaunchLifetime`), both between 5 minutes and 2 days. The cleanup in `SurveyCompletionOutboxHostedService` deletes launches past `ExpiresAt` whatever their source, so it needed no change.
+- **Rate limiting.** Two policies, `share-link-open` (30 per minute) and `share-link-save` (10 per minute), are listed in `ApiPipeline:RateLimiting:Policies` (`ConfigurationFileTests`). `share-link-open` covers the info and public-launch routes and the anonymous catch-all, and is per client IP. `share-link-save` covers both save routes; it is partitioned per signed-in person on the signed-in route, because authentication runs before rate limiting, and per client IP on the anonymous public route. Counters are per pod. Tune the values after watching real events: a venue on one NAT address shares one IP partition.
 
 ### Anonymity
 
-The *existing* survey setting `SurveyAnonymousTypeId` (Yes, No, Optional) decides only whether managers see who answered. It does not decide whether sign-in is needed. The two settings combine as follows:
+The survey setting `SurveyAnonymousTypeId` (Yes, No, Optional) decides only whether managers see who answered. It does not decide whether sign-in is needed. The two settings combine as follows:
 
 | Link mode | Anonymity | Stored person | Managers see |
 | --- | --- | --- | --- |
@@ -220,11 +227,11 @@ The *existing* survey setting `SurveyAnonymousTypeId` (Yes, No, Optional) decide
 | Signed-in | Yes | `PersonId` null; `CreatedBy` set | No one |
 | Public | any | null, `CreatedBy = 0` | No one |
 
-Anonymity hides the name from managers in results, browse and export. It is not anonymity from the database: `CreatedBy` (*existing* behavior of launches) still names the person, and the "my response" lookup relies on it. The anonymous checkbox text must say "your name is not shown to the survey's managers", not "anonymous".
+Anonymity hides the name from managers in results, browse and export. It is not anonymity from the database: `CreatedBy` (as for every launch) still names the person, and the "my response" lookup relies on it. The anonymous checkbox text must say "your name is not shown to the survey's managers", not "anonymous".
 
 ### MIS Drop-Down Questions
 
-Five question types do not carry their own answer options. Their choices are computed from MIS when the form opens, by the *existing* `src/GSS.Business/Services/SurveyExternalOptionsService.cs`, which mirrors the old MVC form:
+Five question types do not carry their own answer options. Their choices are computed from MIS when the form opens, by `src/GSS.Business/Services/SurveyExternalOptionsService.cs`, which mirrors the old MVC form:
 
 | Question type | Choices | Depends on |
 | --- | --- | --- |
@@ -240,17 +247,17 @@ They exist for karyakar reporting: "which of *my* centers is this report about".
 
 With no position, the code returns an empty list for the first four types (`BuildAsync` returns `[]` when the position has no assigned entities). The question renders as an empty drop-down. If it is required, the form can never be submitted.
 
-Risks if allowed as-is:
+Risks if these were allowed:
 - **Broken form** (all modes): Region, Center, Zone and KathaSevak always render empty.
 - **Data exposure** (public): Pujya Saint Name returns real names and MIS person IDs to anyone with the link, with no sign-in. It is cached, so it adds no MIS load, but it publishes an MIS list to the internet. KathaSevak would publish names and person IDs of volunteers, if a position were ever supplied.
 - **MIS load** is small: without a position nothing but the cached saint list is fetched.
 
-Recommendation:
+As built (`ShareLinkQuestionRules`), a link whose survey holds a blocked question is refused with a 409 that names the questions, both when the link is created or edited and whenever a launch is opened:
 
 | Question type | Signed-in link | Public link |
 | --- | --- | --- |
-| Region, Center, Zone, KathaSevak | Refuse (409 naming the questions) | Refuse |
-| Pujya Saint Name | Allow | Refuse, unless the owners confirm the list may be public |
+| Region, Center, Zone, KathaSevak | Refused | Refused |
+| Pujya Saint Name | Allowed | Refused, until the owners confirm the list may be public |
 
 Region, Center and Zone could later work on signed-in links by asking the person to pick a position. That reintroduces MIS position lookups for every respondent, so leave it out until a survey needs it. A survey meant for a QR code should use ordinary drop-downs with fixed options instead.
 
@@ -258,10 +265,10 @@ Region, Center and Zone could later work on signed-in links by asking the person
 
 - Managing links uses module `SUR` (`ModuleCode.Surveys`) with the survey's department in the caller's scope. A survey outside the scope answers 404, as every survey-scoped controller does (`SurveyScopedControllerBase`).
 - Respondent routes have no ASM check and no department scope.
-  - Signed-in routes need only the SSO bearer, through the *existing* authentication fallback, with no `[AsmAuthorize]` and no `[RequiresCallerHeaders]`.
+  - Signed-in routes need only the SSO bearer, through the authentication fallback, with no `[AsmAuthorize]` and no `[RequiresCallerHeaders]`.
   - Public routes are `[AllowAnonymous]`.
-- In gss-ui, the `/f/:token` route sits outside the shell with no `positionGuard`.
-- **The SSO callback must change.** Today the callback page always loads ASM access after sign-in. A person without a GSS position is sent to `/access-denied?reason=no-access` (*existing*, `gss-ui/src/app/features/auth/callback/sso-callback.page.ts`). When the return URL is a respondent route (`/f/...`), the callback must skip loading access and go straight back. Without this change, most members can never open a signed-in link.
+- gss-ui (to do): the `/f/:token` route sits outside the shell with no `positionGuard`.
+- **The gss-ui SSO callback must change (to do).** Today the callback page always loads ASM access after sign-in. A person without a GSS position is sent to `/access-denied?reason=no-access` (`gss-ui/src/app/features/auth/callback/sso-callback.page.ts`). When the return URL is a respondent route (`/f/...`), the callback must skip loading access and go straight back. Without this change, most members can never open a signed-in link.
 
 ## Request and Response Examples
 
@@ -310,16 +317,16 @@ Content-Type: application/json
 
 ## Code Map
 
-Proposed files are named relative to each project. Existing files to reuse are listed with full paths.
+Paths are relative to each project; `src/GSS.Business/Services/SurveyLaunchService.cs` and `src/GSS.Business/Services/SurveyExternalOptionsService.cs` are reused as they are.
 
-| Layer | Proposed | Reuse (*existing*) |
-| --- | --- | --- |
-| Core | `Entities/SurveyShareLink.cs`; `Interfaces/ISurveyShareLinkRepository.cs`; `Interfaces/Services/ICaptchaVerifier.cs` | `src/GSS.Core/Models/SurveyLaunchRecord.cs` (add sources), `src/GSS.Core/Models/SurveyResponseRecord.cs` |
-| Util | `Models/ShareLinkOptions.cs` (`TokenKeys`, `TokenKeyVersion`, launch lifetimes; validated at startup) | `src/GSS.Util/Models/LegacySurveyEntryOptions.cs` (AES key validation pattern) |
-| Business | `Services/SurveyShareLinkService.cs` (manage), `Services/ShareLinkLaunchService.cs` (open, lookup, save), `Helpers/ShareLinkTokens.cs` (generate, parse, hash), `Services/ShareLinkTokenProtector.cs` (AES-GCM encrypt and decrypt, key versions, re-encryption pass), DTOs and validators | `src/GSS.Business/Services/SurveyLaunchService.cs` (form, answer checks, save), `src/GSS.Business/Services/SurveyExternalOptionsService.cs`, `src/GSS.Business/Models/SurveyLaunchAccess.cs` |
-| Infrastructure | `Repositories/SurveyShareLinkRepository.cs`, `Services/External/TurnstileCaptchaVerifier.cs`, migration script | `src/GSS.Infrastructure/Repositories/SurveyLaunchRepository.cs`, `src/GSS.Infrastructure/Repositories/SurveyResponseRepository.cs` (add the "my response" lookup and the per-link count) |
-| Api | `Controllers/SurveyShareLinkController.cs` (manage), `Controllers/PublicShareLinkController.cs`, `Controllers/SignedInShareLinkController.cs`, rate-limit policies, `ShareLinks` and `Captcha` options | `src/GSS.Api/Controllers/LegacySurveyEntryController.cs` (pattern), `src/GSS.Api/appsettings.json` |
-| gss-ui | `/f/:token` page; a Share step in the survey wizard (links, QR as PNG/SVG, copy, revoke); `_redirects` entry `/f/* /index.html 200`; a `/f/*` block in `_headers` | `gss-ui/src/app/features/surveys/hosted/hosted-survey.component.ts`, `gss-ui/src/app/features/surveys/data/survey-launch.model.ts` |
+| Layer | Files |
+| --- | --- |
+| Core | `Entities/SurveyShareLink.cs`; `Interfaces/ISurveyShareLinkRepository.cs`; `Interfaces/Services/ICaptchaVerifier.cs`; `Models/CaptchaResult.cs`; `Models/SurveyLaunchRecord.cs` (the two sources, `ConsumedAt`) |
+| Util | `Models/ShareLinkOptions.cs` (`TokenKeys`, `TokenKeyVersion`, `UiBaseUrl`, launch lifetimes, `TokenRotationInterval`; validated at startup); `Models/CaptchaOptions.cs` |
+| Business | `Services/SurveyShareLinkService.cs` (manage), `Services/ShareLinkLaunchService.cs` (open, lookup), `Services/SurveyLaunchService.cs` (form and save, shared with host launches), `Helpers/ShareLinkTokens.cs` (generate, parse, hash), `Helpers/ShareLinkTokenProtector.cs` (AES-GCM, key versions), `Helpers/ShareLinkStates.cs`, `Helpers/ShareLinkQuestionRules.cs`, DTOs and validators |
+| Infrastructure | `Repositories/SurveyShareLinkRepository.cs`, `Repositories/SurveyLaunchRepository.cs` (`TryConsumeAsync`), `Repositories/SurveyResponseRepository.cs` (person lookup, per-link count, application locks), `Services/External/TurnstileCaptchaService.cs`, migration `GSS-024` |
+| Api | `Controllers/SurveyShareLinkController.cs` (manage), `Controllers/PublicShareLinkController.cs`, `Controllers/SignedInShareLinkController.cs`, `HostedServices/ShareLinkTokenRotationHostedService.cs`, rate-limit policies and `ShareLinks`/`Captcha` settings in `appsettings.json` |
+| gss-ui (to do) | `/f/:token` page; a Share step in the survey wizard (links, QR as PNG/SVG, copy, revoke); `_redirects` entry `/f/* /index.html 200`; a `/f/*` block in `_headers` |
 
 gss-ui `_headers` block for `/f/*`:
 - `Cache-Control: no-store`.
@@ -332,33 +339,10 @@ There is no QR library in gss-ui today. Add one that renders on the client, so t
 
 ## Testing
 
-Planned tests:
-
-- **Unit (`GSS.UnitTests`)**:
-  - Link service rules: published survey, dates, cap, question types per mode.
-  - Tokens: 16 bytes from `RandomNumberGenerator`; a token that is not 22 base64url characters is 404 without a query; the stored hash is SHA-256 of the raw bytes; no token or token hash appears in a log message.
-  - Token protector: encrypt then decrypt round-trips; a cipher moved to another link ID or key version fails; a rotation pass leaves the token unchanged; options validation fails for a missing current key or a key that is not 32 bytes.
-  - Launch service: mode and route mismatch answers 404; signed-in lookup by person; public launch consumed after one save; anonymity table above.
-  - CAPTCHA failure and outage mapping.
-  - Controllers: route constraints, `[AllowAnonymous]` only on public routes.
-- **Integration (`GSS.IntegrationTests`)**:
-  - Repository and migration.
-  - Two concurrent first saves by one person: one response, the second save updates it.
-  - "My response" is found on an anonymous survey (`PersonId` null, `CreatedBy` set), through a second signed-in link of the same survey, and never matches a public response or a host app's response.
-  - An edit through another link keeps the response's original `ApplicationId`; per-link counts count it once.
-  - The new `dbo.SurveyResponse` index is used by the lookup and the count (no scan of the survey's rows).
-  - Cap under concurrent public saves.
-  - A response written through a link appears in results, browse and export.
-  - Unpublishing blocks a signed-in edit.
-  - `SchemaDesignIntegrationTests` passes for the new table (no heap, every foreign key indexed, `datetime2`).
-- **Architecture**:
-  - `MigrationScriptTests.KnownScripts` entry.
-  - `ConfigurationFileTests` for the new rate-limit policies.
-  - `RouteConstraintTests`.
-- **gss-ui**:
-  - Callback skips loading access for `/f/...`.
-  - The `/f/:token` page for each `state` and each mode.
-  - Share step and QR output.
+- **Unit (`GSS.UnitTests`)**: `ShareLinkTokensTests`, `ShareLinkTokenProtectorTests` (round trip; a cipher moved to another link or key version fails), `ShareLinkOptionsTests`, `SurveyShareLinkServiceTests`, `ShareLinkLaunchServiceTests`, `SurveyLaunchServiceTests`, `ShareLinkQuestionRulesTests`, the three share-link controller test classes, the validators' tests, `TurnstileCaptchaServiceTests`, `SurveyResponseLockResultTests` (a lock wait that runs out is a database timeout), `ShareLinkMigrationScriptTests`, and `ShareLinkTokenRotationHostedServiceTests` (rotation keeps the token, a removed key is skipped, batches end when no rows remain, a failing pass never throws, cancellation).
+- **Integration (`GSS.IntegrationTests`, needs SQL Server)**: `SurveyShareLinkRepositoryIntegrationTests`, `ShareLinkSignedInFlowTests` and `ShareLinkPublicFlowTests` (full flows, one response per person under concurrency, the person lookup through revoked and deleted links, one save per public launch, the cap under concurrent public saves, anonymous malformed tokens answered 404 without shadowing real routes).
+- **Architecture**: `MigrationScriptTests.KnownScripts`, `ConfigurationFileTests` (rate-limit policies), `RouteConstraintTests`.
+- **gss-ui (to do)**: callback skips loading access for `/f/...`; the `/f/:token` page for each `state` and each mode; Share step and QR output.
 
 ## Known Limits
 
@@ -366,21 +350,24 @@ Planned tests:
 - **Links are never hard-deleted.** Responses point at their link only through `ApplicationId`, with no foreign key. Deleting a link row would turn its responses into unattributed rows and drop them from the signed-in lookup, letting the person answer again. Deletion stays a soft delete.
 - **One response per person rests on the lock.** A row written outside this feature (manual SQL, the legacy web app) with a link's `ApplicationId` could break it. The lookup then takes the lowest `SurveyResponseId`.
 - **`ApplicationId` has two meanings.** It already names the host application that opened a response. It now also names the share link. Reports or data dumps that group by `ApplicationId` will show one group per link.
-- **Token in logs.** The token travels in the URL path. Static-host access logs, API request logs and OpenTelemetry `url.path` will record it unless redacted. Confirm what ApiPipeline.NET and OpenTelemetry.NET record, and add redaction for `share-links/{token}` before go-live.
+- **Token in logs.** The token travels in the URL path. Static-host access logs, API request logs and OpenTelemetry `url.path` will record it unless redacted. Confirm what ApiPipeline.NET and OpenTelemetry.NET record, and add redaction for `share-links/{token}` before go-live (not built).
 - **A public link is public.** Once printed, anyone can answer. CAPTCHA, rate limits, caps and dates limit abuse; they do not stop a determined person from submitting many times by solving many CAPTCHAs.
 - **No duplicate control on public links.** There is no reliable one-per-person rule without identity. A cookie hint is easy to clear and is not proposed.
-- **CAPTCHA provider.** Choosing Turnstile adds a third-party dependency to every public opening, and an outage closes public forms (fail closed). The trusted-types compatibility still needs a spike.
-- **MIS drop-downs.** The recommended refusal is not yet confirmed by the survey owners; see [MIS Drop-Down Questions](#mis-drop-down-questions).
+- **CAPTCHA provider.** Turnstile is a third-party dependency of every public opening, and an outage (or a wrong secret) closes public forms: they fail closed with 503. The trusted-types compatibility in gss-ui still needs a spike.
+- **Turnstile hostname and action are not checked.** Only `success` is read. A token solved on another site with the same widget configuration would pass; the widget's site key is bound to its hostnames in the Turnstile dashboard, which is the control for now.
+- **Release note: CAPTCHA keys are required everywhere.** `Captcha:SiteKey`, `Captcha:SecretKey` and `ShareLinks:TokenKeys:{version}` are validated at startup in every environment (Development and Testing too, Compose included), so a deployment without them does not start. Set them (or Cloudflare's documented test keys locally) before this version is deployed.
+- **A lock wait that runs out is a 503.** A save waits up to 10 seconds for another save of the same person's answers (or the same capped link) before answering 503 at Error; the client may retry.
+- **MIS drop-downs.** The refusal is built, but the survey owners have not confirmed it; see [MIS Drop-Down Questions](#mis-drop-down-questions).
 - **Assignment types.** Link responses carry no event or occurrence, so they never count towards EMS event status or Karyakar Report occurrence due dates. Confirm whether links should be allowed only for assignment type `Others`, or for every type.
 - **Public responses on a named survey.** A public link on a survey whose anonymity is No still produces nameless responses. The manager UI should label them "Public link".
 - **No prefill or hidden fields (B7), no autosave or drafts (H5, I2), no email receipt (I1).** Signed-in edits cover "fix my answers" only while the survey is published.
-- **Rate-limit partitions are per pod and per IP.** A crowd behind one NAT shares one partition. Values need tuning against real events.
+- **Rate-limit partitions are per pod**, and per client IP except `share-link-save` on the signed-in route (per person). A crowd behind one NAT shares one partition on the anonymous routes. Values need tuning against real events.
 
 ## References
 
 - [survey-feature-gap-analysis.md](../architecture/survey-feature-gap-analysis.md): gaps B1–B5, H1, H3, H4, H7
 - [survey-host-embedding.md](../architecture/survey-host-embedding.md): launch building blocks and host launches
-- [survey-legacy-url-compatibility.md](../architecture/survey-legacy-url-compatibility.md): the anonymous legacy entry this design does not reuse
+- [survey-legacy-url-compatibility.md](../architecture/survey-legacy-url-compatibility.md): the anonymous legacy entry this feature does not reuse
 - [sso-authentication.md](../architecture/sso-authentication.md): SSO session, `pid`
 - [asm-authorization.md](../architecture/asm-authorization.md): module checks for managing links
 - [idempotency-analysis.md](../architecture/idempotency-analysis.md): `[Idempotent]` on link creation
