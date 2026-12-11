@@ -14,7 +14,7 @@ public sealed record SurveyShareLinkDto
     /// <summary>Name for managers.</summary>
     public string Label { get; init; } = string.Empty;
 
-    /// <summary>The link's address; null when it can no longer be shown (the key that protected it was retired).</summary>
+    /// <summary>The link's address, shown when the links are listed; always null in the response to creating a link, and null when it can no longer be shown (the key that protected it was retired).</summary>
     public string? Url { get; init; }
 
     /// <summary>New responses are accepted from this time (UTC); null for no start.</summary>

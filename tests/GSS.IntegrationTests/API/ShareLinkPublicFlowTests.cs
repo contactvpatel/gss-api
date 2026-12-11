@@ -359,8 +359,12 @@ public class ShareLinkPublicFlowTests(WebAppFactory factory) : ApiIntegrationTes
     {
         var link = await PostAsync<SurveyShareLinkDto>(client, $"/api/v1/surveys/{surveyId}/share-links", $"public-link-{label}",
             new CreateSurveyShareLinkDto { AccessMode = mode, Label = label, MaxResponses = cap });
-        link.Url.Should().StartWith($"{UiBaseUrl}/f/");
-        string token = link.Url![(UiBaseUrl.Length + 3)..];
+        // The create response carries no address (the idempotency store keeps it); the list shows it.
+        link.Url.Should().BeNull();
+        var listed = (await GetAsync<IReadOnlyList<SurveyShareLinkDto>>(client, $"/api/v1/surveys/{surveyId}/share-links"))
+            .Single(l => l.ShareLinkId == link.ShareLinkId);
+        listed.Url.Should().StartWith($"{UiBaseUrl}/f/");
+        string token = listed.Url![(UiBaseUrl.Length + 3)..];
         Guid application = await ScalarAsync<Guid>($"SELECT [ApplicationId] FROM [dbo].[SurveyShareLink] WHERE [SurveyShareLinkId] = {link.ShareLinkId}");
         return new Link(link.ShareLinkId, token, application);
     }

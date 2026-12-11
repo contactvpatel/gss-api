@@ -35,6 +35,19 @@ public class ShareLinkSignedInFlowTests(WebAppFactory factory) : ApiIntegrationT
     private sealed record Link(int ShareLinkId, string Token, Guid ApplicationId);
 
     [Fact]
+    public async Task CreateWithAnIdempotencyKey_NeverStoresTheTokenInThePlainIdempotencyRow_ButTheListShowsTheUrl()
+    {
+        var seed = await ArrangeAsync("No");
+        using var host = CreateShareLinkHost();
+        using var manager = SignedInClient(host);
+
+        var link = await CreateLinkAsync(manager, seed.SurveyId, "idem");
+
+        string stored = await ScalarAsync<string>("SELECT CAST([responsebody] AS nvarchar(max)) FROM [dbo].[IdempotencyKey] WHERE [idempotencykey] = 'share-link-idem'");
+        stored.Should().Contain("shareLinkId").And.NotContain(link.Token).And.NotContain("/f/");
+    }
+
+    [Fact]
     public async Task FirstSaveInserts_EditThroughAnotherLinkUpdatesIt_KeepsItsLink_AndCountsOnce()
     {
         var seed = await ArrangeAsync("No");
@@ -297,8 +310,12 @@ public class ShareLinkSignedInFlowTests(WebAppFactory factory) : ApiIntegrationT
     {
         var link = await PostAsync<SurveyShareLinkDto>(client, $"/api/v1/surveys/{surveyId}/share-links", $"share-link-{label}",
             new CreateSurveyShareLinkDto { AccessMode = "Sso", Label = label });
-        link.Url.Should().StartWith($"{UiBaseUrl}/f/");
-        string token = link.Url![(UiBaseUrl.Length + 3)..];
+        // The create response carries no address (the idempotency store keeps it); the list shows it.
+        link.Url.Should().BeNull();
+        var listed = (await GetAsync<IReadOnlyList<SurveyShareLinkDto>>(client, $"/api/v1/surveys/{surveyId}/share-links"))
+            .Single(l => l.ShareLinkId == link.ShareLinkId);
+        listed.Url.Should().StartWith($"{UiBaseUrl}/f/");
+        string token = listed.Url![(UiBaseUrl.Length + 3)..];
         Guid application = await ScalarAsync<Guid>($"SELECT [ApplicationId] FROM [dbo].[SurveyShareLink] WHERE [SurveyShareLinkId] = {link.ShareLinkId}");
         return new Link(link.ShareLinkId, token, application);
     }

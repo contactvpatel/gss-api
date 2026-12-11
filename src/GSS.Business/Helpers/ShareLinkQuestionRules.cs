@@ -18,6 +18,15 @@ public static class ShareLinkQuestionRules
         return [.. questions.Where(q => Blocks(q.QuestionTypeName, isPublic)).Select(q => q.Name)];
     }
 
+    /// <summary>The 409 message naming the blocking questions; one wording for creating a link and opening one.</summary>
+    public static string ConflictMessage(IEnumerable<string> blocking, string accessMode)
+    {
+        string why = string.Equals(accessMode, ShareLinkAccessModes.Public, StringComparison.Ordinal)
+            ? "these questions need the respondent's position, or would publish an MIS list"
+            : "these questions need the respondent's position";
+        return $"This survey can't be answered through this link: {why}: {string.Join(", ", blocking)}.";
+    }
+
     private static bool Blocks(string typeName, bool isPublic)
     {
         return typeName is SurveyExternalOptionsService.RegionDropDown

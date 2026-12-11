@@ -177,6 +177,17 @@ public class SurveyShareLinkServiceTests
     }
 
     [Fact]
+    public async Task Create_PujyaSaintOnPublicLink_SaysItWouldPublishTheList_NotThatItNeedsAPosition()
+    {
+        SurveyHasQuestions(Question("Pujya Saint Name Drop Down", "Saint"));
+
+        var result = await _service.CreateAsync(SurveyId, NewDto(ShareLinkAccessModes.Public));
+
+        result.ErrorMessage.Should().Contain("publish an MIS list").And.Be(
+            ShareLinkQuestionRules.ConflictMessage(["Saint"], ShareLinkAccessModes.Public));
+    }
+
+    [Fact]
     public async Task Create_PujyaSaintOnSignedInLink_IsAllowed()
     {
         SurveyHasQuestions(Question("Pujya Saint Name Drop Down", "Saint"));
@@ -185,7 +196,7 @@ public class SurveyShareLinkServiceTests
     }
 
     [Fact]
-    public async Task Create_StoresHashAndCipherNeverThePlainToken_AndReturnsTheUrl()
+    public async Task Create_StoresHashAndCipherNeverThePlainToken_AndReturnsNoUrl()
     {
         var result = await _service.CreateAsync(
             SurveyId, NewDto(ShareLinkAccessModes.Public) with { MaxResponses = 50, ClosesAt = Start.AddDays(2) });
@@ -198,8 +209,9 @@ public class SurveyShareLinkServiceTests
         dto.MaxResponses.Should().Be(50);
         dto.ResponseCount.Should().Be(0);
         dto.IsActive.Should().BeTrue();
-        dto.Url.Should().StartWith("https://gss.example.org/f/");
-        string token = dto.Url![("https://gss.example.org/f/".Length)..];
+        // The create response is stored by [Idempotent] for 24 hours, so it must not hold the token: the URL is read from the list.
+        dto.Url.Should().BeNull();
+        string token = _protector.Reveal(7, _cipherWritten!.Value.Cipher, 1)!;
         ShareLinkTokens.TryParse(token, out byte[] raw).Should().BeTrue();
 
         _added.Should().NotBeNull();
@@ -228,11 +240,13 @@ public class SurveyShareLinkServiceTests
     [Fact]
     public async Task Create_TwiceGivesDifferentTokensAndApplicationIds()
     {
-        var first = (await _service.CreateAsync(SurveyId, NewDto())).Value;
+        await _service.CreateAsync(SurveyId, NewDto());
         var firstEntity = _added!;
-        var second = (await _service.CreateAsync(SurveyId, NewDto())).Value;
+        string? first = _protector.Reveal(7, _cipherWritten!.Value.Cipher, 1);
+        await _service.CreateAsync(SurveyId, NewDto());
+        string? second = _protector.Reveal(7, _cipherWritten!.Value.Cipher, 1);
 
-        first.Url.Should().NotBe(second.Url);
+        first.Should().NotBe(second);
         firstEntity.ApplicationId.Should().NotBe(_added!.ApplicationId);
     }
 
@@ -321,7 +335,6 @@ public class SurveyShareLinkServiceTests
         link.TokenCipher.Should().Equal(cipher);
         result.Value.ResponseCount.Should().Be(3);
         result.Value.IsActive.Should().BeFalse();
-        result.Value.Url.Should().NotBeNull();
     }
 
     [Fact]

@@ -116,7 +116,7 @@ public class ShareLinkLaunchService(
             return Result<ShareLinkLaunchDto>.NotFound();
         }
 
-        logger.Opened(link.SurveyShareLinkId, link.SurveyId, launch.LaunchKey, existing is not null);
+        logger.Opened(link.SurveyShareLinkId, link.SurveyId, existing is not null);
         return Result<ShareLinkLaunchDto>.Success(new ShareLinkLaunchDto
         {
             LaunchKey = launch.LaunchKey,
@@ -185,7 +185,7 @@ public class ShareLinkLaunchService(
             ExpiresAt = now + options.Value.PublicLaunchLifetime
         }, cancellationToken).ConfigureAwait(false);
 
-        logger.Opened(link.SurveyShareLinkId, link.SurveyId, launch.LaunchKey, false);
+        logger.Opened(link.SurveyShareLinkId, link.SurveyId, false);
         return Result<ShareLinkLaunchDto>.Success(new ShareLinkLaunchDto
         {
             LaunchKey = launch.LaunchKey,
@@ -245,11 +245,7 @@ public class ShareLinkLaunchService(
             return null;
         }
 
-        string why = link.AccessMode == ShareLinkAccessModes.Public
-            ? "these questions need the respondent's position, or would publish an MIS list"
-            : "these questions need the respondent's position";
-        return Result<ShareLinkLaunchDto>.Conflict(
-            $"This survey can't be answered through this link: {why}: {string.Join(", ", blocking)}.");
+        return Result<ShareLinkLaunchDto>.Conflict(ShareLinkQuestionRules.ConflictMessage(blocking, link.AccessMode));
     }
 
     /// <summary>Only the person's own signed-in launches.</summary>

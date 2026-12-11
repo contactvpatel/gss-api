@@ -69,8 +69,7 @@ public class SurveyShareLinkService(
         string[] blocking = ShareLinkQuestionRules.Check(questions.Value, dto.AccessMode);
         if (blocking.Length > 0)
         {
-            return Result<SurveyShareLinkDto>.Conflict(
-                $"A {dto.AccessMode} link can't serve these questions, which need the respondent's position: {string.Join(", ", blocking)}.");
+            return Result<SurveyShareLinkDto>.Conflict(ShareLinkQuestionRules.ConflictMessage(blocking, dto.AccessMode));
         }
 
         byte[] raw = RandomNumberGenerator.GetBytes(ShareLinkTokens.RawLength);
@@ -101,7 +100,9 @@ public class SurveyShareLinkService(
             cancellationToken).ConfigureAwait(false);
 
         logger.Created(link.SurveyShareLinkId, surveyId, link.AccessMode);
-        return Result<SurveyShareLinkDto>.Success(ToDto(link, 0));
+        // No URL: the idempotency store keeps this response for 24 hours, and the token must never be stored in plain text.
+        // Managers read the address from the list.
+        return Result<SurveyShareLinkDto>.Success(ToDto(link, 0, includeUrl: false));
     }
 
     /// <inheritdoc />
@@ -147,7 +148,7 @@ public class SurveyShareLinkService(
         link.OpensAt = dto.OpensAt;
         link.ClosesAt = dto.ClosesAt;
         link.MaxResponses = dto.MaxResponses;
-        link.IsActive = dto.IsActive ?? link.IsActive;
+        link.IsActive = dto.IsActive!.Value;
         if (!await linkRepository.UpdateAsync(link, cancellationToken).ConfigureAwait(false))
         {
             return Result<SurveyShareLinkDto>.NotFound();
@@ -185,10 +186,10 @@ public class SurveyShareLinkService(
         return link is not null && link.SurveyId == surveyId ? link : null;
     }
 
-    private SurveyShareLinkDto ToDto(SurveyShareLink link, int responseCount)
+    private SurveyShareLinkDto ToDto(SurveyShareLink link, int responseCount, bool includeUrl = true)
     {
-        string? token = tokenProtector.Reveal(link.SurveyShareLinkId, link.TokenCipher, link.TokenKeyVersion);
-        if (token is null)
+        string? token = includeUrl ? tokenProtector.Reveal(link.SurveyShareLinkId, link.TokenCipher, link.TokenKeyVersion) : null;
+        if (includeUrl && token is null)
         {
             logger.UrlUnavailable(link.SurveyShareLinkId, link.TokenKeyVersion);
         }
