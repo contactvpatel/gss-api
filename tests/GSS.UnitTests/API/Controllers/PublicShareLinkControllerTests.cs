@@ -41,7 +41,7 @@ public class PublicShareLinkControllerTests
         type.GetCustomAttributes<AsmAuthorizeAttribute>(true).Should().BeEmpty();
 
         var getInfo = type.GetMethod("GetInfo")!;
-        getInfo.GetCustomAttribute<HttpGetAttribute>()!.Template.Should().Be("{token:regex(^[[A-Za-z0-9_-]]{{22}}$)}");
+        getInfo.GetCustomAttribute<HttpGetAttribute>()!.Template.Should().Be("{token:regex(^[[A-Za-z0-9_-]]{{22}}\\z)}");
         getInfo.GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName.Should().Be("share-link-open");
         PublicShareLinkController.OpenPolicy.Should().Be("share-link-open");
     }

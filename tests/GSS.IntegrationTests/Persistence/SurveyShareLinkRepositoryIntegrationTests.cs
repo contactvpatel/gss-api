@@ -124,7 +124,7 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
-    public async Task GetBySurvey_ListsActiveRowsOldestFirst_AndSsoApplicationIdsOnlyOfSignedInLinks()
+    public async Task GetBySurvey_ListsActiveRowsOldestFirst_AndSsoApplicationIdsOfEverySignedInLinkEvenDeleted()
     {
         var seed = await ArrangeAsync();
         var sso = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 1));
@@ -139,7 +139,7 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
         (await seed.Links.GetBySurveyAsync(seed.Survey)).Select(l => l.SurveyShareLinkId)
             .Should().Equal(sso.SurveyShareLinkId, pub.SurveyShareLinkId, revoked.SurveyShareLinkId);
         (await seed.Links.GetSsoApplicationIdsAsync(seed.Survey))
-            .Should().Equal(sso.ApplicationId, revoked.ApplicationId);
+            .Should().Equal(sso.ApplicationId, revoked.ApplicationId, deleted.ApplicationId);
         (await seed.Links.GetByTokenHashAsync(deleted.TokenHash)).Should().BeNull();
     }
 

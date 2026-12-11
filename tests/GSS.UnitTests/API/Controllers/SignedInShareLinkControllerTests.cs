@@ -68,7 +68,7 @@ public class SignedInShareLinkControllerTests
     }
 
     [Theory]
-    [InlineData("Open", typeof(HttpPostAttribute), "{token:regex(^[[A-Za-z0-9_-]]{{22}}$)}/launches")]
+    [InlineData("Open", typeof(HttpPostAttribute), "{token:regex(^[[A-Za-z0-9_-]]{{22}}\\z)}/launches")]
     [InlineData("GetForm", typeof(HttpGetAttribute), "launches/{launchKey:guid}/form")]
     [InlineData("SaveResponse", typeof(HttpPutAttribute), "launches/{launchKey:guid}/response")]
     [InlineData("GetAsset", typeof(HttpGetAttribute), "launches/{launchKey:guid}/assets/{assetId:int:min(1)}")]
@@ -85,6 +85,7 @@ public class SignedInShareLinkControllerTests
     [InlineData("q3Vx9yQm1b0r8Z2kD4nW+/", false)]
     [InlineData("q3Vx9yQm1b0r8Z2kD4nW7=", false)]
     [InlineData("launches", false)]
+    [InlineData("q3Vx9yQm1b0r8Z2kD4nW7t\n", false)] // $ would match before a trailing newline
     public void TokenRoute_AcceptsOnly22Base64UrlCharacters(string token, bool matches)
     {
         // As MVC reads an attribute route: [[ ]] tokens first, then {{ }} by the route parser.
@@ -93,7 +94,7 @@ public class SignedInShareLinkControllerTests
             new Dictionary<string, string?>())!;
         var parameter = RoutePatternFactory.Parse(template).GetParameter("token")!;
         string policy = parameter.ParameterPolicies.Single().Content!;
-        policy.Should().Be("regex(^[A-Za-z0-9_-]{22}$)");
+        policy.Should().Be(@"regex(^[A-Za-z0-9_-]{22}\z)");
         var constraint = new RegexRouteConstraint(policy["regex(".Length..^1]);
 
         constraint.Match(null, null, "token", new RouteValueDictionary { ["token"] = token }, RouteDirection.IncomingRequest)

@@ -27,10 +27,11 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
     public const string SavePolicy = "share-link-save";
 
     /// <summary>
-    /// A token route value: exactly 22 base64url characters, so anything else is 404 before a lookup. Brackets are
-    /// doubled for attribute-route token replacement and braces for the route parser; the regex is ^[A-Za-z0-9_-]{22}$.
+    /// A token route value: exactly 22 base64url characters, so anything else is 404 before a lookup. The regex is
+    /// ^[A-Za-z0-9_-]{22}\z (\z, not $, which also accepts a trailing newline); brackets are doubled for
+    /// attribute-route token replacement and braces for the route parser.
     /// </summary>
-    public const string TokenRoute = "{token:regex(^[[A-Za-z0-9_-]]{{22}}$)}";
+    public const string TokenRoute = "{token:regex(^[[A-Za-z0-9_-]]{{22}}\\z)}";
 
     /// <summary>The 404 message of a link: never names the token.</summary>
     internal const string NotFoundMessage = "Share link not found";

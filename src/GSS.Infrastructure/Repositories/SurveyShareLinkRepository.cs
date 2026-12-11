@@ -116,9 +116,10 @@ public sealed class SurveyShareLinkRepository(
     /// <inheritdoc />
     public Task<IReadOnlyList<Guid>> GetSsoApplicationIdsAsync(int surveyId, CancellationToken cancellationToken = default)
     {
+        // Deleted links too, on purpose: their responses stay, so the person's response must still be found.
         return QueryAsync<Guid>(
             @"SELECT [ApplicationId] FROM [dbo].[SurveyShareLink]
-              WHERE [SurveyId] = @SurveyId AND [AccessMode] = N'Sso' AND [IsDeleted] = 0
+              WHERE [SurveyId] = @SurveyId AND [AccessMode] = N'Sso'
               ORDER BY [SurveyShareLinkId]",
             new { SurveyId = surveyId },
             cancellationToken);

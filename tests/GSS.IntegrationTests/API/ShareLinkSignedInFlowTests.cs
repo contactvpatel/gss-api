@@ -95,6 +95,40 @@ public class ShareLinkSignedInFlowTests(WebAppFactory factory) : ApiIntegrationT
     }
 
     [Fact]
+    public async Task DeletingTheLinkThatCollectedMyResponse_StillFindsIt_ThroughAnotherLink()
+    {
+        var seed = await ArrangeAsync("No");
+        using var host = CreateShareLinkHost();
+        using var client = SignedInClient(host);
+        var first = await CreateLinkAsync(client, seed.SurveyId, "deleted-later");
+        var second = await CreateLinkAsync(client, seed.SurveyId, "still-active");
+        var saved = await SaveAsync(client, (await OpenAsync(client, first.Token)).LaunchKey, Answers(seed, "Asha", seed.Yes));
+
+        using (var deleted = await client.DeleteAsync($"/api/v1/surveys/{seed.SurveyId}/share-links/{first.ShareLinkId}"))
+        {
+            deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        // The deleted link opens nothing, but the person's response it collected is still theirs.
+        await ExpectAsync(client, HttpMethod.Post, $"/api/v1/share-links/{first.Token}/launches", null, HttpStatusCode.NotFound);
+        var opened = await OpenAsync(client, second.Token);
+        opened.HasResponse.Should().BeTrue();
+        (await GetAsync<SurveyLaunchFormDto>(client, $"/api/v1/share-links/launches/{opened.LaunchKey}/form"))
+            .SurveyResponseId.Should().Be(saved.SurveyResponseId);
+
+        var updated = await SaveAsync(client, opened.LaunchKey, Answers(seed, "Asha", seed.No));
+        (updated.SurveyResponseId, updated.Created).Should().Be((saved.SurveyResponseId, false));
+        (await ScalarAsync<int>($"SELECT COUNT(*) FROM [dbo].[SurveyResponse] WHERE [SurveyId] = {seed.SurveyId} AND [IsDeleted] = 0")).Should().Be(1);
+        (await ScalarAsync<string>($"SELECT CAST([ApplicationId] AS varchar(36)) FROM [dbo].[SurveyResponse] WHERE [SurveyResponseId] = {saved.SurveyResponseId}"))
+            .Should().Be(Upper(first.ApplicationId));
+
+        // The active link's own count and state are its own: the deleted link's response is not counted under it.
+        var links = await GetAsync<IReadOnlyList<SurveyShareLinkDto>>(client, $"/api/v1/surveys/{seed.SurveyId}/share-links");
+        links.Select(l => (l.ShareLinkId, l.ResponseCount)).Should().Equal((second.ShareLinkId, 0));
+        (await GetAsync<ShareLinkInfoDto>(client, $"/api/v1/share-links/{second.Token}")).State.Should().Be(ShareLinkStates.Open);
+    }
+
+    [Fact]
     public async Task AnonymousSurvey_StoresNoPerson_ButStillFindsMyResponse()
     {
         var seed = await ArrangeAsync("Yes");

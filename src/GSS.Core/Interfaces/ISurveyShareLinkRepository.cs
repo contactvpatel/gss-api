@@ -23,7 +23,11 @@ public interface ISurveyShareLinkRepository : IRepository<SurveyShareLink>
     /// </summary>
     Task<bool> UpdateTokenCipherAsync(int id, byte[] cipher, byte keyVersion, CancellationToken cancellationToken = default);
 
-    /// <summary>The <c>ApplicationId</c> of each of the survey's signed-in links (revoked ones too: their responses still belong to the person).</summary>
+    /// <summary>
+    /// The <c>ApplicationId</c> of every signed-in link the survey ever had, revoked and soft-deleted ones included:
+    /// their responses stay, so the person's one response must still be found through them. For the person lookup
+    /// only; never to decide whether a link opens.
+    /// </summary>
     Task<IReadOnlyList<Guid>> GetSsoApplicationIdsAsync(int surveyId, CancellationToken cancellationToken = default);
 
     /// <summary>Up to <paramref name="take"/> links whose cipher was not made with <paramref name="currentVersion"/>.</summary>
