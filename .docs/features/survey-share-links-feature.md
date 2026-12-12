@@ -19,7 +19,7 @@
 
 ## Overview
 
-**Status: built in gss-api (migrations `GSS-024` and `GSS-025`); the gss-ui pages are not part of this repository.** Facts below were verified against branch `worktree-survey-share-links` on 2026-12-11. gss-ui items (the `/f/:token` page, the Share step, QR output, `_headers`, the SSO callback change) are still to do and are marked as such.
+**Status: built in gss-api (migrations `GSS-024` and `GSS-025`); the gss-ui pages are built in the separate gss-ui repository (branch `feat/survey-share-links`).** Facts below were verified against branch `worktree-survey-share-links` on 2026-12-11 and against gss-ui at the commit that built the pages. gss-ui paths are relative to its `src/app/`, except `public/`. Not yet exercised: a live run of the two against each other, the print preview of the QR dialog, and a real Turnstile widget with a production site key (see the gss-ui README for its manual checks).
 
 A share link lets GSS collect answers itself, without EMS or ERS hosting the survey. A survey manager creates one or more links for a published survey. Each link is an unguessable URL, `https://<gss-ui>/f/{token}`, which can also be printed as a QR code. A link has one of two access modes:
 
@@ -278,8 +278,8 @@ Region, Center and Zone could later work on signed-in links by asking the person
 - Respondent routes have no ASM check and no department scope.
   - Signed-in routes need only the SSO bearer, through the authentication fallback, with no `[AsmAuthorize]` and no `[RequiresCallerHeaders]`.
   - Public routes are `[AllowAnonymous]`.
-- gss-ui (to do): the `/f/:token` route sits outside the shell with no `positionGuard`.
-- **The gss-ui SSO callback must change (to do).** Today the callback page always loads ASM access after sign-in. A person without a GSS position is sent to `/access-denied?reason=no-access` (`gss-ui/src/app/features/auth/callback/sso-callback.page.ts`). When the return URL is a respondent route (`/f/...`), the callback must skip loading access and go straight back. Without this change, most members can never open a signed-in link.
+- gss-ui (built): the `/f/:token` route (`features/surveys/share-link-entry/share-link-entry.ts`, `SHARE_LINK_ROUTES`) sits outside the shell with no `positionGuard`.
+- **The gss-ui SSO callback change (built).** Without it the callback page always loads ASM access after sign-in, and a person without a GSS position is sent to `/access-denied?reason=no-access`. `features/auth/callback/sso-callback.page.ts` now skips loading access and goes straight back when the return URL is a respondent route (`shared/routing/respondent-return-url.ts`: exactly `/f/` plus a 22-character token; `safeReturnUrl` still refuses any other target). Without this change, most members can never open a signed-in link.
 
 ## Request and Response Examples
 
@@ -339,7 +339,7 @@ Paths are relative to each project; `src/GSS.Business/Services/SurveyLaunchServi
 | Business | `Services/SurveyShareLinkService.cs` (manage), `Services/ShareLinkLaunchService.cs` (open, lookup), `Services/SurveyLaunchService.cs` (form and save, shared with host launches), `Helpers/ShareLinkTokens.cs` (generate, parse, hash), `Helpers/ShareLinkTokenProtector.cs` (AES-GCM, key versions), `Helpers/ShareLinkStates.cs`, `Helpers/ShareLinkQuestionRules.cs`, `Helpers/ShareLinkAnswerRules.cs`, DTOs and validators |
 | Infrastructure | `Repositories/SurveyShareLinkRepository.cs`, `Repositories/SurveyLaunchRepository.cs` (`TryConsumeAsync`), `Repositories/SurveyResponseRepository.cs` (person lookup, per-link count, application locks), `Services/External/TurnstileCaptchaService.cs`, migrations `GSS-024` and `GSS-025` |
 | Api | `Controllers/SurveyShareLinkController.cs` (manage), `Controllers/PublicShareLinkController.cs`, `Controllers/SignedInShareLinkController.cs`, `HostedServices/ShareLinkTokenRotationHostedService.cs`, `RateLimiting/LaunchKeyPartitionKeyResolver.cs`, `Helpers/ShareLinkTokenRedaction.cs`, `Helpers/CaptchaOptionsValidator.cs`, rate-limit policies and `ShareLinks`/`Captcha` settings in `appsettings.json` |
-| gss-ui (to do) | `/f/:token` page; a Share step in the survey wizard (links, QR as PNG/SVG, copy, revoke); `_redirects` entry `/f/* /index.html 200`; a `/f/*` block in `_headers` |
+| gss-ui (built) | `features/surveys/share-link-entry/` (the `/f/:token` page, its API client, the Turnstile widget and script loader); `features/surveys/share/` (the manager screen at `/surveys/:id/share`, reached from the Share links button on the review page; links, QR as PNG/SVG, copy, revoke, delete); the sign-in callback change above; `public/_redirects` entry `/f/* /index.html 200`; a `/f/*` block in `public/_headers` |
 
 gss-ui `_headers` block for `/f/*`:
 - `Cache-Control: no-store`.
@@ -348,14 +348,14 @@ gss-ui `_headers` block for `/f/*`:
 
 The global CSP sets `require-trusted-types-for 'script'`. Spike Turnstile under it before committing to the provider.
 
-There is no QR library in gss-ui today. Add one that renders on the client, so the token never goes to a third-party QR service.
+gss-ui draws the QR code on the client with `qrcode-generator` (`features/surveys/share/qr-matrix.ts`, rendered as SVG), so the token never goes to a third-party QR service. The page reads the Turnstile site key from `GET /v1/share-links/{token}` (`captchaSiteKey`), not from its own configuration.
 
 ## Testing
 
 - **Unit (`GSS.UnitTests`)**: `ShareLinkTokensTests`, `ShareLinkTokenProtectorTests` (round trip; a cipher moved to another link or key version fails), `ShareLinkOptionsTests`, `SurveyShareLinkServiceTests`, `ShareLinkLaunchServiceTests`, `SurveyLaunchServiceTests`, `ShareLinkQuestionRulesTests`, the three share-link controller test classes, the validators' tests, `TurnstileCaptchaServiceTests`, `SurveyResponseLockResultTests` (a lock wait that runs out is a database timeout), `ShareLinkMigrationScriptTests`, and `ShareLinkTokenRotationHostedServiceTests` (rotation keeps the token, a removed key is skipped, batches end when no rows remain, a failing pass never throws, cancellation).
 - **Integration (`GSS.IntegrationTests`, needs SQL Server)**: `SurveyShareLinkRepositoryIntegrationTests`, `ShareLinkSignedInFlowTests` and `ShareLinkPublicFlowTests` (full flows, one response per person under concurrency, the person lookup through revoked and deleted links, one save per public launch, the cap under concurrent public saves, anonymous malformed tokens answered 404 without shadowing real routes).
 - **Architecture**: `MigrationScriptTests.KnownScripts`, `ConfigurationFileTests` (rate-limit policies), `RouteConstraintTests`.
-- **gss-ui (to do)**: callback skips loading access for `/f/...`; the `/f/:token` page for each `state` and each mode; Share step and QR output.
+- **gss-ui (unit tests, Vitest)**: callback skips loading access for `/f/...` (`sso-callback.page.spec.ts`, `respondent-return-url.spec.ts`); the `/f/:token` page for each `state` and each mode (`share-link-entry.page.spec.ts`, `share-link-entry.state.spec.ts`, `turnstile.*.spec.ts`); the manager screen and QR output (`features/surveys/share/*.spec.ts`). Not covered by tests: print preview, a real Turnstile widget, and the static host's log masking.
 
 ## Known Limits
 
@@ -373,7 +373,7 @@ Accepted decisions (reviewed, no change planned):
 - **Token in logs and traces.** The token (and the launch key) travel in the URL path. The API redacts them (`[redacted]`) in every log event property, which covers the hosting "Request starting/finished" lines and the request scope, through a Serilog enricher passed to `AddObservability(configureSerilog)` (`ShareLinkTokenLogEnricher`), and in the `url.path` and `url.full` span tags (matched case-insensitively, and any segment after `launches/` or `public-launches/`, so the dashed, plain, braced and parenthesised GUID forms are all covered) through a `PostConfigure` of the ASP.NET Core instrumentation options that wraps the OpenTelemetry.NET package's own enrichment (`ShareLinkTokenRedaction.AddShareLinkTokenTraceRedaction`). Not covered, because they are outside the API: access logs of the static host, ingress or gateway (`/f/{token}` and `/gss/api/v1/share-links/{token}` appear there), and the browser's own history. Configure those hosts to drop or mask the path. Any new place that records a request path must call `ShareLinkTokenRedaction.Redact`.
 - **A public link is public.** Once printed, anyone can answer. CAPTCHA, rate limits, caps and dates limit abuse; they do not stop a determined person from submitting many times by solving many CAPTCHAs.
 - **No duplicate control on public links.** There is no reliable one-per-person rule without identity. A cookie hint is easy to clear and is not proposed.
-- **CAPTCHA provider.** Turnstile is a third-party dependency of every public opening, and an outage (or a wrong secret) closes public forms: they fail closed with 503. The trusted-types compatibility in gss-ui still needs a spike.
+- **CAPTCHA provider.** Turnstile is a third-party dependency of every public opening, and an outage (or a wrong secret) closes public forms: they fail closed with 503. gss-ui loads Turnstile through its own Trusted Types policy (`gss-turnstile`, `turnstile.service.ts`, named in the `/f/*` CSP); it has been tested only against a test double, so check it with a real widget before release.
 - **Turnstile hostname and action are not checked.** Only `success` is read. A token solved on another site with the same widget configuration would pass; the widget's site key is bound to its hostnames in the Turnstile dashboard, which is the control for now.
 - **Release note: CAPTCHA keys are required everywhere.** `Captcha:SiteKey`, `Captcha:SecretKey` and `ShareLinks:TokenKeys:{version}` are validated at startup in every environment (Development and Testing too, Compose included), so a deployment without them does not start. Set them (or Cloudflare's documented test keys locally) before this version is deployed. Cloudflare's test keys (site keys `1x00000000000000000000AA`, `2x00000000000000000000AB`, `3x00000000000000000000FF` and secrets starting `1x`, `2x`, `3x` plus 31 zeros) are accepted only when `AppSettings:Environment` is `Development` or `Testing`; in QA, UAT and Production startup fails naming `Captcha:SiteKey` or `Captcha:SecretKey` (`CaptchaOptionsValidator`), because they make every CAPTCHA pass.
 - **A lock wait that runs out is a 503.** A save waits up to 10 seconds for another save of the same person's answers (or the same capped link) before answering 503 at Error; the client may retry.
