@@ -16,9 +16,9 @@ public class ShareLinkOptions : IValidatableObject
     public byte TokenKeyVersion { get; set; }
 
     /// <summary>
-    /// The base URL of the survey UI, where a link's URL points. Must be HTTPS to an external host, or blank.
+    /// The base URL of the survey UI, where a link's URL points. Blank, or HTTPS to an external host; Development and
+    /// Testing also accept a local URL (checked by <c>ShareLinkOptionsValidator</c>, which needs the environment).
     /// </summary>
-    [ExternalHttpsUrl]
     public string UiBaseUrl { get; set; } = string.Empty;
 
     /// <summary>How long a launch made through a signed-in link lasts.</summary>

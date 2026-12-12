@@ -39,6 +39,8 @@ public static class ConfigurationExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        // The UI base URL may be local in Development and Testing only (needs the environment, so a validator).
+        services.AddSingleton<IValidateOptions<ShareLinkOptions>, ShareLinkOptionsValidator>();
         services.AddOptions<ShareLinkOptions>()
             .Bind(configuration.GetSection(ConfigurationKeys.ShareLinks))
             .ValidateDataAnnotations()
