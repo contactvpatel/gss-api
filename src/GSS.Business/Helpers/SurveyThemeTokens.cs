@@ -44,6 +44,8 @@ public static class SurveyThemeTokens
         ["card.radius"] = TokenRule.Integer(0, 32) with { Advanced = true },
         ["density"] = TokenRule.Choice("compact", "comfortable", "spacious") with { Advanced = true },
         ["choices"] = TokenRule.Choice("boxes", "chips") with { Advanced = true },
+        ["buttons.align"] = TokenRule.Choice("left", "right", "split", "center", "stretch") with { Advanced = true },
+        ["buttons.shape"] = TokenRule.Choice("rounded", "pill", "square") with { Advanced = true },
         ["progressBar"] = TokenRule.Boolean()
     };
 
@@ -69,6 +71,8 @@ public static class SurveyThemeTokens
         ["card.radius"] = 8,
         ["density"] = "comfortable",
         ["choices"] = "boxes",
+        ["buttons.align"] = "split",
+        ["buttons.shape"] = "rounded",
         ["progressBar"] = false
     });
 

@@ -213,6 +213,8 @@ A theme and a survey's overrides are both flat JSON objects of setting name to v
 | `card.radius` (Advanced) | 0 to 32 | 8 |
 | `density` (Advanced) | `compact`, `comfortable` or `spacious` | `comfortable` |
 | `choices` (Advanced) | `boxes` or `chips` | `boxes` |
+| `buttons.align` (Advanced) | `left`, `right`, `split` (Cancel and Back at the left, Save and Next at the right), `center` or `stretch` (the buttons share the width) | `split` |
+| `buttons.shape` (Advanced) | `rounded` (follows the corner setting), `pill` or `square` | `rounded` |
 | `progressBar` | `true` or `false` | `false` |
 
 Choices are compared exactly (case-sensitive); colors may be sent in either case and are stored in upper case. Stored JSON is never trusted: a theme's tokens are read onto the defaults, so a setting that is missing or invalid takes the default value; an invalid stored override is dropped; an unreadable lock list reads as no locks; and an unreadable or invalid thank-you page reads as the default page (`Thank you`, `Your response has been recorded.`, picture `check`, close button shown).
