@@ -809,6 +809,7 @@ The module code `SUR` (`ModuleCode.Surveys`) is a placeholder: confirm the ASM c
 | Delete | `SUR` Delete |
 | Clone | `SURCLON` Access |
 | Assignment periods, preview, assign | `SURASG` Access |
+| Share links (see [survey-share-links-feature.md](survey-share-links-feature.md)) | `SURLINK` Access |
 
 Callers work only inside their **manageable departments**: the department of their `x-app-department-id` header plus the ones ASM shares with their position ([asm-authorization.md](../architecture/asm-authorization.md#department-access-granted-departments)).
 

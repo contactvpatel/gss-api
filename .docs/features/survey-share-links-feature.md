@@ -125,10 +125,10 @@ An anonymous `GET` or `POST` under `share-links/` that matches none of the route
 
 | Method and route | ASM permission | Success | Errors |
 | --- | --- | --- | --- |
-| `GET surveys/{id}/share-links` | `SUR` View | 200, links with URL (token decrypted for this response only) and response count | 404 |
-| `POST surveys/{id}/share-links` (`[Idempotent]`) | `SUR` Create | 201. The response has `url: null` (the OpenAPI text says the address appears in the survey's later lists, not in this response): the idempotency store keeps a 2xx body for 24 hours and the token must never be stored in plain text, so the address is read from `GET surveys/{id}/share-links`. | 400, 404, 409 (survey not published, or a question type the mode can't serve) |
-| `PUT surveys/{id}/share-links/{linkId}` | `SUR` Update | 200. A full replace of the editable fields: `label`, `opensAt`, `closesAt`, `maxResponses` (null clears the cap) and `isActive` (required). A field left out is cleared, not kept. | 400, 404 |
-| `DELETE surveys/{id}/share-links/{linkId}` | `SUR` Delete | 204 (soft delete) | 404 |
+| `GET surveys/{id}/share-links` | `SURLINK` Access | 200, links with URL (token decrypted for this response only) and response count | 404 |
+| `POST surveys/{id}/share-links` (`[Idempotent]`) | `SURLINK` Access | 201. The response has `url: null` (the OpenAPI text says the address appears in the survey's later lists, not in this response): the idempotency store keeps a 2xx body for 24 hours and the token must never be stored in plain text, so the address is read from `GET surveys/{id}/share-links`. | 400, 404, 409 (survey not published, or a question type the mode can't serve) |
+| `PUT surveys/{id}/share-links/{linkId}` | `SURLINK` Access | 200. A full replace of the editable fields: `label`, `opensAt`, `closesAt`, `maxResponses` (null clears the cap) and `isActive` (required). A field left out is cleared, not kept. | 400, 404 |
+| `DELETE surveys/{id}/share-links/{linkId}` | `SURLINK` Access | 204 (soft delete) | 404 |
 
 ### Opening a link (any visitor)
 
@@ -274,7 +274,7 @@ Region, Center and Zone could later work on signed-in links by asking the person
 
 ## Authorization and Department Scoping
 
-- Managing links uses module `SUR` (`ModuleCode.Surveys`) with the survey's department in the caller's scope. A survey outside the scope answers 404, as every survey-scoped controller does (`SurveyScopedControllerBase`).
+- Managing links uses the action link `SURLINK` (`ModuleCode.SurveyLinks`, granted as `Access`; it must exist in ASM for this application) with the survey's department in the caller's scope. A survey outside the scope answers 404, as every survey-scoped controller does (`SurveyScopedControllerBase`).
 - Respondent routes have no ASM check and no department scope.
   - Signed-in routes need only the SSO bearer, through the authentication fallback, with no `[AsmAuthorize]` and no `[RequiresCallerHeaders]`.
   - Public routes are `[AllowAnonymous]`.
@@ -361,7 +361,7 @@ gss-ui draws the QR code on the client with `qrcode-generator` (`features/survey
 
 Accepted decisions (reviewed, no change planned):
 
-- **View-only managers may list URLs.** `SUR` View is enough to read the list with its addresses; anyone who can see a survey's links can reprint them.
+- **Every holder of `SURLINK` may list URLs.** The one `Access` right covers the list, create, update and delete alike, so anyone who can open a survey's links can reprint their addresses.
 - **Deleted responses free cap slots.** A link's count is its non-deleted responses, so soft-deleting a response lets another be taken under `MaxResponses`.
 - **Sub-millisecond date precision is ignored.** Link dates are `datetime2(3)`; a save at the exact millisecond a link closes or opens follows the stored value.
 

@@ -29,7 +29,7 @@ public class SurveyShareLinkController(
     /// <param name="id">Survey ID.</param>
     /// <returns>The links, oldest first, or 404.</returns>
     [HttpGet]
-    [AsmAuthorize(ModuleCode.Surveys, AccessType.View)]
+    [AsmAuthorize(ModuleCode.SurveyLinks, AccessType.Access)]
     [ProducesResponseType(typeof(Response<IReadOnlyList<SurveyShareLinkDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<IReadOnlyList<SurveyShareLinkDto>>), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Response<IReadOnlyList<SurveyShareLinkDto>>>> List(
@@ -53,7 +53,7 @@ public class SurveyShareLinkController(
     /// <returns>201 with the link, 400, 404, or 409 when the survey is not published or has a question that needs the respondent's position.</returns>
     [HttpPost]
     [Idempotent]
-    [AsmAuthorize(ModuleCode.Surveys, AccessType.Create)]
+    [AsmAuthorize(ModuleCode.SurveyLinks, AccessType.Access)]
     [ProducesResponseType(typeof(Response<SurveyShareLinkDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(Response<SurveyShareLinkDto>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Response<SurveyShareLinkDto>), StatusCodes.Status404NotFound)]
@@ -84,7 +84,7 @@ public class SurveyShareLinkController(
     /// <param name="updateDto">The new values of every editable field.</param>
     /// <returns>200 with the link, 400, or 404.</returns>
     [HttpPut("{linkId:int:min(1)}")]
-    [AsmAuthorize(ModuleCode.Surveys, AccessType.Update)]
+    [AsmAuthorize(ModuleCode.SurveyLinks, AccessType.Access)]
     [ProducesResponseType(typeof(Response<SurveyShareLinkDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<SurveyShareLinkDto>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Response<SurveyShareLinkDto>), StatusCodes.Status404NotFound)]
@@ -112,7 +112,7 @@ public class SurveyShareLinkController(
     /// <param name="linkId">Link ID.</param>
     /// <returns>204 or 404.</returns>
     [HttpDelete("{linkId:int:min(1)}")]
-    [AsmAuthorize(ModuleCode.Surveys, AccessType.Delete)]
+    [AsmAuthorize(ModuleCode.SurveyLinks, AccessType.Access)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(

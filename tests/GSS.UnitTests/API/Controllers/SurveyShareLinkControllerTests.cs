@@ -39,19 +39,19 @@ public class SurveyShareLinkControllerTests
     private static MethodInfo Action(string name) => typeof(SurveyShareLinkController).GetMethod(name)!;
 
     [Theory]
-    [InlineData("List", typeof(HttpGetAttribute), "", AccessType.View)]
-    [InlineData("Create", typeof(HttpPostAttribute), "", AccessType.Create)]
-    [InlineData("Update", typeof(HttpPutAttribute), "{linkId:int:min(1)}", AccessType.Update)]
-    [InlineData("Delete", typeof(HttpDeleteAttribute), "{linkId:int:min(1)}", AccessType.Delete)]
-    public void Actions_HaveTheRouteAndSurveysPermission(string name, Type verb, string template, AccessType access)
+    [InlineData("List", typeof(HttpGetAttribute), "")]
+    [InlineData("Create", typeof(HttpPostAttribute), "")]
+    [InlineData("Update", typeof(HttpPutAttribute), "{linkId:int:min(1)}")]
+    [InlineData("Delete", typeof(HttpDeleteAttribute), "{linkId:int:min(1)}")]
+    public void Actions_HaveTheRouteAndTheSurveyLinksPermission(string name, Type verb, string template)
     {
         var method = Action(name);
 
         ((HttpMethodAttribute)method.GetCustomAttribute(verb)!).Template.Should().Be(template.Length == 0 ? null : template);
         var asm = method.GetCustomAttribute<AsmAuthorizeAttribute>()!;
-        asm.Module.Should().Be(ModuleCode.Surveys);
-        ((AsmPermissionRequirement)asm.GetRequirements().Single()).AnyOf.Should().ContainSingle()
-            .Which.Access.Should().Be(access);
+        asm.Module.ToAsmCode().Should().Be("SURLINK");
+        ((AsmPermissionRequirement)asm.GetRequirements().Single()).AnyOf.Should()
+            .Equal(new AsmPermission(ModuleCode.SurveyLinks, AccessType.Access));
     }
 
     [Fact]
