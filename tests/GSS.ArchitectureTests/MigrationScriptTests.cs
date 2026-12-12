@@ -60,7 +60,9 @@ public partial class MigrationScriptTests
         ("Migrations.20261207-120000-GSS-021-SurveyFieldRule-Branches.sql", "a490d7d42eaed23f7d0c12d517619fb54de782bade818a53f2423761b8d5ca60"),
         ("Migrations.20261207-140000-GSS-022-SurveyFieldRule-Effects.sql", "bd27d609d82a7b8fc9e604a3766caf22337b3bf26e69f8c726bef83f980fe847"),
         ("Migrations.20261208-100000-GSS-023-Survey-Response-Export.sql", "575ac57d076776e6911e957b0256eee660d532b7a11fe9b85d1011bbc8e97129"),
-        ("Migrations.20261211-100000-GSS-024-Survey-Share-Links.sql", "a28312f29705a6190540ce53463f0edaecbec9bd3244b129cab7c59a2aa3e18b"),
+        ("Migrations.20261211-100000-GSS-024-Survey-Share-Links.sql", "5f9ef088d316b72c1262f902040590b0e3820983c1936dad2d183f9b03c1e473"),
+        // The dbo.SurveyResponse index of the share link queries, built online and resumable where the edition allows it (GSS-024 built it offline before its release).
+        ("Migrations.20261211-110000-GSS-025-SurveyResponse-ShareLink-Index-NoTransaction.sql", "a7d5bc5719a44ab4d87d216fefd9b86c158f259d6524314c18a2db978225401e"),
     ];
 
     private static readonly Assembly InfrastructureAssembly = typeof(DatabaseMigrationInitFilter).Assembly;

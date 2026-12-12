@@ -67,8 +67,8 @@ public class SurveyShareLinkServiceTests
                 return _added = link;
             });
         _links.Setup(r => r.UpdateTokenCipherAsync(
-                It.IsAny<int>(), It.IsAny<byte[]>(), It.IsAny<byte>(), It.IsAny<CancellationToken>()))
-            .Callback((int id, byte[] cipher, byte version, CancellationToken _) =>
+                It.IsAny<int>(), It.IsAny<byte>(), It.IsAny<byte[]>(), It.IsAny<byte>(), It.IsAny<CancellationToken>()))
+            .Callback((int id, byte _, byte[] cipher, byte version, CancellationToken _) =>
             {
                 _calls.Add("cipher");
                 _cipherWritten = (id, cipher, version);

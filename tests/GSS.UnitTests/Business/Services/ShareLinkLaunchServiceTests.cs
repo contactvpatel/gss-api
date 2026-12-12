@@ -343,7 +343,7 @@ public class ShareLinkLaunchServiceTests
     }
 
     [Fact]
-    public async Task OpenPublic_VerifiesTheCaptchaFirst_ThenStoresAnUnnamedLaunch_ForThirtyMinutes()
+    public async Task OpenPublic_VerifiesTheCaptchaFirst_ThenStoresAnUnnamedLaunch_ForTwoHours()
     {
         PublicLink();
 
@@ -355,12 +355,12 @@ public class ShareLinkLaunchServiceTests
         var launch = _storedLaunch!;
         (launch.Source, launch.SurveyId, launch.ApplicationId, launch.UserId, launch.PersonId, launch.Mode)
             .Should().Be((SurveyLaunchSources.PublicLink, SurveyId, LinkApplication, 0, (int?)null, SurveyLaunchModes.Respond));
-        (launch.Created, launch.ExpiresAt, launch.ConsumedAt).Should().Be((Now, Now.AddMinutes(30), (DateTime?)null));
+        (launch.Created, launch.ExpiresAt, launch.ConsumedAt).Should().Be((Now, Now.AddHours(2), (DateTime?)null));
         (launch.EventId, launch.SurveyOccurrenceId, launch.PositionId, launch.RoleId, launch.DepartmentId, launch.EntityId, launch.GeoLevelId, launch.PersonEntityId)
             .Should().Be(((int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null, (int?)null));
         (launch.HostTheme, launch.PrefillJson).Should().Be(((string?)null, (string?)null));
         launch.LaunchKey.Should().NotBeEmpty();
-        result.Value.Should().Be(new ShareLinkLaunchDto { LaunchKey = launch.LaunchKey, ExpiresAt = Now.AddMinutes(30), HasResponse = false });
+        result.Value.Should().Be(new ShareLinkLaunchDto { LaunchKey = launch.LaunchKey, ExpiresAt = Now.AddHours(2), HasResponse = false });
         _launches.VerifyNoOtherCalls();
         _responses.Verify(r => r.FindLinkResponseAsync(
             It.IsAny<int>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);

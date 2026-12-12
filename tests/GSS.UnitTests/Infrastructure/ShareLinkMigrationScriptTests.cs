@@ -13,6 +13,9 @@ public class ShareLinkMigrationScriptTests
 {
     private const string Resource = "GSS.Infrastructure.DbUp.Migrations.20261211-100000-GSS-024-Survey-Share-Links.sql";
 
+    private const string Resource25 =
+        "GSS.Infrastructure.DbUp.Migrations.20261211-110000-GSS-025-SurveyResponse-ShareLink-Index-NoTransaction.sql";
+
     [Fact]
     public void LaunchSourceCheck_ListsEverySurveyLaunchSource()
     {
@@ -39,10 +42,29 @@ public class ShareLinkMigrationScriptTests
         script.Should().Contain("NOT LIKE N'%PublicLink%'");
     }
 
-    private static string ReadScript()
+    [Fact]
+    public void ShareLinkScript_BuildsNoIndexOnTheLegacyResponseTable()
     {
-        using var stream = typeof(DatabaseMigrationInitFilter).Assembly.GetManifestResourceStream(Resource)
-            ?? throw new InvalidOperationException($"Embedded script '{Resource}' not found.");
+        ReadScript().Should().NotContain("[dbo].[SurveyResponse]",
+            because: "an offline index build on dbo.SurveyResponse blocks writes; GSS-025 builds it online");
+    }
+
+    [Fact]
+    public void ResponseIndexScript_IsGuardedOnlineResumableWhereSupportedAndNamedNoTransaction()
+    {
+        Resource25.Should().EndWith("-NoTransaction.sql");
+        string script = ReadScript(Resource25);
+
+        script.Should().Contain("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SurveyResponse_SurveyId_ApplicationId_CreatedBy'");
+        script.Should().Contain("([SurveyId], [ApplicationId], [CreatedBy])");
+        script.Should().Contain("WHERE [IsDeleted] = 0");
+        script.Should().Contain("WITH (ONLINE = ON, RESUMABLE = ON)");
+    }
+
+    private static string ReadScript(string resource = Resource)
+    {
+        using var stream = typeof(DatabaseMigrationInitFilter).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException($"Embedded script '{resource}' not found.");
         using StreamReader reader = new(stream);
         return reader.ReadToEnd();
     }

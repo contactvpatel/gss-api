@@ -115,6 +115,7 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
     /// <param name="launchKey">The opened survey's key.</param>
     /// <returns>The survey to answer, or 404 when it ran out, the link was revoked or the survey is no longer published.</returns>
     [HttpGet("public-launches/{launchKey:guid}/form")]
+    [EnableRateLimiting(OpenPolicy)]
     [ProducesResponseType(typeof(Response<SurveyLaunchFormDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<SurveyLaunchFormDto>), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Response<SurveyLaunchFormDto>>> GetPublicForm([FromRoute] Guid launchKey, CancellationToken cancellationToken)
@@ -149,6 +150,7 @@ public class PublicShareLinkController(IShareLinkLaunchService launchService) : 
     /// <param name="assetId">Image ID.</param>
     /// <returns>The image file, 304, or 404.</returns>
     [HttpGet("public-launches/{launchKey:guid}/assets/{assetId:int:min(1)}")]
+    [EnableRateLimiting(OpenPolicy)]
     [ProducesResponseType(typeof(Stream), StatusCodes.Status200OK, "image/png", "image/jpeg", "image/webp")]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]

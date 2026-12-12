@@ -131,7 +131,7 @@ Effective settings for every client (logged at startup as event 15):
 
 Response **size** is not a resilience setting: each client caps buffered responses at 10 MB with `MaxResponseContentBufferSize` (see [HttpClient Factory Guide](../guides/httpclient-factory.md#registration-and-configuration)).
 
-Per-client overrides go under `HttpResilience:Clients:{SsoV2Service|MisService|AsmService}`; a client states only the keys it changes:
+Per-client overrides go under `HttpResilience:Clients:{SsoV2Service|MisService|AsmService|TurnstileCaptchaService}` (the CAPTCHA client ships a 3 second total timeout); a client states only the keys it changes:
 
 ```json
 "HttpResilience": {

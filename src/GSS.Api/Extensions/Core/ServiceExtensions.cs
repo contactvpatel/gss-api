@@ -1,5 +1,6 @@
 using GSS.Api.Extensions.Features;
 using GSS.Api.Extensions.Utilities;
+using GSS.Api.Helpers;
 using GSS.Api.Middleware;
 using GSS.Api.Models;
 using GSS.Api.RateLimiting;
@@ -31,6 +32,10 @@ public static class ServiceExtensions
         // Forwarded headers, correlation IDs, security headers, CORS, rate limiting, compression, request limits.
         services.AddApiPipeline(configuration);
         services.AddApiPipelineRateLimitPartitionKeyResolver<RenewTokenPartitionKeyResolver>();
+        services.AddApiPipelineRateLimitPartitionKeyResolver<LaunchKeyPartitionKeyResolver>();
+
+        // Share link tokens and launch keys are in URL paths: keep them out of trace tags (logs: Program).
+        services.AddShareLinkTokenTraceRedaction();
 
         // 429 and other framework errors use the Response<ApiError> envelope, not problem+json.
         services.AddSingleton<IProblemDetailsService, ApiErrorProblemDetailsService>();

@@ -67,7 +67,10 @@ public partial class SurveyLaunchService(
         SurveyLaunchAccess access, Guid launchId, CancellationToken cancellationToken = default)
     {
         var launch = await GetLaunchAsync(access, launchId, cancellationToken).ConfigureAwait(false);
-        if (launch is null || !await IsUsableAsync(launch, cancellationToken).ConfigureAwait(false))
+        // A public launch that saved its response is spent: no form is served for it. Its images stay available until it
+        // expires, because the thank-you page loads them after the save.
+        if (launch is null || (launch.Source == SurveyLaunchSources.PublicLink && launch.ConsumedAt is not null)
+            || !await IsUsableAsync(launch, cancellationToken).ConfigureAwait(false))
         {
             return Result<SurveyLaunchFormDto>.NotFound();
         }
@@ -124,12 +127,44 @@ public partial class SurveyLaunchService(
             return Result<SurveyLaunchSavedDto>.NotFound();
         }
 
+        // Questions can change after the link was made, and the open path's check is repeated here: a launch minted
+        // before a blocking question was added must not save through it.
+        if (link is not null && ShareLinkQuestionRules.Check(render.Value.Questions, link.AccessMode) is { Length: > 0 } blocking)
+        {
+            return Result<SurveyLaunchSavedDto>.Conflict(ShareLinkQuestionRules.ConflictMessage(blocking, link.AccessMode));
+        }
+
         if (CheckAnswers(render.Value.Questions, dto.Answers) is { } problem)
         {
             return Result<SurveyLaunchSavedDto>.Failure(problem);
         }
 
-        LogMissingRequired(launch.SurveyId, render.Value.Questions, dto.Answers);
+        // A share link's response takes one of its slots and is open to anyone the link reaches: required answers and
+        // "something answered" are enforced here, not only in the browser.
+        if (link is not null)
+        {
+            if (ShareLinkAnswerRules.Check(render.Value, dto.Answers) is { } linkProblem)
+            {
+                return Result<SurveyLaunchSavedDto>.Failure(linkProblem);
+            }
+        }
+        else
+        {
+            LogMissingRequired(launch.SurveyId, render.Value.Questions, dto.Answers);
+        }
+
+        // A public save never reads a response, so a link that is not open by its dates is refused before a
+        // transaction starts; the count of a capped link is read later, under the link's lock.
+        if (isPublic && link is not null)
+        {
+            string datesState = ShareLinkStates.Of(link, timeProvider.GetUtcNow().UtcDateTime, 0);
+            if (datesState is ShareLinkStates.NotYetOpen or ShareLinkStates.Closed)
+            {
+                logger.NewResponseRefused(link.SurveyShareLinkId, link.SurveyId, datesState);
+                return Result<SurveyLaunchSavedDto>.Conflict(ShareLinkStates.RefusalMessage(datesState));
+            }
+        }
+
         string anonymity = await AnonymityOfAsync(survey, cancellationToken).ConfigureAwait(false);
         bool anonymous = anonymity == SurveyAnonymity.Yes || (anonymity == SurveyAnonymity.Optional && dto.Anonymous);
 
@@ -167,17 +202,20 @@ public partial class SurveyLaunchService(
                 existing = await FindExistingAsync(lookup, ct).ConfigureAwait(false);
             }
 
-            // A capped link counts under its own lock (public saves too), before the launch is used up.
+            // One response per public launch: the first save to mark it wins, and a rollback leaves it unused. It
+            // comes before the cap lock, which then covers only the count and the inserts.
+            if (isPublic && !await launchRepository.TryConsumeAsync(launch.LaunchKey, now, ct).ConfigureAwait(false))
+            {
+                return Result<SurveyLaunchSavedDto>.Conflict(AlreadySubmittedMessage);
+            }
+
+            // A capped link counts under its own lock (public saves too). Nothing but the response insert follows,
+            // and the lock lasts until the commit: a capped link's saves run one after the other (person lock, when
+            // there is one, always first).
             if (existing is null && link is not null
                 && await RefuseNewResponseAsync(link, now, ct).ConfigureAwait(false) is { } refusal)
             {
                 return Result<SurveyLaunchSavedDto>.Conflict(refusal);
-            }
-
-            // One response per public launch: the first save to mark it wins, and a rollback leaves it unused.
-            if (isPublic && !await launchRepository.TryConsumeAsync(launch.LaunchKey, now, ct).ConfigureAwait(false))
-            {
-                return Result<SurveyLaunchSavedDto>.Conflict(AlreadySubmittedMessage);
             }
 
             bool created = existing is null;

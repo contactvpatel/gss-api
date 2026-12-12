@@ -513,7 +513,7 @@ public class SurveyLaunchServiceTests
 
         result.IsSuccess.Should().BeTrue();
         _locks.Should().Equal("share-link-cap:9");
-        _calls.Should().Equal("begin", "lock", "count", "consume", "insert", "commit");
+        _calls.Should().Equal("begin", "consume", "lock", "count", "insert", "commit");
     }
 
     [Fact]
@@ -525,7 +525,7 @@ public class SurveyLaunchServiceTests
         var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
 
         result.IsConflict.Should().BeTrue();
-        _calls.Should().Equal("begin", "lock", "count", "rollback");
+        _calls.Should().Equal("begin", "consume", "lock", "count", "rollback");
         VerifyNothingSaved();
     }
 
@@ -547,7 +547,7 @@ public class SurveyLaunchServiceTests
         var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
 
         result.IsConflict.Should().BeTrue();
-        _calls.Should().Equal("begin", "rollback");
+        _calls.Should().BeEmpty(because: "the dates are checked before a transaction starts");
         VerifyNothingSaved();
     }
 
@@ -581,6 +581,144 @@ public class SurveyLaunchServiceTests
         (await _service.GetFormAsync(Public, LaunchKey)).IsNotFound.Should().BeTrue();
         (await _service.GetAssetAsync(Public, LaunchKey, 5)).IsNotFound.Should().BeTrue();
         _calls.Should().BeEmpty();
+    }
+
+    // ---- share link answer rules (blank submissions, option IDs, blocking questions) ----
+
+    private void RenderWith(params SurveyQuestionDto[] questions) =>
+        _render.Setup(r => r.GetAsync(SurveyId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<SurveyRenderDto>.Success(new SurveyRenderDto { SurveyId = SurveyId, Questions = questions }));
+
+    private static SurveyQuestionDto TextQuestion(int id, bool mandatory = false) =>
+        new() { QuestionId = id, Name = $"Q{id}", QuestionTypeName = "Text Box", IsMandatory = mandatory };
+
+    private static SaveSurveyLaunchResponseDto Blank() => new() { Answers = [] };
+
+    [Fact]
+    public async Task PublicSave_WithNoAnswers_IsRefused_AndConsumesNoSlotOrLaunch()
+    {
+        PublicLaunch(cap: 5);
+        PublicLinkHasResponses(0);
+
+        var blank = await _service.SaveResponseAsync(Public, LaunchKey, Blank());
+        var whitespace = await _service.SaveResponseAsync(Public, LaunchKey, new SaveSurveyLaunchResponseDto
+        {
+            Answers = [new SurveyLaunchAnswerDto { QuestionId = QuestionId, Value = "   " }]
+        });
+
+        blank.IsSuccess.Should().BeFalse();
+        blank.IsFailure.Should().BeTrue();
+        blank.ErrorMessage.Should().Be(ShareLinkAnswerRules.NoAnswerMessage);
+        whitespace.IsFailure.Should().BeTrue();
+        _calls.Should().BeEmpty();
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task SignedInSave_WithNoAnswers_IsRefused()
+    {
+        var result = await _service.SaveResponseAsync(SignedIn, LaunchKey, Blank());
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Be(ShareLinkAnswerRules.NoAnswerMessage);
+        _calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublicSave_WithARequiredQuestionUnanswered_IsRefusedNamingIt()
+    {
+        PublicLaunch();
+        RenderWith(TextQuestion(QuestionId), TextQuestion(102, mandatory: true));
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Contain("Q102");
+        _calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublicSave_ForATypedQuestion_WithAnOptionId_IsRefused()
+    {
+        PublicLaunch();
+
+        var result = await _service.SaveResponseAsync(Public, LaunchKey, new SaveSurveyLaunchResponseDto
+        {
+            Answers = [new SurveyLaunchAnswerDto { QuestionId = QuestionId, ResponseId = 999_999, Value = "Asha" }]
+        });
+
+        result.IsFailure.Should().BeTrue();
+        result.ErrorMessage.Should().Be($"Question {QuestionId} takes no option.");
+        _calls.Should().BeEmpty();
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task LegacySave_WithNoAnswers_KeepsItsBehavior_AndSaves()
+    {
+        _launch = new SurveyLaunchRecord
+        {
+            LaunchKey = LaunchKey,
+            Source = SurveyLaunchSources.LegacyUrl,
+            SurveyId = SurveyId,
+            ApplicationId = FirstLink,
+            UserId = 11,
+            EventId = 55,
+            Mode = SurveyLaunchModes.Respond,
+            ExpiresAt = Now.AddHours(1)
+        };
+        RenderWith(TextQuestion(QuestionId, mandatory: true));
+
+        var result = await _service.SaveResponseAsync(new SurveyLaunchAccess(SurveyLaunchSources.LegacyUrl), LaunchKey, Blank());
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Save_WhenAQuestionNowBlocksTheLink_IsConflict_ForPublicAndSignedIn()
+    {
+        PublicLaunch();
+        RenderWith(TextQuestion(QuestionId), new SurveyQuestionDto
+        {
+            QuestionId = 102,
+            Name = "Centre",
+            QuestionTypeName = SurveyExternalOptionsService.CenterDropDown
+        });
+        var publicResult = await _service.SaveResponseAsync(Public, LaunchKey, Answers());
+
+        _launch = SignedInLaunch(SecondLink);
+        _link = SsoLink(SecondLink);
+        var signedIn = await _service.SaveResponseAsync(SignedIn, LaunchKey, Answers());
+
+        publicResult.IsConflict.Should().BeTrue();
+        publicResult.ErrorMessage.Should().Contain("Centre").And.Contain("can't be answered through this link");
+        signedIn.IsConflict.Should().BeTrue();
+        signedIn.ErrorMessage.Should().Contain("Centre");
+        _calls.Should().BeEmpty();
+        VerifyNothingSaved();
+    }
+
+    [Fact]
+    public async Task PublicForm_OfAnAlreadyUsedLaunch_IsNotFound_ButItsImagesAreStillServed()
+    {
+        PublicLaunch();
+        _launch.ConsumedAt = Now.AddMinutes(-1);
+        _assets.Setup(a => a.GetFileAsync(5, (IReadOnlyList<int>)It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<DesignAssetFileDto>.Success(new DesignAssetFileDto()));
+
+        (await _service.GetFormAsync(Public, LaunchKey)).IsNotFound.Should().BeTrue();
+        (await _service.GetAssetAsync(Public, LaunchKey, 5)).IsSuccess.Should().BeTrue();
+        _assets.Verify(a => a.GetFileAsync(5, (IReadOnlyList<int>)It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PublicAsset_OfAUsedLaunch_StillNeedsAnActiveLink()
+    {
+        PublicLaunch();
+        _launch.ConsumedAt = Now.AddMinutes(-1);
+        _link!.IsActive = false;
+
+        (await _service.GetAssetAsync(Public, LaunchKey, 5)).IsNotFound.Should().BeTrue();
     }
 
     [Fact]

@@ -2,7 +2,8 @@
    SHA-256 hash for lookup and the AES-GCM cipher for showing the URL again, never the token itself), its access mode
    (Sso or Public), window, response cap and revocation. Its ApplicationId marks every launch and response of the link.
    Expand-only: a new table, two guarded changes to dbo.SurveyLaunch (wider Source check, nullable ConsumedAt used to
-   accept a public launch once) and one index on dbo.SurveyResponse, so old pods and the legacy app keep working. */
+   accept a public launch once), so old pods and the legacy app keep working. The dbo.SurveyResponse index of the link queries is
+   GSS-025: building it offline on the legacy table here would block writes. */
 IF OBJECT_ID(N'[dbo].[SurveyShareLink]', N'U') IS NULL
 BEGIN
     CREATE TABLE [dbo].[SurveyShareLink]
@@ -70,12 +71,4 @@ END;
 IF COL_LENGTH(N'[dbo].[SurveyLaunch]', N'ConsumedAt') IS NULL
 BEGIN
     ALTER TABLE [dbo].[SurveyLaunch] ADD [ConsumedAt] datetime2(3) NULL;
-END;
-
-/* Link queries: "my response" (SurveyId, the survey's link GUIDs, CreatedBy) and the per-link count (SurveyId, link). */
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SurveyResponse_SurveyId_ApplicationId_CreatedBy' AND object_id = OBJECT_ID(N'[dbo].[SurveyResponse]'))
-BEGIN
-    CREATE NONCLUSTERED INDEX [IX_SurveyResponse_SurveyId_ApplicationId_CreatedBy]
-        ON [dbo].[SurveyResponse] ([SurveyId], [ApplicationId], [CreatedBy])
-        WHERE [IsDeleted] = 0;
 END;

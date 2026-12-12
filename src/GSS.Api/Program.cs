@@ -36,7 +36,11 @@ public class Program
 
             try
             {
-                builder.AddObservability();
+                // Share link tokens and launch keys travel in the URL path: redact them in every log event.
+                builder.AddObservability(
+                    configureAppSettings: null,
+                    configureOptions: null,
+                    configureSerilog: logger => logger.Enrich.With<ShareLinkTokenLogEnricher>());
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("AddObservability may only be called once per process lifetime"))
             {

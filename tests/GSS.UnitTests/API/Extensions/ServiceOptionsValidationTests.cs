@@ -242,6 +242,21 @@ public class ServiceOptionsValidationTests
             .Should().Be(("https://challenges.cloudflare.com/turnstile/v0/siteverify", "site-key", "captcha-secret"));
     }
 
+    [Fact]
+    public void Captcha_TurnstileTestKeys_FailStartupOutsideDevelopmentAndTesting_NamingTheKey()
+    {
+        var settings = ValidSettings();
+        settings["AppSettings:Environment"] = "Production";
+        settings["Captcha:SiteKey"] = "1x00000000000000000000AA";
+        settings["Captcha:SecretKey"] = "1x0000000000000000000000000000000AA";
+
+        Action act = () => Resolve<CaptchaOptions>(settings);
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*Captcha:SecretKey*").And.Message.Should().Contain("Captcha:SiteKey");
+        settings["AppSettings:Environment"] = "Testing";
+        Resolve<CaptchaOptions>(settings).SecretKey.Should().StartWith("1x");
+    }
+
     /// <summary>A missing key fails startup naming it, never showing a value.</summary>
     [Theory]
     [InlineData("SiteKey", null, "*SiteKey*")]
@@ -284,6 +299,9 @@ public class ServiceOptionsValidationTests
     {
         return new Dictionary<string, string?>
         {
+            ["AppSettings:ApplicationName"] = "GSS API",
+            ["AppSettings:ApplicationVersion"] = "1.0.0",
+            ["AppSettings:Environment"] = "Development",
             ["SsoV2Service:Issuer"] = "https://sso.example.com",
             ["SsoV2Service:ClientId"] = "client",
             ["SsoV2Service:ClientSecret"] = "secret",

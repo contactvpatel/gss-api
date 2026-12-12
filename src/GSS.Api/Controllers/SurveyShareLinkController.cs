@@ -46,7 +46,7 @@ public class SurveyShareLinkController(
     }
 
     /// <summary>
-    /// Makes a link to the published survey. The address is shown in the response and in later lists.
+    /// Makes a link to the published survey. The address is not in this response; it appears in the survey's later lists of links.
     /// </summary>
     /// <param name="id">Survey ID.</param>
     /// <param name="createDto">Who may answer, a label, and optional dates and response limit.</param>

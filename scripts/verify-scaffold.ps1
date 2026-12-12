@@ -123,7 +123,9 @@ $allowedSqlArtifacts = @(
     # Survey response exports prepared in the background.
     'src/GSS.Infrastructure/DbUp/Migrations/20261208-100000-GSS-023-Survey-Response-Export.sql',
     # Survey share links: public and signed-in links to a survey.
-    'src/GSS.Infrastructure/DbUp/Migrations/20261211-100000-GSS-024-Survey-Share-Links.sql'
+    'src/GSS.Infrastructure/DbUp/Migrations/20261211-100000-GSS-024-Survey-Share-Links.sql',
+    # The share link index on dbo.SurveyResponse, built online and resumable.
+    'src/GSS.Infrastructure/DbUp/Migrations/20261211-110000-GSS-025-SurveyResponse-ShareLink-Index-NoTransaction.sql'
 )
 $sqlArtifacts = $trackedFiles | Where-Object {
     $_ -match '^src/GSS\.Infrastructure/DbUp/(Migrations|Seeds)/.+\.sql$' -and $_ -notin $allowedSqlArtifacts

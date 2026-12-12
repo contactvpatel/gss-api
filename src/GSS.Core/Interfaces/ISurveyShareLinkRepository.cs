@@ -19,9 +19,12 @@ public interface ISurveyShareLinkRepository : IRepository<SurveyShareLink>
 
     /// <summary>
     /// Writes the token's cipher and key version (a new link's cipher needs its ID, so it follows the insert; key
-    /// rotation rewrites it). False when the link is deleted or missing.
+    /// rotation rewrites it), only while the row is still on <paramref name="fromKeyVersion"/>. False when the link is
+    /// deleted or missing, or another writer (a pod rotating the same row) changed its key version first: a lost race
+    /// is not an error.
     /// </summary>
-    Task<bool> UpdateTokenCipherAsync(int id, byte[] cipher, byte keyVersion, CancellationToken cancellationToken = default);
+    Task<bool> UpdateTokenCipherAsync(
+        int id, byte fromKeyVersion, byte[] cipher, byte keyVersion, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The <c>ApplicationId</c> of every signed-in link the survey ever had, revoked and soft-deleted ones included:
@@ -31,7 +34,8 @@ public interface ISurveyShareLinkRepository : IRepository<SurveyShareLink>
     Task<IReadOnlyList<Guid>> GetSsoApplicationIdsAsync(int surveyId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Up to <paramref name="take"/> links, by ID, whose cipher was not made with <paramref name="currentVersion"/>,
+    /// Up to <paramref name="take"/> links, by ID, whose cipher was made with a key version older than <paramref name="currentVersion"/>
+    /// (versions only grow; a row on a newer version than this pod's current is another pod's, mid-rollout),
     /// starting after <paramref name="afterId"/> (a cursor, so a row the rotation cannot open is not read again).
     /// </summary>
     Task<IReadOnlyList<SurveyShareLink>> GetNeedingRotationAsync(

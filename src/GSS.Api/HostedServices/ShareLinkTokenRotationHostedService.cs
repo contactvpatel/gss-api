@@ -9,7 +9,7 @@ namespace GSS.Api.HostedServices;
 /// <summary>
 /// Re-encrypts share link tokens made with an older key under the current one, once after startup and then every
 /// <see cref="ShareLinkOptions.TokenRotationInterval"/>, so an old key can be removed from the configuration. The
-/// token itself never changes. A row whose key is already gone cannot be opened and is skipped. Every pod runs it; a
+/// token itself never changes. A row whose key is already gone cannot be opened and is skipped; each pass logs one warning per such key version with the row count. Only rows on an older key version than the current one are read (versions only grow). Every pod runs it; a
 /// row another pod rotated first is simply no longer selected.
 /// </summary>
 public sealed partial class ShareLinkTokenRotationHostedService(
@@ -74,6 +74,8 @@ public sealed partial class ShareLinkTokenRotationHostedService(
             var repository = scope.ServiceProvider.GetRequiredService<ISurveyShareLinkRepository>();
             var protector = scope.ServiceProvider.GetRequiredService<IShareLinkTokenProtector>();
             byte currentVersion = options.Value.TokenKeyVersion;
+            // Rows whose key was removed from the configuration, by key version: one warning per version per pass.
+            SortedDictionary<byte, int> keyMissing = [];
 
             while (true)
             {
@@ -92,20 +94,33 @@ public sealed partial class ShareLinkTokenRotationHostedService(
                     string? token = protector.Reveal(link.SurveyShareLinkId, link.TokenCipher, link.TokenKeyVersion);
                     if (token is null)
                     {
-                        // Never the token: only which row and which key.
-                        LogCannotOpen(link.SurveyShareLinkId, link.TokenKeyVersion);
+                        if (!options.Value.TokenKeys.ContainsKey(link.TokenKeyVersion))
+                        {
+                            keyMissing[link.TokenKeyVersion] = keyMissing.GetValueOrDefault(link.TokenKeyVersion) + 1;
+                        }
+                        else
+                        {
+                            // Never the token: only which row and which key.
+                            LogCannotOpen(link.SurveyShareLinkId, link.TokenKeyVersion);
+                        }
+
                         continue;
                     }
 
                     // Reveal just encoded these bytes, so parsing cannot fail.
                     ShareLinkTokens.TryParse(token, out byte[] raw);
                     var (cipher, keyVersion) = protector.Protect(link.SurveyShareLinkId, raw);
-                    if (await repository.UpdateTokenCipherAsync(link.SurveyShareLinkId, cipher, keyVersion, cancellationToken)
+                    if (await repository.UpdateTokenCipherAsync(link.SurveyShareLinkId, link.TokenKeyVersion, cipher, keyVersion, cancellationToken)
                             .ConfigureAwait(false))
                     {
                         rotated++;
                     }
                 }
+            }
+
+            foreach ((byte version, int count) in keyMissing)
+            {
+                LogKeyMissing(count, version);
             }
         }
 
@@ -145,6 +160,9 @@ public sealed partial class ShareLinkTokenRotationHostedService(
 
     [LoggerMessage(EventId = 2211, Level = LogLevel.Error, Message = "Share link token rotation failed; the next pass retries")]
     private partial void LogPassFailed(Exception exception);
+
+    [LoggerMessage(EventId = 2213, Level = LogLevel.Warning, Message = "{Count} share links are encrypted with key version {KeyVersion}, which is not configured: their URLs cannot be shown and they cannot be rotated; restore ShareLinks:TokenKeys:{KeyVersion}")]
+    private partial void LogKeyMissing(int count, byte keyVersion);
 
     [LoggerMessage(EventId = 2212, Level = LogLevel.Warning, Message = "Share link {LinkId} cannot be rotated: its key version {KeyVersion} is not configured or its cipher is invalid")]
     private partial void LogCannotOpen(int linkId, byte keyVersion);

@@ -92,7 +92,7 @@ public class SurveyShareLinkService(
             {
                 await linkRepository.AddAsync(link, ct).ConfigureAwait(false);
                 var (cipher, keyVersion) = tokenProtector.Protect(link.SurveyShareLinkId, raw);
-                await linkRepository.UpdateTokenCipherAsync(link.SurveyShareLinkId, cipher, keyVersion, ct).ConfigureAwait(false);
+                await linkRepository.UpdateTokenCipherAsync(link.SurveyShareLinkId, link.TokenKeyVersion, cipher, keyVersion, ct).ConfigureAwait(false);
                 link.TokenCipher = cipher;
                 link.TokenKeyVersion = keyVersion;
             },

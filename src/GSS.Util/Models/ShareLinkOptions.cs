@@ -24,8 +24,10 @@ public class ShareLinkOptions : IValidatableObject
     /// <summary>How long a launch made through a signed-in link lasts.</summary>
     public TimeSpan SignedInLaunchLifetime { get; set; } = TimeSpan.FromHours(2);
 
-    /// <summary>How long a launch made through a public link lasts.</summary>
-    public TimeSpan PublicLaunchLifetime { get; set; } = TimeSpan.FromMinutes(30);
+    /// <summary>
+    /// How long a launch made through a public link lasts: the time to read and fill in the form after the CAPTCHA.
+    /// </summary>
+    public TimeSpan PublicLaunchLifetime { get; set; } = TimeSpan.FromHours(2);
 
     /// <summary>
     /// Time between passes that re-encrypt tokens made with an older key (a pass also runs once at startup).
@@ -35,6 +37,13 @@ public class ShareLinkOptions : IValidatableObject
     /// <summary>Checks the keys and the lifetimes.</summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (TokenKeyVersion < 1)
+        {
+            // Version 0 is what a new link's placeholder cipher carries until the same transaction replaces it.
+            yield return new ValidationResult(
+                "ShareLinks:TokenKeyVersion must be at least 1.", [nameof(TokenKeyVersion)]);
+        }
+
         if (!TokenKeys.ContainsKey(TokenKeyVersion))
         {
             yield return new ValidationResult(

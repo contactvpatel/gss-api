@@ -58,7 +58,7 @@ public class ShareLinkOptionsTests
 
         Validate(options).Should().BeEmpty();
         options.SignedInLaunchLifetime.Should().Be(TimeSpan.FromHours(2));
-        options.PublicLaunchLifetime.Should().Be(TimeSpan.FromMinutes(30));
+        options.PublicLaunchLifetime.Should().Be(TimeSpan.FromHours(2));
     }
 
     [Fact]
@@ -69,6 +69,17 @@ public class ShareLinkOptionsTests
 
         Validate(options).Should().ContainSingle()
             .Which.ErrorMessage.Should().Contain("ShareLinks:TokenKeys:2");
+    }
+
+    [Fact]
+    public void Validate_Fails_ForKeyVersionZero_EvenWithAKeyForIt()
+    {
+        var options = Valid();
+        options.TokenKeyVersion = 0;
+        options.TokenKeys[0] = options.TokenKeys[1];
+
+        Validate(options).Should().ContainSingle()
+            .Which.ErrorMessage.Should().Contain("TokenKeyVersion must be at least 1");
     }
 
     [Fact]

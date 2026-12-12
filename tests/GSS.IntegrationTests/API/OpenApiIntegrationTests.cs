@@ -54,6 +54,19 @@ public class OpenApiIntegrationTests(WebAppFactory factory) : ApiIntegrationTest
             .EnumerateArray().Select(t => t.GetString()).Should().BeEquivalentTo("null", "string");
     }
 
+    /// <summary>The create response carries no address (it is stored for 24 hours by the idempotency store).</summary>
+    [Fact]
+    public async Task GetOpenApiDocument_CreateShareLink_SaysTheAddressIsNotInItsResponse()
+    {
+        HttpResponseMessage response = await Client.GetAsync("/openapi/v1.json");
+
+        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        string description = json.RootElement.GetProperty("paths").GetProperty("/api/v1/surveys/{id}/share-links")
+            .GetProperty("post").GetProperty("summary").GetString()!;
+
+        description.Should().Contain("not in this response").And.NotContain("is shown in the response");
+    }
+
     [Fact]
     public async Task GetOpenApiDocument_Info_TitleComesFromAppSettings()
     {

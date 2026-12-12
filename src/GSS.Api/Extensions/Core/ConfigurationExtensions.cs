@@ -1,5 +1,7 @@
+using GSS.Api.Helpers;
 using GSS.Util;
 using GSS.Util.Models;
+using Microsoft.Extensions.Options;
 
 namespace GSS.Api.Extensions.Core;
 
@@ -42,6 +44,8 @@ public static class ConfigurationExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        // Cloudflare's always-pass test keys only in Development and Testing (needs the environment, so a validator).
+        services.AddSingleton<IValidateOptions<CaptchaOptions>, CaptchaOptionsValidator>();
         services.AddOptions<CaptchaOptions>()
             .Bind(configuration.GetSection(ConfigurationKeys.Captcha))
             .ValidateDataAnnotations()

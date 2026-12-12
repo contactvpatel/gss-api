@@ -5,6 +5,7 @@ using GSS.Business.Services.Interfaces;
 using GSS.Core.Entities;
 using GSS.Core.Interfaces;
 using GSS.UnitTests.Common;
+using GSS.UnitTests.Common.Fakes;
 using GSS.Util.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -28,24 +29,31 @@ public class ShareLinkTokenRotationHostedServiceTests
 
     private readonly Dictionary<int, SurveyShareLink> _rows = [];
     private readonly Mock<ISurveyShareLinkRepository> _repository = new();
+    private readonly CapturingLogger<ShareLinkTokenRotationHostedService> _logger = new();
+    private readonly ShareLinkOptions _options = new() { TokenKeyVersion = 2, TokenKeys = new() { [1] = Key1, [2] = Key2 } };
     private readonly ShareLinkTokenProtector _old;
     private readonly ShareLinkTokenProtector _current;
     private readonly ShareLinkTokenRotationHostedService _service;
 
     public ShareLinkTokenRotationHostedServiceTests()
     {
-        // Key 1 was current once; key 2 is now. Key 3's rows were made with a key that has since been removed.
+        // Key 1 was current once; key 2 is now. Key 0's rows were made with a key that has since been removed.
         _old = Protector(1, new() { [1] = Key1 });
         _current = Protector(2, new() { [1] = Key1, [2] = Key2 });
 
         _repository.Setup(r => r.GetNeedingRotationAsync(2, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((byte _, int take, int after, CancellationToken _) =>
                 (IReadOnlyList<SurveyShareLink>)_rows.Values
-                    .Where(l => l.TokenKeyVersion != 2 && l.SurveyShareLinkId > after)
+                    .Where(l => l.TokenKeyVersion < 2 && l.SurveyShareLinkId > after)
                     .OrderBy(l => l.SurveyShareLinkId).Take(take).ToList());
-        _repository.Setup(r => r.UpdateTokenCipherAsync(It.IsAny<int>(), It.IsAny<byte[]>(), It.IsAny<byte>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((int id, byte[] cipher, byte version, CancellationToken _) =>
+        _repository.Setup(r => r.UpdateTokenCipherAsync(It.IsAny<int>(), It.IsAny<byte>(), It.IsAny<byte[]>(), It.IsAny<byte>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, byte from, byte[] cipher, byte version, CancellationToken _) =>
             {
+                if (_rows[id].TokenKeyVersion != from)
+                {
+                    return false;
+                }
+
                 _rows[id].TokenCipher = cipher;
                 _rows[id].TokenKeyVersion = version;
                 return true;
@@ -55,9 +63,9 @@ public class ShareLinkTokenRotationHostedServiceTests
         _service = new ShareLinkTokenRotationHostedService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             Mock.Of<IHostApplicationLifetime>(),
-            Options.Create(new ShareLinkOptions { TokenKeyVersion = 2, TokenKeys = new() { [1] = Key1, [2] = Key2 } }),
+            Options.Create(_options),
             new ManualTimeProvider(DateTimeOffset.UtcNow),
-            Mock.Of<ILogger<ShareLinkTokenRotationHostedService>>());
+            _logger);
     }
 
     private static ShareLinkTokenProtector Protector(byte version, Dictionary<byte, string> keys) =>
@@ -90,15 +98,15 @@ public class ShareLinkTokenRotationHostedServiceTests
     public async Task RotateAsync_SkipsRowsWhoseKeyWasRemoved_AndStillRotatesTheRest()
     {
         AddOldRow(1);
-        _rows[1].TokenKeyVersion = 9;
+        _rows[1].TokenKeyVersion = 0;
         string token = AddOldRow(2);
 
         int rotated = await _service.RotateAsync(CancellationToken.None);
 
         rotated.Should().Be(1);
-        _rows[1].TokenKeyVersion.Should().Be(9);
+        _rows[1].TokenKeyVersion.Should().Be(0);
         _current.Reveal(2, _rows[2].TokenCipher, _rows[2].TokenKeyVersion).Should().Be(token);
-        _repository.Verify(r => r.UpdateTokenCipherAsync(1, It.IsAny<byte[]>(), It.IsAny<byte>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.UpdateTokenCipherAsync(1, It.IsAny<byte>(), It.IsAny<byte[]>(), It.IsAny<byte>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -107,7 +115,7 @@ public class ShareLinkTokenRotationHostedServiceTests
         for (int id = 1; id <= Batch; id++)
         {
             AddOldRow(id);
-            _rows[id].TokenKeyVersion = 9;
+            _rows[id].TokenKeyVersion = 0;
         }
 
         AddOldRow(Batch + 1);
@@ -116,6 +124,57 @@ public class ShareLinkTokenRotationHostedServiceTests
 
         rotated.Should().Be(1);
         _rows[Batch + 1].TokenKeyVersion.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task RotateAsync_RowsOnARemovedKey_LogOneWarningForTheVersionWithTheCount()
+    {
+        for (int id = 1; id <= 3; id++)
+        {
+            AddOldRow(id);
+            _rows[id].TokenKeyVersion = 0;
+        }
+
+        await _service.RotateAsync(CancellationToken.None);
+
+        var warning = _logger.Entries.Should().ContainSingle(e => e.EventId == 2213).Subject;
+        warning.Level.Should().Be(LogLevel.Warning);
+        warning.Message.Should().StartWith("3 share links").And.Contain("key version 0");
+        _logger.Entries.Should().NotContain(e => e.EventId == 2212, because: "one warning per version, not one per row");
+    }
+
+    [Fact]
+    public async Task RotateAsync_WithEveryKeyConfigured_LogsNoMissingKeyWarning()
+    {
+        AddOldRow(1);
+
+        await _service.RotateAsync(CancellationToken.None);
+
+        _logger.Entries.Should().NotContain(e => e.EventId == 2213);
+    }
+
+    [Fact]
+    public async Task RotateAsync_WhenAnotherPodRotatedTheRowFirst_CountsNothingAndDoesNotFail()
+    {
+        AddOldRow(1);
+        // The row is read as version 1; before the update lands another pod moves it to version 2.
+        _repository.Setup(r => r.GetNeedingRotationAsync(2, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((byte _, int _, int after, CancellationToken _) =>
+            {
+                var read = _rows.Values.Where(l => l.SurveyShareLinkId > after).Select(l => new SurveyShareLink
+                {
+                    SurveyShareLinkId = l.SurveyShareLinkId,
+                    TokenCipher = l.TokenCipher,
+                    TokenKeyVersion = l.TokenKeyVersion
+                }).ToList();
+                _rows[1].TokenKeyVersion = 2;
+                return (IReadOnlyList<SurveyShareLink>)read;
+            });
+
+        int rotated = await _service.RotateAsync(CancellationToken.None);
+
+        rotated.Should().Be(0);
+        _logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
     }
 
     [Fact]

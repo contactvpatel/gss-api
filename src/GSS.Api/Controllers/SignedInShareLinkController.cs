@@ -35,6 +35,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
     /// <param name="token">The link's token, from its address.</param>
     /// <returns>The opened survey's key and whether the person already answered; 404 for an unknown, revoked or public link; 409 when the link takes no new answers and the person has none yet.</returns>
     [HttpPost(PublicShareLinkController.TokenRoute + "/launches")]
+    [EnableRateLimiting(PublicShareLinkController.OpenPolicy)]
     [ProducesResponseType(typeof(Response<ShareLinkLaunchDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<ShareLinkLaunchDto>), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(Response<ShareLinkLaunchDto>), StatusCodes.Status409Conflict)]
@@ -62,6 +63,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
     /// <param name="launchKey">The opened survey's key.</param>
     /// <returns>The survey to answer, or 404 when it ran out, is another person's, or the survey is no longer published.</returns>
     [HttpGet("launches/{launchKey:guid}/form")]
+    [EnableRateLimiting(PublicShareLinkController.OpenPolicy)]
     [ProducesResponseType(typeof(Response<SurveyLaunchFormDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Response<SurveyLaunchFormDto>), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Response<SurveyLaunchFormDto>>> GetForm([FromRoute] Guid launchKey, CancellationToken cancellationToken)
@@ -106,6 +108,7 @@ public class SignedInShareLinkController(IShareLinkLaunchService launchService, 
     /// <param name="assetId">Image ID.</param>
     /// <returns>The image file, 304, or 404.</returns>
     [HttpGet("launches/{launchKey:guid}/assets/{assetId:int:min(1)}")]
+    [EnableRateLimiting(PublicShareLinkController.OpenPolicy)]
     [ProducesResponseType(typeof(Stream), StatusCodes.Status200OK, "image/png", "image/jpeg", "image/webp")]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]

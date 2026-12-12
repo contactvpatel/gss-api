@@ -87,7 +87,7 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
         var link = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 1));
         byte[] cipher = Enumerable.Range(0, 44).Select(i => (byte)(i + 7)).ToArray();
 
-        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, cipher, 2)).Should().BeTrue();
+        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, 1, cipher, 2)).Should().BeTrue();
 
         var stored = (await seed.Links.GetByIdAsync(link.SurveyShareLinkId))!;
         stored.TokenCipher.Should().Equal(cipher);
@@ -98,14 +98,29 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
+    public async Task UpdateTokenCipher_RowAlreadyOnAnotherKeyVersion_WritesNothingAndReturnsFalse()
+    {
+        var seed = await ArrangeAsync();
+        var link = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 2));
+        byte[] original = (await seed.Links.GetByIdAsync(link.SurveyShareLinkId))!.TokenCipher;
+
+        // Another pod already rotated the row to version 2: this writer, still reading it as version 1, loses.
+        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, 1, new byte[44], 3)).Should().BeFalse();
+
+        var stored = (await seed.Links.GetByIdAsync(link.SurveyShareLinkId))!;
+        stored.TokenKeyVersion.Should().Be(2);
+        stored.TokenCipher.Should().Equal(original);
+    }
+
+    [Fact]
     public async Task UpdateTokenCipher_DeletedOrMissingRow_ReturnsFalse()
     {
         var seed = await ArrangeAsync();
         var link = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 1));
         await seed.Links.DeleteAsync(link);
 
-        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, new byte[44], 1)).Should().BeFalse();
-        (await seed.Links.UpdateTokenCipherAsync(int.MaxValue, new byte[44], 1)).Should().BeFalse();
+        (await seed.Links.UpdateTokenCipherAsync(link.SurveyShareLinkId, 1, new byte[44], 1)).Should().BeFalse();
+        (await seed.Links.UpdateTokenCipherAsync(int.MaxValue, 1, new byte[44], 1)).Should().BeFalse();
     }
 
     [Fact]
@@ -144,7 +159,7 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
     }
 
     [Fact]
-    public async Task GetNeedingRotation_ReturnsLinksOfOtherKeyVersions_UpToTheLimit()
+    public async Task GetNeedingRotation_ReturnsLinksOfOlderKeyVersions_UpToTheLimit()
     {
         var seed = await ArrangeAsync();
         var current = await seed.Links.AddAsync(NewLink(seed.Survey, ShareLinkAccessModes.Sso, 2));
@@ -156,7 +171,10 @@ public class SurveyShareLinkRepositoryIntegrationTests(TestDatabaseFixture fixtu
         (await seed.Links.GetNeedingRotationAsync(2, 10)).Select(l => l.SurveyShareLinkId)
             .Should().Equal(old1.SurveyShareLinkId, old2.SurveyShareLinkId);
         (await seed.Links.GetNeedingRotationAsync(2, 1)).Should().ContainSingle().Which.SurveyShareLinkId.Should().Be(old1.SurveyShareLinkId);
-        (await seed.Links.GetNeedingRotationAsync(1, 10)).Select(l => l.SurveyShareLinkId).Should().Equal(current.SurveyShareLinkId);
+        // A row on a newer version than the caller's current is not older, so it is not selected.
+        (await seed.Links.GetNeedingRotationAsync(1, 10)).Should().BeEmpty();
+        (await seed.Links.GetNeedingRotationAsync(3, 10)).Select(l => l.SurveyShareLinkId)
+            .Should().Equal(current.SurveyShareLinkId, old1.SurveyShareLinkId, old2.SurveyShareLinkId);
     }
 
     [Fact]

@@ -58,7 +58,7 @@ public class ShareLinkPublicFlowTests(WebAppFactory factory) : ApiIntegrationTes
         var opened = await OpenAsync(anonymous, link.Token);
         _captcha.Tokens.Should().Equal(GoodCaptcha);
         opened.HasResponse.Should().BeFalse();
-        opened.ExpiresAt.Should().BeCloseTo(before.AddMinutes(30), TimeSpan.FromMinutes(1));
+        opened.ExpiresAt.Should().BeCloseTo(before.AddHours(2), TimeSpan.FromMinutes(1));
 
         var form = await GetAsync<SurveyLaunchFormDto>(anonymous, $"/api/v1/share-links/public-launches/{opened.LaunchKey}/form");
         (form.LaunchId, form.SurveyResponseId, form.Mode).Should().Be((opened.LaunchKey, (int?)null, "Respond"));
@@ -278,6 +278,24 @@ public class ShareLinkPublicFlowTests(WebAppFactory factory) : ApiIntegrationTes
         string body = await response.Content.ReadAsStringAsync();
         body.Should().Contain("\"succeeded\":false").And.Contain("Share link not found").And.NotContain("short");
         _captcha.Tokens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BlankSubmission_IsRefused_TakesNoCapSlot_AndTheLaunchStaysUsable()
+    {
+        var seed = await ArrangeAsync("No");
+        using var host = CreatePublicHost();
+        using var manager = SignedInClient(host);
+        using var anonymous = AnonymousClient(host);
+        var link = await CreateLinkAsync(manager, seed.SurveyId, "Public", "poster", cap: 1);
+        var opened = await OpenAsync(anonymous, link.Token);
+
+        await ExpectAsync(anonymous, HttpMethod.Put, $"/api/v1/share-links/public-launches/{opened.LaunchKey}/response",
+            new SaveSurveyLaunchResponseDto { Answers = [] }, HttpStatusCode.BadRequest);
+
+        // Nothing was consumed: the same launch still saves a real answer into the link's only slot.
+        var saved = await SaveAsync(anonymous, opened.LaunchKey, Answers(seed, "Asha", seed.Yes));
+        saved.Created.Should().BeTrue();
     }
 
     [Fact]

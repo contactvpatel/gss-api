@@ -80,9 +80,9 @@ public class PublicShareLinkControllerTests
     [Theory]
     [InlineData("GetInfo", typeof(HttpGetAttribute), "{token:regex(^[[A-Za-z0-9_-]]{{22}}\\z)}", "share-link-open")]
     [InlineData("OpenPublic", typeof(HttpPostAttribute), "{token:regex(^[[A-Za-z0-9_-]]{{22}}\\z)}/public-launches", "share-link-open")]
-    [InlineData("GetPublicForm", typeof(HttpGetAttribute), "public-launches/{launchKey:guid}/form", null)]
+    [InlineData("GetPublicForm", typeof(HttpGetAttribute), "public-launches/{launchKey:guid}/form", "share-link-open")]
     [InlineData("SavePublicResponse", typeof(HttpPutAttribute), "public-launches/{launchKey:guid}/response", "share-link-save")]
-    [InlineData("GetPublicAsset", typeof(HttpGetAttribute), "public-launches/{launchKey:guid}/assets/{assetId:int:min(1)}", null)]
+    [InlineData("GetPublicAsset", typeof(HttpGetAttribute), "public-launches/{launchKey:guid}/assets/{assetId:int:min(1)}", "share-link-open")]
     public void Actions_HaveTheirRoutes_AndRateLimits(string name, Type verb, string template, string? policy)
     {
         ((HttpMethodAttribute)Action(name).GetCustomAttribute(verb)!).Template.Should().Be(template);

@@ -78,6 +78,16 @@ public class SignedInShareLinkControllerTests
     }
 
     [Theory]
+    [InlineData("Open", "share-link-open")]
+    [InlineData("GetForm", "share-link-open")]
+    [InlineData("GetAsset", "share-link-open")]
+    [InlineData("SaveResponse", "share-link-save")]
+    public void EveryAction_IsRateLimited(string name, string policy)
+    {
+        Action(name).GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName.Should().Be(policy);
+    }
+
+    [Theory]
     [InlineData("q3Vx9yQm1b0r8Z2kD4nW7t", true)]
     [InlineData("AAAAAAAAAAAAAAAAAAAA-_", true)]
     [InlineData("q3Vx9yQm1b0r8Z2kD4nW7", false)] // 21

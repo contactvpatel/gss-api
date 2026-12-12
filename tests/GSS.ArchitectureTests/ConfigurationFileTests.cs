@@ -46,6 +46,42 @@ public class ConfigurationFileTests
         used.Should().NotBeEmpty().And.BeSubsetOf(configured);
     }
 
+    /// <summary>
+    /// The CAPTCHA provider call is on every public link opening, so a slow provider must not hold requests for the
+    /// 20 second default: its client has its own short timeout (the verify POST is never retried).
+    /// </summary>
+    [Fact]
+    public void CaptchaClient_HasAShortTimeout()
+    {
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryPaths.Root, "src", "GSS.Api", "appsettings.json"))
+            .Build();
+        var client = configuration.GetSection(
+            $"HttpResilience:Clients:{GSS.Infrastructure.Extensions.HttpClientRegistrationExtensions.CaptchaClientName}");
+
+        TimeSpan total = TimeSpan.Parse(client["Timeout:Total"]!, System.Globalization.CultureInfo.InvariantCulture);
+        TimeSpan attempt = TimeSpan.Parse(client["Timeout:Attempt"]!, System.Globalization.CultureInfo.InvariantCulture);
+        total.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(3));
+        attempt.Should().BeLessThan(total);
+    }
+
+    /// <summary>
+    /// A crowd behind one QR code shares an address: the per-address share-link limits leave room for it (the launch
+    /// key partitions an anonymous save and form read, but link info and opening are keyed by address).
+    /// </summary>
+    [Fact]
+    public void ShareLinkRateLimits_LeaveRoomForACrowdBehindOneAddress()
+    {
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryPaths.Root, "src", "GSS.Api", "appsettings.json"))
+            .Build();
+        int Permits(string name) => configuration.GetSection("ApiPipeline:RateLimiting:Policies").GetChildren()
+            .Single(p => p["Name"] == name).GetValue<int>("PermitLimit");
+
+        Permits("share-link-open").Should().BeGreaterThanOrEqualTo(120);
+        Permits("share-link-save").Should().BeGreaterThanOrEqualTo(60);
+    }
+
     /// <summary>Database calls appear as spans: SQL Server's own ActivitySource is exported.</summary>
     [Fact]
     public void Tracing_ExportsDatabaseSpans()
