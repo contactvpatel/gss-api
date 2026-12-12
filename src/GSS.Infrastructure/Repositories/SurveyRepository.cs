@@ -34,7 +34,8 @@ public sealed class SurveyRepository(
         SELECT s.[SurveyId], s.[Name], s.[Description], s.[SurveySubTypeId], s.[DepartmentId], s.[SurveyAssignmentTypeId],
                s.[SurveyAnonymousTypeId], s.[IsActive], s.[EnableMultiLanguage], s.[PrimaryLanguageId], s.[LanguageMetadata],
                s.[AllowDeletedQuestionResponseInDataDump], s.[ShowSectionsAsSteps], s.[ShowQuestionsSideBySide], s.[IsDeleted], s.[Created], s.[CreatedBy], s.[LastUpdated], s.[LastUpdatedBy],
-               st.[SurveyTypeId], st.[Name] AS [SurveySubTypeName], c.[Name] AS [AssignmentTypeName]
+               st.[SurveyTypeId], st.[Name] AS [SurveySubTypeName], c.[Name] AS [AssignmentTypeName],
+               CAST(CASE WHEN EXISTS (SELECT 1 FROM [dbo].[SurveyShareLink] l WHERE l.[SurveyId] = s.[SurveyId] AND l.[IsDeleted] = 0) THEN 1 ELSE 0 END AS bit) AS [HasShareLinks]
         FROM [dbo].[Survey] s
         LEFT JOIN [dbo].[SurveySubType] st ON st.[SurveySubTypeId] = s.[SurveySubTypeId]
         LEFT JOIN [dbo].[Code] c ON c.[CodeId] = s.[SurveyAssignmentTypeId]";

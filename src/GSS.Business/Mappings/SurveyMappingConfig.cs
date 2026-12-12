@@ -18,12 +18,12 @@ public class SurveyMappingConfig : IRegister
         config.NewConfig<CreateSurveyDto, Survey>()
             .IgnoreEntityManagedMembers()
             .Ignore(e => e.SurveyId, e => e.IsActive, e => e.EnableMultiLanguage, e => e.PrimaryLanguageId, e => e.LanguageMetadata)
-            .Ignore(e => e.SurveyTypeId, e => e.SurveySubTypeName, e => e.AssignmentTypeName);
+            .Ignore(e => e.SurveyTypeId, e => e.SurveySubTypeName, e => e.AssignmentTypeName, e => e.HasShareLinks);
 
         config.NewConfig<UpdateSurveyDto, Survey>()
             .IgnoreNullValues(true)
             .IgnoreEntityManagedMembers()
             .Ignore(e => e.SurveyId, e => e.IsActive, e => e.EnableMultiLanguage, e => e.PrimaryLanguageId, e => e.LanguageMetadata)
-            .Ignore(e => e.SurveyTypeId, e => e.SurveySubTypeName, e => e.AssignmentTypeName);
+            .Ignore(e => e.SurveyTypeId, e => e.SurveySubTypeName, e => e.AssignmentTypeName, e => e.HasShareLinks);
     }
 }

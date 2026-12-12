@@ -62,4 +62,7 @@ public class Survey : EntityBase
 
     /// <summary>Name of the assignment type. Read-only: filled by joined reads, never written.</summary>
     public string? AssignmentTypeName { get; set; }
+
+    /// <summary>True when the survey has any share link that is not deleted, in any state. Read-only: filled by joined reads, never written.</summary>
+    public bool HasShareLinks { get; set; }
 }

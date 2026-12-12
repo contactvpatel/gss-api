@@ -32,6 +32,9 @@ public sealed record SurveyDto
     /// <summary>Name of the assignment type; set when listing or reading a survey.</summary>
     public string? AssignmentTypeName { get; init; }
 
+    /// <summary>True when the survey has any share link, whether open, closed, expired or revoked; set when listing or reading a survey.</summary>
+    public bool HasShareLinks { get; init; }
+
     /// <summary>Anonymity code.</summary>
     public int SurveyAnonymousTypeId { get; init; }
 
